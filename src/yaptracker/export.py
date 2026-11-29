@@ -259,9 +259,13 @@ def _match_markdown(match, number: int, said: list[dict], gaps: list) -> str:
         said = _md(shown(item["text"]))  # its icons as emoji (#121)
         lines.append(f"- {_clock(item['time'])} \u00b7 {channel} \u00b7 {name}{said}")
         if item.get("translation"):  # (#470)
-            source = language(item.get("translation_from"))
-            lines.append(f"  - \u21b3 *{_md(item['translation'])}*"
-                         + (f" (from {source})" if source else ""))  # fmt: skip
+            code = item.get("translation_from")
+            if code is not None and code == item.get("translation_to"):  # plain (#665)
+                lines.append(f"  - \u21b3 plain {language(code)}: *{_md(item['translation'])}*")
+            else:
+                source = language(code)
+                lines.append(f"  - \u21b3 *{_md(item['translation'])}*"
+                             + (f" (from {source})" if source else ""))  # fmt: skip
     out.append("\n".join(lines or ["Nobody wrote in chat in this match."]) + "\n")
     return "\n".join(out)
 

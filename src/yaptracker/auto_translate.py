@@ -190,6 +190,9 @@ class AutoTranslate:
         for message, translation in zip(foreign, done, strict=True):
             if translation.error:  # said under the line only when it's clearly foreign
                 show = languages.foreign(unnamed(message.text), read) is not None
+            elif translation.note is not None:  # a plain version of slang: from == to (#665)
+                show, translated = True, translated + 1
+                store.set_translation(message.id, translation.text, target, target)
             elif translation.code in read or unchanged(message.text, translation.text):
                 show = False  # nothing to translate: remembered, never sent again (#567)
                 if translation.code:
