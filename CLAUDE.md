@@ -530,6 +530,12 @@ bind Pause, Start/End match, Who's that? and Save sample in Settings → Hotkeys
   a match that way; batch such requests into one comment (#115).
 - Each new Overwatch season: refresh the game lists (`tools/refresh_game_lists.py`) and check
   the first evening's match signals in the log and debug frames (#318).
+- **AI request budget during development** (Marv, 2026-11-29, #665): the OpenRouter test key
+  (`.env`, `OPENROUTER_API_KEY`) is capped at **$5 in total**, the hard ceiling for all development
+  requests together. Up to **$1 per issue** without asking; above that, ask on the issue first.
+  Before a bigger eval, check the key's remaining credit (`GET openrouter.ai/api/v1/key`, field
+  `limit_remaining`) and say in the PR what was spent and what's left. Keep eval sets small and
+  reuse cached answers when a rerun changes neither the prompt nor the model.
 
 ---
 
