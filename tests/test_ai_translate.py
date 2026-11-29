@@ -199,7 +199,7 @@ def test_deepl_stays_the_default_and_its_usage_pauses_only_deepl(tmp_path):
 def test_spend_in_words():
     assert spend_words(0.0412, 1.0) == "AI: $0.04 of $1.00 used this month."
     assert "limit is reached" in spend_words(1.0, 1.0)
-    assert spend_words(None, 1.0).startswith("AI: what this month")
+    assert spend_words(None, 1.0) == "AI: this month's cost shows here."
 
 
 @pytest.fixture

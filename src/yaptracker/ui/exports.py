@@ -30,19 +30,19 @@ def export_card() -> None:
             everything = button("Export everything", lambda: export_everything()).mark("export-all")
         with ui.element("div").classes("yt-card-body"):
             ui.label(
-                "Yappers: everyone you met, with your verdicts, notes and every spelling I read, "
-                "as players.md (for your notes app) and players.json (for scripts)."
+                "Yappers: everyone you met, with your verdicts and notes. Saved as players.md "
+                "for notes apps and players.json for scripts."
             ).classes("yt-hint")
             ui.label(
-                "Everything: every session, match and yap, your yappers and the times nothing was "
-                "recorded, as one documented JSON file. Yours to keep, script or share."
+                "Everything: all sessions, matches, yaps and yappers in 1 JSON file. It also "
+                "lists the times nothing was recorded. Yours to keep, script or share."
             ).classes("yt-hint")
             with ui.element("div").classes("yt-switches"):  # one per row, each its hint (#397)
                 switch(
                     "Markdown too",
                     True,
                     lambda on: options.update(markdown=on),
-                    hint="Also writes the readable .md files next to the JSON, for your notes app.",
+                    hint="Also writes readable .md files for your notes app.",
                 ).mark("export-markdown")
                 switch(
                     "Anonymize names",
@@ -54,8 +54,8 @@ def export_card() -> None:
                     "Line pictures",
                     False,
                     lambda on: options.update(pictures=on),
-                    hint="Adds the picture of every line (they show the names, so they stay out "
-                    "when anonymized).",
+                    hint="Adds the picture of every line. Pictures show names, so anonymized "
+                    "exports leave them out.",
                 ).mark("export-pictures")
             result = ui.label().classes("yt-meta yt-mono").mark("export-result")
     state = {"done": 0, "total": 0, "running": False}

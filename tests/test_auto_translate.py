@@ -190,7 +190,7 @@ async def test_settings_i_read_and_automatic(user: User):
     config.save_setup_state("done")
     await user.open("/")
     user.find(marker="nav-settings").click()
-    await user.should_see("Cyrillic, Greek and Asian scripts aren't read")
+    await user.should_see("I can't read Cyrillic, Greek or Asian scripts yet")
     assert config.translate_auto() is True and config.read_languages() == {"EN", "DE"}
     user.find(marker="read-FR").click()
     assert config.read_languages() == {"EN", "DE", "FR"}

@@ -121,7 +121,7 @@ def hotkeys_card() -> None:
                 "Optional. Everything works without hotkeys; set one if you want an action "
                 "without switching windows. They work everywhere, also in Overwatch."
                 if runtime.bind_hotkeys
-                else "Optional. They work in the Windows app; here you can still set them."
+                else "Optional. They work in the Windows app. You can still set them here."
             ).classes("yt-hint")
     keys = _Keys(active=False, ignore=[]).mark("hotkey-keys")
 
