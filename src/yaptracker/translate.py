@@ -84,6 +84,7 @@ class Translation:
     source: str | None = None  # "Polish", from DeepL's detected_source_language
     error: str | None = None  # what went wrong, in words for under the line
     code: str | None = None  # "PL": DeepL's language code, to compare with "I read" (#469)
+    note: str | None = None  # the AI's word note for a plain version: "mandem = the guys" (#665)
 
 
 def language(code: str | None) -> str | None:

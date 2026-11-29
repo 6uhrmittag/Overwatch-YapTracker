@@ -473,7 +473,8 @@ def _translator(dev: bool) -> None:
     else:
         runtime.ai_spend = ai_translate.Spend(paths.data_dir() / AI_SPEND)  # shared (#637)
         ai = ai_translate.OpenRouter(config.openrouter_key, config.translate_to,
-                                     config.ai_model, config.ai_cap, runtime.ai_spend)  # fmt: skip
+                                     config.ai_model, config.ai_cap, runtime.ai_spend,
+                                     read=config.read_languages)  # fmt: skip
         free_deepl = lambda: config.deepl_key().strip().endswith(":fx")  # noqa: E731
         runtime.translator = ai_translate.Engines(
             translate.DeepL(config.deepl_key, config.translate_to), ai, config.translate_engine,

@@ -57,17 +57,46 @@ def capped(cap: float) -> str:
     return f"This month's AI limit (${cap:.2f}) is reached: raise it in Settings → Translate chat."
 
 
-def prompt(target: str) -> str:
+# What the reader is told to know anyway (#665): gaming terms stay, slang gets a plain version.
+GAMING_TERMS = "gg, glhf, ez, wp, gj, lol, diff, peel, dive, push, ult, nerf, buff, op, noob"
+
+
+def readers(target: str, read: frozenset[str] | set[str] = frozenset()) -> str:
+    """ " They also read German.": the other languages the reader reads, for the prompt."""
+    others = sorted(language(code) or code for code in read if code != target)
+    if not others:
+        return ""
+    return " They also read " + (others[0] if len(others) == 1 else
+                                 ", ".join(others[:-1]) + " and " + others[-1]) + "."  # fmt: skip
+
+
+def prompt(target: str, read: frozenset[str] | set[str] = frozenset()) -> str:
+    """Translate for one reader (#665): what they read is told, so slang in a language they
+    read gets a plain version too, not only a foreign line a translation. The words the reader
+    may not know come first ("w"), so the model looks for them before it writes the line."""
     lang = TARGETS.get(target, "English")
     return (
-        f"You translate Overwatch 2 text chat into {lang}. Players type fast: slang, typos, "
-        "abbreviations, insults, jokes, hero and map names. Give what the player means, the way "
-        f"a {lang}-speaking gamer would say it. Read misspelled words as the word the player "
-        "meant first; a set phrase or idiom becomes its natural equivalent, never a word-by-word "
-        "translation. Keep hero names, map names and gamer shorthand (gg, ez, wp, lol) as "
-        'they are. Answer only with JSON: {"t": [{"l": "<the line\'s language, ISO 639-1>", '
-        '"x": "<translation>"}]}, one entry per numbered line, in order. If a line is already '
-        f'{lang}, its "x" is "=". The chat before is context only: don\'t translate it.'
+        f"You make Overwatch 2 text chat readable for one reader whose language is {lang}."
+        f"{readers(target, read)} They know common gaming terms ({GAMING_TERMS}), but not "
+        "regional or street slang (UK, Scottish, US, Australian, internet), dialect, leetspeak "
+        "or abbreviations beyond those terms. Players type fast: slang, typos, insults, jokes, "
+        "hero and map names. Read a misspelled word as the word the player meant.\n"
+        'Answer only with JSON: {"t": [{"l": "<the line\'s language, ISO 639-1>", "w": '
+        '["<word> = <meaning in 1-3 words>", ...], "x": "<the line for the reader>"}]}, one '
+        "entry per numbered line, in order.\n"
+        '"w": in a language the reader reads, every word or phrase in the line they may not '
+        'know (slang, dialect, a short tag like "innit"). Typos, stretched letters and gaming '
+        "terms are no such words. Only words whose meaning you know: never guess. [] for a "
+        "line in another language.\n"
+        f'"x": in a language the reader doesn\'t read, the translation into {lang}: what the '
+        f"player means, the way a {lang}-speaking gamer would say it; an idiom becomes its "
+        'natural equivalent. When "w" has words, "x" is never "=": the whole line again in '
+        f'plain {lang}, without those words. Otherwise "=". Keep the meaning and the tone (rude '
+        "stays rude, playful stays playful), hero names, map names and gaming terms. "
+        f'"x" is always {lang} or "=", and the line only: no notes, brackets or explanations.\n'
+        'Example: "proper buzzin for this one bruv" -> {"l": "en", "w": ["proper = really", '
+        '"buzzin = excited", "bruv = mate"], "x": "really excited for this one, mate"}.\n'
+        "The chat before is context only: don't translate it."
     )
 
 
@@ -78,7 +107,8 @@ LITTLE_THINKING = {"effort": "low", "exclude": True}
 
 
 def request(key: str, model: str, texts: list[str], target: str, context: str | None = None,
-            thinking: dict = NO_THINKING) -> urllib.request.Request:  # fmt: skip
+            thinking: dict = NO_THINKING,
+            read: frozenset[str] | set[str] = frozenset()) -> urllib.request.Request:  # fmt: skip
     """The one request: the lines' texts, numbered, and the text of the lines before. Only
     zero-data-retention providers that don't collect data, never Google Vertex (#568, #583)."""
     lines = "\n".join(f"{n}. {' '.join(text.split())}" for n, text in enumerate(texts, start=1))
@@ -86,7 +116,7 @@ def request(key: str, model: str, texts: list[str], target: str, context: str | 
     body = {
         "model": model,
         "messages": [
-            {"role": "system", "content": prompt(target)},
+            {"role": "system", "content": prompt(target, read)},
             {"role": "user", "content": asked},
         ],  # fmt: skip
         "provider": PROVIDER,
@@ -109,24 +139,34 @@ def request(key: str, model: str, texts: list[str], target: str, context: str | 
     )
 
 
-def parse(content: str, texts: list[str], target: str) -> list[Translation]:
-    """The model's JSON (also inside a code fence) as one Translation per line. "=": already in
-    the target language, given back unchanged so it's remembered as nothing to translate."""
+def parse(content: str, texts: list[str], target: str,
+          read: frozenset[str] | set[str] = frozenset()) -> list[Translation]:  # fmt: skip
+    """The model's JSON (also inside a code fence) as one Translation per line (#665):
+    - another language: its translation;
+    - a language you read with words in "w": a plain version, `note` the words ("a = b · c = d");
+    - else nothing to translate: the line given back in the target language, remembered so.
+    "=" for a line in a language you don't read is a failed line, never "nothing to do"."""
     if not isinstance(content, str):  # no text at all (cut off while thinking, a list of parts)
         raise ValueError("no text in the answer")
     start, end = content.find("{"), content.rfind("}")
     found = json.loads(content[start : end + 1])["t"]
     if not isinstance(found, list) or len(found) != len(texts):
         raise ValueError(f"answers for {len(texts)} lines: {found!r:.80}")
+    mine = {*read, target}
     out = []
     for text, item in zip(texts, found, strict=True):
         if not isinstance(item.get("x"), str):  # null or a number: never stored as a translation
             raise ValueError("an answer without text")
         said, code = item["x"].strip(), (str(item.get("l") or "").upper()[:2] or None)
-        if said in ("=", "") or said == text:
-            out.append(Translation(text, language(target), code=target))
+        words = [w.strip() for w in item.get("w") or [] if isinstance(w, str) and w.strip()]
+        same = said in ("=", "") or said == text
+        if code is not None and code not in mine:
+            out.append(Translation(error=FAILED) if same else
+                       Translation(said, language(code), code=code))  # fmt: skip
+        elif words and not same:  # the note goes beside the line, never into it
+            out.append(Translation(said, language(code), code=code, note=" · ".join(words)))
         else:
-            out.append(Translation(said, language(code), code=code))
+            out.append(Translation(text, language(target), code=target))
     return out
 
 
@@ -174,8 +214,10 @@ class OpenRouter:
 
     def __init__(self, key: Callable[[], str], target: Callable[[], str],
                  model: Callable[[], str], cap: Callable[[], float], spend: Spend,
-                 send: Callable[..., dict] = _open) -> None:  # fmt: skip
+                 send: Callable[..., dict] = _open,
+                 read: Callable[[], set[str]] = set) -> None:  # fmt: skip
         self._key, self._target, self._model, self._cap = key, target, model, cap
+        self._read = read  # the languages you read: the reader the prompt describes (#665)
         self.spend, self._send = spend, send
         self._lock = threading.Lock()
         self._done: dict[tuple[str, str], Translation] = {}
@@ -186,18 +228,19 @@ class OpenRouter:
         self._per_line: float | None = None  # what a line cost last time, for a lost answer
 
     def _ask(self, key: str, model: str, texts: list[str], target: str, context: str | None,
-             timeout: float) -> dict:  # fmt: skip
+             timeout: float, read: frozenset[str]) -> dict:  # fmt: skip
         """Without thinking; a model that refuses that (400) is asked again with a little, and
         from then on (#568)."""
         if model not in self._thinks:
             try:
-                return self._send(request(key, model, texts, target, context), timeout)
+                return self._send(request(key, model, texts, target, context, read=read),
+                                  timeout)  # fmt: skip
             except urllib.error.HTTPError as error:
                 if error.code != 400 or b"easoning" not in (error.read() or b""):
                     raise
                 log.info("translate: the AI model has to think first: asked again with a little")
                 self._thinks.add(model)
-        thinking = request(key, model, texts, target, context, LITTLE_THINKING)
+        thinking = request(key, model, texts, target, context, LITTLE_THINKING, read)
         return self._send(thinking, max(timeout, THINKING_TIMEOUT_S))
 
     def usage(self, ask: bool = True) -> Usage | None:
@@ -208,6 +251,7 @@ class OpenRouter:
 
     def translate_many(self, texts: list[str], context: str | None = None) -> list[Translation]:
         key, target = (self._key() or "").strip(), self._target()
+        read = frozenset(self._read())  # read before the request, like the target
         if not key:
             return [Translation(error=NO_KEY)] * len(texts)
         with self._lock:
@@ -215,7 +259,7 @@ class OpenRouter:
                                      and not only_shorthand(t)))  # fmt: skip
         if new:
             with self._sending:
-                failed = self._translate_new(key, target, new, context)
+                failed = self._translate_new(key, target, new, context, read)
             if failed is not None:
                 return [Translation(error=SHORT) if only_shorthand(t) else failed for t in texts]
         with self._lock:
@@ -223,19 +267,19 @@ class OpenRouter:
                     else self._done.get((t, target)) or Translation(error=FAILED)
                     for t in texts]  # fmt: skip
 
-    def _translate_new(self, key: str, target: str, new: list[str],
-                       context: str | None) -> Translation | None:  # fmt: skip
+    def _translate_new(self, key: str, target: str, new: list[str], context: str | None,
+                       read: frozenset[str] = frozenset()) -> Translation | None:  # fmt: skip
         """One request for `new`; None when it worked, else what went wrong (for each line)."""
         cap = self._cap()
         if self.spend.used() >= cap:
             return Translation(error=capped(cap))
         timeout = min(TIMEOUT_MAX_S, TIMEOUT_S + 0.1 * len(new))
         try:
-            answer = self._ask(key, self._model(), new, target, context, timeout)
+            answer = self._ask(key, self._model(), new, target, context, timeout, read)
             cost = float((answer.get("usage") or {}).get("cost") or 0.0)
             self.spend.add(cost)
             self._per_line = cost / len(new) if cost else self._per_line
-            done = parse(answer["choices"][0]["message"]["content"], new, target)
+            done = parse(answer["choices"][0]["message"]["content"], new, target, read)
         except urllib.error.HTTPError as error:
             log.info("translate: OpenRouter said %s", error.code)
             return Translation(error=_HTTP.get(error.code, FAILED))
