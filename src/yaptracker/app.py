@@ -485,6 +485,7 @@ def _translator(dev: bool) -> None:
         lambda: config.translate_chat() and config.translate_auto(),
         config.read_languages,
         target=config.translate_to,
+        plain=lambda: config.translate_engine() == "ai",  # slang is the AI's job (#665)
     )
     app.on_startup(runtime.auto_translate.start)
     app.on_shutdown(runtime.auto_translate.stop)
