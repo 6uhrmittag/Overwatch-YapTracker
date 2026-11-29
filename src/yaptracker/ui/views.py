@@ -904,7 +904,7 @@ def settings() -> None:  # noqa: C901 - a page builder: its handlers need the pa
                         drawn = (
                             f"drawn at {w}\u00d7{h}, {r.width} \u00d7 {r.height} px at {r.x}, {r.y}"
                         )
-                        ui.label(f"{ratio} screens: {drawn}; other sizes scale along").classes(
+                        ui.label(f"{ratio} screens: {drawn}. Other sizes scale along.").classes(
                             "yt-meta"
                         )
                     if not boxes:
@@ -1031,10 +1031,8 @@ def settings() -> None:  # noqa: C901 - a page builder: its handlers need the pa
                         ui.label(runtime.screen.say).classes("yt-hint").mark("capture-screen")
                     elif CAPTURE.how != "WGC":  # Windows 10 and 11 before 24H2 (#248)
                         ui.label(
-                            "This Windows sends every frame the game draws, so I only copy the "
-                            "chat box from the screen, twice a second (once a second while the "
-                            "chat doesn't change). Keep other windows off it: what's on top is "
-                            "what I read."
+                            "On this Windows I copy the chat box 2 times a second. Keep other "
+                            "windows off the chat box. I read what's on top."
                         ).classes("yt-hint").mark("capture-gdi")
                     elif CAPTURE.cannot:  # settings this Windows lacks are left out (#216)
                         ui.label(

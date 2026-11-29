@@ -32,8 +32,8 @@ def startup_card() -> None:
                 disabled=not supported,
             ).mark("autostart")
             ui.label(
-                "Waits quietly in the taskbar until Overwatch starts, so no evening "
-                "is lost because YapTracker wasn't open."
+                "Waits in the taskbar until Overwatch starts. So no evening is lost "
+                "because YapTracker wasn't open."
                 if supported
                 else "Only in the installed app (tools/update.ps1)."
             ).classes("yt-hint")
