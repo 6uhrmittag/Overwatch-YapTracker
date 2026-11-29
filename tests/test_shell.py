@@ -1,6 +1,7 @@
 """The window: icon rail and view switching, via NiceGUI's simulated user (no browser)."""
 
 import asyncio
+import os
 import time
 
 import pytest
@@ -446,11 +447,13 @@ async def test_settings_shows_the_last_daily_backup(user: User):
     user.find(marker="nav-settings").click()
     await user.should_see("No daily backup yet")
     paths.backup_dir().mkdir(parents=True, exist_ok=True)
-    (paths.backup_dir() / "yaptracker-2026-10-01.db").write_bytes(b"x")  # written just now
+    backup = paths.backup_dir() / "yaptracker-2026-10-01.db"
+    backup.write_bytes(b"x")
+    noon = time.mktime(time.localtime()[:3] + (12, 0, 0, 0, 0, -1))  # today at noon (#659)
+    os.utime(backup, (noon, noon))
     user.find(marker="nav-live").click()
     user.find(marker="nav-settings").click()
-    await user.should_see("Last backup: today")
-    await user.should_see("· 1 kept")
+    await user.should_see("Last backup: today 12:00 · 1 kept")
 
 
 async def test_an_icon_shows_as_a_chip_and_the_line_opens_its_picture(user: User, monkeypatch,
