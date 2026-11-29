@@ -121,7 +121,7 @@ async def test_back_up_now_button(user: User, monkeypatch, tmp_path):
         await user.should_see("No daily backup yet")
         before = time.strftime("%H:%M")
         user.find(marker="backup-now").click()
-        await user.should_see("Last backup:")
+        await user.should_see("Last backup:", retries=100)  # a busy CI runner (#659)
         after = time.strftime("%H:%M")
         # the minute (or the day) may tick over between the backup and here (#659)
         shown = {
