@@ -613,3 +613,26 @@ def test_a_new_short_line_isnt_taken_for_an_old_one_by_its_long_name(store, capl
     )
     assert "stored now: Pipsqueakerton: hehe :3" in caplog.text
     assert "read wrong" not in caplog.text
+
+
+HEHE = Path(__file__).parent / "fixtures" / "dedup" / "653-hehe.json"
+
+
+def test_the_real_hehe_evening_stores_hehe_in_its_place(store, caplog):
+    """#661: the real 2026-11-26 frames (names swapped) behind #653: the chat opened, "hehe :3"
+    showed up above "thanks for singing along :3" and was refused as a known line read wrong:
+    the same long name had typed lines minutes before. Fails so on the code before #657."""
+    caplog.set_level(logging.INFO, "yaptracker.reader")
+    frames = json.loads(HEHE.read_text(encoding="utf-8"))["frames"]
+    shots = [(frame["t"], BLACK.copy(), frame["ocr"]) for frame in frames]
+    reads = {id(image): [OcrLine(o["text"], o["confidence"], Region(*o["box"])) for o in ocr]
+             for _, image, ocr in shots}  # fmt: skip
+    reader, tracker = reader_for(store, reads, identity=lambda: Identity(crew=("NoodleBonk",)))
+    for t, image, _ in shots:
+        reader.read_frame(1000.0 + t, image)
+    typed = [(m.speaker_raw, m.text) for m in store.messages(tracker.match_id) if not m.hero]
+    hehe, thanks = ("snugglebuggo", "hehe :3"), ("snugglebuggo", "thanks for singing along :3")
+    assert typed.count(hehe) == 1 and typed.count(thanks) == 1
+    assert typed.index(hehe) < typed.index(thanks)  # in its place: typed before it
+    assert len(typed) == len(set(typed))  # the history on screen is not stored again
+    assert "read wrong" not in caplog.text
