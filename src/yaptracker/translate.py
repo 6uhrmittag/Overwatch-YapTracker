@@ -34,6 +34,7 @@ NEAR = 0.95  # of the limit: from here nothing translates by itself, the rest is
 USAGE_AGE_S = 600.0  # DeepL is asked for its count this often at most
 TIMEOUT_S = 10
 TARGETS = {"EN": "English", "DE": "German"}  # what Settings offers
+PLAIN_NAMES = {"EN": "Plain English", "DE": "Klartext"}  # a plain version of slang (#665)
 _TARGET_CODES = {"EN": "EN-US", "DE": "DE"}  # DeepL wants a variant for English
 # DeepL's source languages (detected_source_language), as words for "(from Polish)".
 LANGUAGES = {
@@ -84,6 +85,7 @@ class Translation:
     source: str | None = None  # "Polish", from DeepL's detected_source_language
     error: str | None = None  # what went wrong, in words for under the line
     code: str | None = None  # "PL": DeepL's language code, to compare with "I read" (#469)
+    note: str | None = None  # a plain version's word note: "mandem = the guys" (#665)
 
 
 def language(code: str | None) -> str | None:

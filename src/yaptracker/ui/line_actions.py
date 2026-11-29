@@ -13,7 +13,7 @@ from nicegui import run, ui
 from yaptracker import ai_correct, config, paths, runtime
 from yaptracker.auto_translate import context_for, outgoing, unchanged
 from yaptracker.glyphs import GLYPH, shown
-from yaptracker.translate import FAILED, Translation, language
+from yaptracker.translate import FAILED, PLAIN_NAMES, Translation, language
 from yaptracker.ui.quick_verdict import OWN_CLICK
 
 log = logging.getLogger(__name__)
@@ -269,7 +269,9 @@ async def _keep(message_id: int, done: Translation, target: str, text: str) -> N
     if done.error or store is None:
         return
     try:
-        if done.code == target:
+        if done.note is not None:  # a plain version of slang (#665): from == to
+            await run.io_bound(store.set_translation, message_id, done.text, target, target)
+        elif done.code == target:
             await run.io_bound(store.set_not_foreign, message_id, done.code, target)
         elif done.code not in config.read_languages() and not unchanged(text, done.text):
             await run.io_bound(store.set_translation, message_id, done.text, done.code, target)
@@ -288,7 +290,9 @@ def _kept_only(message, target: str, under: ui.element) -> None:
 
 
 def said_as(done: Translation) -> str:
-    """↳ “gg, nice heals” (from Spanish)"""
+    """↳ “gg, nice heals” (from Spanish); a plain version: ↳ Plain English: “gg guys, for real”"""
+    if done.note is not None:
+        return f"\u21b3 {PLAIN_NAMES.get(done.code or '', 'Plain')}: \u201c{done.text}\u201d"
     source = f" (from {done.source})" if done.source else ""
     return f"\u21b3 \u201c{done.text}\u201d{source}"
 
@@ -311,7 +315,8 @@ def stored(message, target: str | None = None) -> Translation | None:
     if target is not None and message.translation_to != target:
         return None
     code = message.translation_from
-    return Translation(message.translation, language(code), code=code)
+    plain = "" if code is not None and code == message.translation_to else None  # (#665)
+    return Translation(message.translation, language(code), code=code, note=plain)
 
 
 def delete_button(line: ui.element, ids: Callable[[], list[int]]) -> None:

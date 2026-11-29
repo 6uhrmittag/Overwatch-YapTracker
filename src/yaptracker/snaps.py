@@ -14,7 +14,7 @@ from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
 
 from yaptracker.glyphs import GLYPH, shown
-from yaptracker.translate import language
+from yaptracker.translate import PLAIN_NAMES, language
 
 MAX_LINES = 20
 SCALE = 2  # the PNG is drawn at twice the size, so it stays crisp on phones
@@ -171,7 +171,10 @@ def _translation(message) -> str:
     text = getattr(message, "translation", None)
     if not text:
         return ""
-    source = language(getattr(message, "translation_from", None))
+    code = getattr(message, "translation_from", None)
+    if code is not None and code == getattr(message, "translation_to", None):  # (#665)
+        return f"{PLAIN_NAMES.get(code, 'Plain')}: \u201c{text}\u201d"
+    source = language(code)
     return f"\u201c{text}\u201d" + (f" (from {source})" if source else "")
 
 

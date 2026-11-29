@@ -40,6 +40,8 @@ PROVIDER = {"zdr": True, "data_collection": "deny", "ignore": ["google-vertex"]}
 DEFAULT_CAP = 1.0  # US dollars a month
 TIMEOUT_S, TIMEOUT_MAX_S = 3.0, 6.0  # a few lines answer in under a second; a batch gets more
 THINKING_TIMEOUT_S = 15.0  # a model that must think first takes seconds (#568)
+PLAIN_UNKNOWN_COST = 0.003  # a lost plain-step answer per line: Sonnet, generously (#665)
+PLAIN_TIMEOUT_S = 8.0  # the plain-language step (#665): Sonnet, 2-3.5 s for five lines
 # A request that timed out is still billed: counted as the last cost per line seen, or this.
 UNKNOWN_COST = 0.001  # US dollars, a generous guess for a small model
 
@@ -249,9 +251,53 @@ class OpenRouter:
         except (ValueError, KeyError, IndexError, TypeError, AttributeError) as error:
             log.info("translate: odd answer from the AI (%s)", type(error).__name__)
             return Translation(error=FAILED)
+        done = self._plain(key, target, new, done, context)
         with self._lock:
             self._done.update(((t, target), d) for t, d in zip(new, done, strict=True))
         return None
+
+    def _plain(self, key: str, target: str, new: list[str], done: list[Translation],
+               context: str | None) -> list[Translation]:  # fmt: skip
+        """The second step (#665): lines that came back in the language you translate into but
+        have words a plain-English reader may not know get a plain version and a word note.
+        Anything going wrong leaves the first step's answer as it was."""
+        from yaptracker import ai_plain, slang
+
+        if target != "EN":  # the word list is English only: German lines would all look slangy
+            return done
+        picked = [i for i, (text, d) in enumerate(zip(new, done, strict=True))
+                  if not d.error and d.code == target and slang.unknown(text)]  # fmt: skip
+        if not picked or self.spend.used() >= self._cap():
+            return done
+        texts, model = [new[i] for i in picked], ai_plain.DEFAULT_MODEL
+        try:
+            if model not in self._thinks:
+                try:
+                    answer = self._send(ai_plain.request(key, model, texts, target, context),
+                                        PLAIN_TIMEOUT_S)  # fmt: skip
+                except urllib.error.HTTPError as error:
+                    if error.code != 400 or b"easoning" not in (error.read() or b""):
+                        raise
+                    self._thinks.add(model)
+            if model in self._thinks:
+                answer = self._send(ai_plain.request(key, model, texts, target, context,
+                                                     thinking=LITTLE_THINKING),
+                                    THINKING_TIMEOUT_S)  # fmt: skip
+            self.spend.add(float((answer.get("usage") or {}).get("cost") or 0.0))
+            plain = ai_plain.parse(answer["choices"][0]["message"]["content"], texts, target)
+        except (urllib.error.URLError, TimeoutError, OSError, http.client.HTTPException,
+                ValueError, KeyError, IndexError, TypeError, AttributeError) as error:  # fmt: skip
+            log.info("translate: no plain version (%s)", type(error).__name__)
+            if isinstance(error, TimeoutError) or "timed out" in str(error):  # billed anyway
+                self.spend.add(PLAIN_UNKNOWN_COST * len(texts))
+            return done
+        out = list(done)
+        for i, version in zip(picked, plain, strict=True):
+            if version is not None:
+                out[i] = version
+        log.info("translate: %d plain version(s) of %d line(s) with slang", sum(
+            v is not None for v in plain), len(texts))  # fmt: skip
+        return out
 
 
 class Engines:
