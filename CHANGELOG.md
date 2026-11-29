@@ -4,6 +4,12 @@ What changed in YapTracker, newest first, in plain words. Every merge is a pre-r
 
 ## v1.2: on the way to v1.2.0
 
+### 2026-11-29 · Backup test waits for a busy machine (#659)
+- Behind the scenes: the backup test waits longer for the backup on a busy test machine.
+
+### 2026-11-29 · Settings texts you get in one read (#649)
+- Every hint in Settings is rewritten in short, plain sentences: one idea each, no tech words.
+
 ### 2026-11-29 · Slang gets a plain-English version (#665)
 - With the AI engine, an English line full of slang ("Gg mandem styll") now shows a plain version under it: "Plain English: gg guys, for real".
 - Lines in other languages are translated exactly as before.
