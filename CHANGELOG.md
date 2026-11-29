@@ -4,6 +4,12 @@ What changed in YapTracker, newest first, in plain words. Every merge is a pre-r
 
 ## v1.2: on the way to v1.2.0
 
+### 2026-11-29 · Backup tests no longer fail at a minute boundary (#659)
+- Behind the scenes: two backup tests no longer fail when the clock ticks over to the next minute or day while they run.
+
+### 2026-11-29 · AI request budget in the working rules (#665)
+- Behind the scenes: the rules for development now say how much the test key may spend on AI checks.
+
 ### 2026-11-29 · AI translation looks at English slang too (#665)
 - With the AI engine, an English line with words that aren't in a normal English word list (like "you are so peng innit") now goes to the AI too, not only lines in other languages. Its plain-English version comes in a later update.
 
