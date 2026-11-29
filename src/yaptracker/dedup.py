@@ -221,8 +221,12 @@ class Yap:
         family = {k: line for k, line in self.lines.items()
                   if line.quality >= GOOD and _begins(_folded(line.text), start)
                   and len(_folded(_GLUED.sub("", line.text))) > len(start)}  # fmt: skip
+        # A wrapped line split in two by one engine in most frames (#633: Chat-trained on
+        # 2026-09-29) is read cut more often than whole: the whole one, going on after the cut
+        # with whole words, wins once it was read twice, however often the cut one was.
         longer = [line for k, line in family.items()
-                  if (self.readings[k] >= read or self._completes(line))
+                  if (self.readings[k] >= read or self._completes(line)
+                      or (self.readings[k] >= 2 and _folded(line.text).startswith(start + " ")))
                   and _folded(line.text).startswith(start)]  # fmt: skip
         if longer:  # light OCR read the beginning first ("so please n"): the whole line (#432)
             best = max(longer, key=lambda line: len(_folded(line.text)))

@@ -510,3 +510,27 @@ def test_a_wrapped_line_read_cut_only_once_before_stays_whole_when_cut_again():
     for t in (105.5, 107.0, 108.5):
         dedup.update(t, _rows("[Pip]: they made us not be the best"))
     assert first.best.text.endswith("of ourselfs and the team")
+
+
+def test_a_wrapped_line_split_in_most_frames_is_stored_whole():
+    """#633, the real 2026-09-29 replay with the Chat-trained engine: the second row was read as
+    a line of its own in most frames, so the cut reading was read more often (4) than the
+    whole one (3). The whole one wins once it was read twice."""
+    from yaptracker.capture.source import Region
+    from yaptracker.dedup import Yap
+    from yaptracker.parser import ChatLine
+
+    readings = [("match", "ASCIl Herz)", 0.99), ("match", "ASCll", 0.98),
+                ("unknown", "ASCh", 0.99), ("unknown", "ASCIl", 0.97),
+                ("unknown", "ASCIl", 0.98), ("unknown", "ASCIl", 0.98),
+                ("match", "ASCIl Herz)", 0.98), ("match", "ASCIl", 0.99)]  # fmt: skip
+    yap = Yap(id=1, first_seen=0.0)
+    for channel, end, confidence in readings:
+        yap.add(ChatLine("message", channel, "(bin zu arm für cooles " + end, confidence,
+                         Region(0, 0, 100, 20), speaker="Pip"))  # fmt: skip
+    assert yap.best.text == "(bin zu arm für cooles ASCIl Herz)"
+    once = Yap(id=2, first_seen=0.0)  # read whole only once: the cut one stays
+    for end in ("ASCIl Herz)", "ASCIl", "ASCIl"):
+        once.add(ChatLine("message", "match", "(bin zu arm für cooles " + end, 0.98,
+                          Region(0, 0, 100, 20), speaker="Pip"))  # fmt: skip
+    assert once.best.text == "(bin zu arm für cooles ASCIl"
