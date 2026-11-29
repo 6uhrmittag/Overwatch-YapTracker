@@ -191,7 +191,7 @@ async def test_settings_say_what_is_sent_and_keep_your_choices(user: User):
     config.save_setup_state("done")
     await user.open("/")
     user.find(marker="nav-settings").click()
-    await user.should_see("every line from others that isn't clearly in a language you read")
+    await user.should_see("Lines from others in other languages get translated in 1-2 s.")
     assert config.translate_auto() is True  # a saved choice stays as it is
 
 

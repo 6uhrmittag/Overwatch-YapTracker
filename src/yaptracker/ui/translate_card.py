@@ -12,15 +12,12 @@ from yaptracker.ui.ai_settings import ai_settings
 from yaptracker.ui.components import saved_chip, switch
 
 PRIVACY = (
-    "Only the text of a line goes to DeepL or the AI, with your own key: one you translate, or "
-    "(with Translate automatically) every line from others that isn't clearly in a language "
-    "you read, plus the text of a few lines before it so the meaning comes across. Never "
-    "names, pictures or ids."
+    "To translate, I send only the text of a line and the lines before. "
+    "Names, pictures and ids are never sent. It goes to DeepL or the AI, with your own key."
 )
 NO_USAGE = "DeepL: the characters you used this month show here once your key works."
 PAUSED = (
-    " Translate automatically is paused until DeepL's month starts over: what's left is for "
-    "the lines you click."
+    " Translate automatically is paused until DeepL's next month. The rest is for lines you click."
 )
 
 
@@ -33,8 +30,8 @@ def usage_words(usage) -> str:
 
 
 SCRIPTS = (
-    "Reads Latin-script languages (Spanish, French, Polish, ...). Cyrillic, Greek and Asian "
-    "scripts aren't read from the screen at all yet."
+    "I read languages with Latin letters, like Spanish, French or Polish. I can't read "
+    "Cyrillic, Greek or Asian scripts yet."
 )
 
 
@@ -65,8 +62,8 @@ def translate_card() -> None:
                     .mark("deepl-key")
                 )
             ui.label(
-                "Free at deepl.com/pro-api: sign up for DeepL API Free (500,000 characters a "
-                "month, far more than a chat needs) and copy the key from your account."
+                "Get a free key at deepl.com/pro-api. Sign up for DeepL API Free and copy the "
+                "key. 500,000 characters a month is plenty for chat."
             ).classes("yt-hint")
             with ui.element("div").classes("yt-row yt-filters"):
                 ui.label("Translate to").classes("yt-setting-name")
@@ -75,10 +72,8 @@ def translate_card() -> None:
                 "Translate automatically",
                 config.translate_auto(),
                 config.save_translate_auto,
-                hint="Every line from others that isn't clearly in a language you read goes to "
-                "DeepL or the AI and gets its translation within a second or two, no click "
-                "needed. "
-                "Yours and your crew's, gg and the like stay here.",
+                hint="Lines from others in other languages get translated in 1-2 s. "
+                "No click needed. Your lines, your crew's and words like gg stay as they are.",
             ).mark("translate-auto-switch")
             deepl = getattr(runtime.translator, "deepl", runtime.translator)  # also with AI
             known = deepl.usage(ask=False) if deepl else None

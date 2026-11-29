@@ -12,8 +12,8 @@ from yaptracker.evenings import percent, queue_known
 COLUMNS = ("Evening", "Matches", "Map", "Queue", "Result", "Lines", "Unsure", "Chat", "Fixed",
            "CPU")  # fmt: skip
 EMPTY = (
-    "After your first evening with Overwatch, a row shows up here: matches, maps, results and "
-    "how sure the reading was."
+    "After your first evening, a row shows up here. It lists matches, maps, results and "
+    "reading quality."
 )
 HINT = (
     "One row per evening, to spot a real drop. Map and queue: of the matches I saw start at "

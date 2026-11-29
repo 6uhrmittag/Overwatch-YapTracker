@@ -106,7 +106,7 @@ async def test_ai_correction_lives_in_the_reading_card_and_points_to_the_key(use
     await user.should_not_see(marker="ai-correct-key")  # no second key field
     user.find(marker="ai-correct-switch").click()
     assert config.ai_correct() is False
-    await user.should_see("Off: lines stay as OCR read them.")
+    await user.should_see("Off: lines stay as I first read them.")
 
 
 async def test_back_up_now_button(user: User, monkeypatch, tmp_path):
@@ -121,7 +121,7 @@ async def test_back_up_now_button(user: User, monkeypatch, tmp_path):
         await user.should_see("No daily backup yet")
         before = time.strftime("%H:%M")
         user.find(marker="backup-now").click()
-        await user.should_see("Last backup:")
+        await user.should_see("Last backup:", retries=100)  # a busy CI runner (#659)
         after = time.strftime("%H:%M")
         # the minute (or the day) may tick over between the backup and here (#659)
         shown = {

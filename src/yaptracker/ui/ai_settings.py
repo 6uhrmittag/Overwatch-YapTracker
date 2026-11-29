@@ -11,19 +11,18 @@ from yaptracker.ai_models import CACHE, Models
 
 ENGINES = {"deepl": "DeepL", "ai": "AI (OpenRouter)"}
 AI_HINT = (
-    "An AI model reads gamer slang, typos and in-game jargon far better than DeepL. Your own "
-    "key from openrouter.ai (pay as you go: a line costs about a hundredth of a cent). Only "
-    "providers that keep nothing are asked. With a DeepL key too, DeepL steps in when the AI "
-    "can't (offline, slow, the limit)."
+    "AI understands gamer slang and typos much better than DeepL. Use your own key from "
+    "openrouter.ai, about 0.01 cent per line. With a DeepL key too, DeepL helps when the AI "
+    "can't."
 )
 
 
 def spend_words(used: float | None, cap: float) -> str:
     """ "AI: $0.04 of $1.00 used this month." """
     if used is None:
-        return "AI: what this month's translations cost shows here."
+        return "AI: this month's cost shows here."
     said = f"AI: ${used:.2f} of ${cap:.2f} used this month."
-    return said + (" The limit is reached: nothing goes to the AI until next month."
+    return said + (" The limit is reached. Nothing goes to the AI until next month."
                    if used >= cap else "")  # fmt: skip
 
 
@@ -58,9 +57,8 @@ def ai_settings(saved: Callable[[], None]) -> None:
             )
         about = ui.label().classes("yt-hint").mark("ai-model-hint")
         ui.label(
-            "Only models a provider that keeps nothing offers are listed (I check OpenRouter's "
-            "list once a day while AI is on, never during a match). Type another model's name "
-            "if you like: I'll say if it can't be used."
+            "I only list models from providers that keep nothing. I check once a day, never "
+            "during a match. You can type another model, and I'll say if it can't be used."
         ).classes("yt-hint")
         cap = _field("Monthly limit ($)", "1.00", f"{config.ai_cap():.2f}", "ai-cap")
         spend = ui.label().classes("yt-hint").mark("ai-spend")

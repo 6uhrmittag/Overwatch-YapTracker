@@ -282,5 +282,5 @@ def test_the_reading_card_says_why_classic_reads():
 
     assert engine_words("chat", SimpleNamespace(best_problem=None)) == ""
     said = engine_words("chat", SimpleNamespace(best_problem=("chat", "model file missing")))
-    assert "Chat-trained can't start here (model file missing): I read with Classic" in said
+    assert "Chat-trained can't start on this PC: model file missing. I read with Classic" in said
     assert "Windows OCR is chosen" in engine_words("windows", None)

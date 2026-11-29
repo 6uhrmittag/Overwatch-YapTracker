@@ -48,8 +48,8 @@ def crew_card() -> None:
             status = ui.element("div")
         with ui.element("div").classes("yt-card-body"):
             ui.label(
-                "Your own lines show as you. Your crew is logged like everyone else, "
-                "but never gets a “Look who's back!”."
+                "Your own lines show as “you”. Your crew's lines are logged like everyone's. "
+                "They never get a “Look who's back!”."
             ).classes("yt-hint")
             lists = ui.element("div").classes("yt-crew-lists")
 

@@ -32,8 +32,8 @@ def reading_card() -> None:
                 ui.label("Reading engine").classes("yt-setting-name")
                 reader = ui.element("div").classes("yt-seg").mark("reading-engine")
             ui.label(
-                "What reads your chat with the best quality, and tidies up after light reading. "
-                "Classic is the tried one, Chat-trained learned from Overwatch chat itself."
+                "This engine reads your chat at best quality. It also cleans up after light "
+                "reading. Classic is the proven one, Chat-trained learned from Overwatch chat."
             ).classes("yt-hint").mark("reading-engine-hint")
             fallback = ui.label().classes("yt-hint yt-hidden").mark("reading-engine-fallback")
             with ui.element("div").classes("yt-row yt-filters"):
@@ -43,34 +43,27 @@ def reading_card() -> None:
                 ui.label("Other matches").classes("yt-setting-name")
                 other = ui.element("div").classes("yt-seg").mark("reading-other")
             ui.label(
-                "Light reads live with Windows OCR and costs your game almost nothing; "
-                "afterwards I tidy up with your reading engine. Best reads live with your "
-                "reading engine, for the most accurate lines right away."
+                "Light costs your game almost nothing. I clean up its lines later. "
+                "Best gives the most accurate lines right away."
             ).classes("yt-hint").mark("reading-other-hint")
             ui.label(
-                "After the match costs your game nothing: I keep the chat pictures and read them "
-                "once it's over, so faces show up after the match. Between matches I always read "
-                "with the best quality: the game is idle then."
+                "After the match costs your game nothing. I read the chat when the match is "
+                "over. Between matches I always read at best quality."
             ).classes("yt-hint")
             ui.label(
-                "Competitive is spotted at hero select. If I can't tell (glare, or I started "
-                "mid-match), I use the lighter of the two."
+                "I spot Competitive at hero select. If I can't tell, I use the lighter setting."
             ).classes("yt-hint")
             problem = ui.label().classes("yt-hint yt-hidden").mark("reading-light-problem")
             with ui.element("div").classes("yt-row yt-filters"):
                 ui.label("Read the chat").classes("yt-setting-name")
                 gaps = ui.element("div").classes("yt-seg").mark("reading-gaps")
             ui.label(
-                "Every 3 s is lighter on the CPU, but a fast burst of chat can push a line out "
-                "of the box before I read it. As fast as it can catches the most lines and "
-                "never slows down for your FPS: it costs about a whole CPU core and a few FPS "
-                "while chat is busy. Only for strong PCs."
+                "Every 3 s uses less CPU but can miss lines in busy chat. As fast as it can "
+                "catches the most lines. It needs a strong PC: about 1 CPU core and a few FPS."
             ).classes("yt-hint")
             ui.label(
-                "Every 1.5 s and every 3 s: when I use more CPU than planned, I read every 3 s "
-                "for a minute, unless a match is read live with the best quality: that's your "
-                "choice. When the game leaves me no core at all, I read every 3 s for a minute. "
-                "As fast as it can never holds back."
+                "When your PC is busy, I read every 3 s for a minute. "
+                "As fast as it can never slows down."
             ).classes("yt-hint")
             ai_correction_row()  # doubtful lines re-read by an AI (#637)
 
@@ -113,7 +106,7 @@ def reading_card() -> None:
             chosen = config.reading(kind)
             segment(container, _MODES, chosen, lambda c, kind=kind: choose(kind, c), kind)
         why = runtime.reading.light_problem if runtime.reading is not None else None
-        problem.set_text(f"Light reading can't run here ({why}): I read with the best quality.")
+        problem.set_text(f"Light reading can't run on this PC: {why}. I read at best quality.")
         problem.classes(**{"remove" if why else "add": "yt-hidden"})
         segment(gaps, _GAPS, config.read_every_s(), choose_gap, "gap")
         chosen = config.ocr_engine()
@@ -127,11 +120,11 @@ def reading_card() -> None:
 def engine_words(chosen: str, reading) -> str:
     """The reading engine's state when it isn't simply the one chosen (#640); "" otherwise."""
     if chosen not in _ENGINES:
-        return (f"{ocr.LABELS.get(chosen, chosen)} is chosen (in Calibrate's preview): it reads "
-                "with the best quality.")  # fmt: skip
+        return (f"{ocr.LABELS.get(chosen, chosen)} is chosen in Calibrate's preview. It reads "
+                "at best quality.")  # fmt: skip
     problem = getattr(reading, "best_problem", None)
     if problem and problem[0] == chosen:
-        return (f"{ocr.LABELS[chosen]} can't start here ({problem[1]}): I read with "
+        return (f"{ocr.LABELS[chosen]} can't start on this PC: {problem[1]}. I read with "
                 f"{ocr.LABELS[ocr.DEFAULT]}. Choose it again to try once more.")  # fmt: skip
     return ""
 
@@ -146,15 +139,15 @@ def ai_words(key: bool, on: bool, corrected: int, sent: int, used: float | None,
              cap: float) -> str:  # fmt: skip
     """AI correction's state in words (#637). Without a key the link to it follows."""
     if not on:
-        return "Off: lines stay as OCR read them."
+        return "Off: lines stay as I first read them."
     if not key:
         return "Needs an OpenRouter key: nothing is sent. Set it under"
     said = (f"Tonight: {corrected} line{'s' if corrected != 1 else ''} corrected, {sent} looked "
-            f"at (at most {ai_correct.EVENING_LIMIT} a night).")  # fmt: skip
+            f"at. At most {ai_correct.EVENING_LIMIT} a night.")  # fmt: skip
     if used is not None:
         said += f" The AI this month: ${used:.2f} of ${cap:.2f}."
         if used >= cap:
-            said += " The limit is reached: nothing goes to the AI until next month."
+            said += " The limit is reached. Nothing goes to the AI until next month."
     return said
 
 
@@ -166,9 +159,9 @@ def ai_correction_row() -> None:
         config.ai_correct(),
         lambda on: (config.save_ai_correct(on), show()),
         hint=(
-            "Lines I'm unsure of go to an AI as the picture of that one line, names included; "
-            'hover "AI-corrected" for what OCR read. Your edits always win. About a cent an '
-            "evening."
+            "AI fixes lines I might have misread. It gets a picture of only that line, with "
+            'the name. Hover "AI-corrected" to see my first reading. Your own edits always win. '
+            "Costs about 1 cent per evening."
         ),
     ).mark("ai-correct-switch")
     with ui.element("p").classes("yt-hint").mark("ai-correct-status"):
