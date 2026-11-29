@@ -55,8 +55,7 @@ def snap_dialog(messages: list, footer: str, started_at: float | None = 0.0) -> 
                     "Hide names",
                     False,
                     lambda on: hide(on),
-                    hint="Before you share: hidden names become Player 1, 2, 3... in the lines "
-                    "and in the text.",
+                    hint="For sharing. Names become Player 1, 2, 3... in the lines and the text.",
                 ).mark("snap-hide")
                 crew = switch(
                     "Keep me & my crew",

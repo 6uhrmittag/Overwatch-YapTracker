@@ -118,8 +118,8 @@ def hotkeys_card() -> None:
         with ui.element("div").classes("yt-card-body"):
             rows = ui.element("div").classes("yt-hotkeys")
             ui.label(
-                "Optional. Everything works without hotkeys. Set one to act without switching "
-                "windows. They work everywhere, also in Overwatch."
+                "Optional. Everything works without hotkeys. Set one to act without "
+                "switching windows, even in Overwatch."
                 if runtime.bind_hotkeys
                 else "Optional. They work in the Windows app. You can still set them here."
             ).classes("yt-hint")

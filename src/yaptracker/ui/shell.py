@@ -59,8 +59,8 @@ def _too_new(why: str) -> None:
             with ui.element("div").classes("yt-card-body"):
                 ui.label("Your data is from a newer YapTracker").classes("yt-h2")
                 ui.label(
-                    "This version can't read it, so it doesn't touch it: nothing is recorded "
-                    "and nothing is lost. Run tools/update.ps1 to get the newest version back."
+                    "This version can't read it, so it leaves it alone. Nothing is recorded and "
+                    "nothing is lost. Run tools/update.ps1 to get the newest version back."
                 ).classes("yt-hint")
                 ui.label(why).classes("yt-meta")
 

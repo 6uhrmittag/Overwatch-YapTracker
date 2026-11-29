@@ -1,7 +1,9 @@
 """Hints read in one go (#649): Settings' hint texts follow docs/ui.md → Self-explaining →
 Writing. Marv and Void read them in a queue, in their second language."""
 
+import ast
 import re
+from pathlib import Path
 
 import pytest
 from nicegui.testing import User, user_simulation
@@ -75,3 +77,37 @@ async def test_every_settings_hint_reads_in_one_go(user: User, engine):
     assert engine != "ai" or any(h.startswith("AI understands") for h in hints)
     broken = {hint: problems(hint) for hint in hints if problems(hint)}
     assert broken == {}, "\n".join(f"{h} -> {p}" for h, p in broken.items())
+
+
+def _texts(path: Path) -> list[tuple[int, str]]:
+    """Every text in a UI module that could be shown: string literals of 5+ words, f-strings
+    with their parts as "X"; not docstrings, HTML, JavaScript or multi-line code strings."""
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    docs = {id(node.body[0].value) for node in ast.walk(tree)
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Module))
+            and node.body and isinstance(node.body[0], ast.Expr)
+            and isinstance(node.body[0].value, ast.Constant)}  # fmt: skip
+    found = []
+    for node in ast.walk(tree):
+        if id(node) in docs:
+            continue
+        if isinstance(node, ast.JoinedStr):
+            text = "".join(v.value if isinstance(v, ast.Constant) else "X" for v in node.values)
+        elif isinstance(node, ast.Constant) and isinstance(node.value, str):
+            text = node.value
+        else:
+            continue
+        code = text.lstrip().startswith(("<", "(", "yt-", "[", "{", '"')) or "=>" in text
+        if len(text.split()) >= 5 and not code and "\n" not in text:
+            found.append((node.lineno, text))
+    return found
+
+
+def test_every_ui_text_in_the_code_reads_in_one_go():
+    """The texts the rendered test can't reach: Windows-only rows, banners, the wizard, states
+    (#649: a Windows 10 capture hint was 29 words)."""
+    ui_dir = Path(__file__).parents[1] / "src" / "yaptracker" / "ui"
+    broken = [f"{path.name}:{line}: {text} -> {problems(text)}"
+              for path in sorted(ui_dir.glob("*.py")) for line, text in _texts(path)
+              if problems(text)]  # fmt: skip
+    assert broken == [], "\n".join(broken)

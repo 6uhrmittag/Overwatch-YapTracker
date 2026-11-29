@@ -207,4 +207,8 @@ async def test_about_lists_the_last_evenings(user: User, store, log_file, tmp_pa
     table = user.find(marker="evenings").elements.pop().content
     assert "<td>Sat Oct 10</td><td>2</td><td>100 %</td>" in table
     # lines 5 · unsure 20 % · read without a channel ("Chat") 20 % (#403) · fixed 1
-    assert "<td>5</td><td>20 %</td><td>20 %</td><td>1</td>" in table and "<th>Chat</th>" in table
+    assert (
+        "<td>5</td><td>20 %</td><td>20 %</td><td>1</td>" in table
+        and ">Chat</th>" in table
+        and "place in Team, Match or Group" in table
+    )

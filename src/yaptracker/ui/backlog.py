@@ -73,8 +73,8 @@ def banner(waiting: Backlog | None, match_id: int) -> tuple[str, float] | None:
         )
     elif waiting.deferring:
         text = (
-            f"This match's chat waits to be read: {count(total, 'picture', 'pictures')}, read "
-            "once the running match is over."
+            f"This match's chat waits to be read: {count(total, 'picture', 'pictures')}. "
+            "I read it when the match is over."
         )
     else:
         order = list(waiting.matches)

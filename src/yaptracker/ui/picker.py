@@ -81,7 +81,7 @@ class LinePicker:
     def _show_count(self) -> None:
         n = len(self.picked)
         self._text.set_text(
-            f"{n} of {MAX_LINES} picked: click the lines you want on the snap, shift-click for "
-            "a whole stretch"
+            f"{n} of {MAX_LINES} picked. Click the lines you want on the snap. "
+            "Shift-click picks a whole stretch."
         )
         self._make.props(**{"add" if n == 0 else "remove": "disabled"})
