@@ -119,8 +119,16 @@ async def test_back_up_now_button(user: User, monkeypatch, tmp_path):
         await user.open("/")
         user.find(marker="nav-settings").click()
         await user.should_see("No daily backup yet")
+        before = time.strftime("%H:%M")
         user.find(marker="backup-now").click()
-        await user.should_see(f"Last backup: today {time.strftime('%H:%M')}")
+        await user.should_see("Last backup:")
+        after = time.strftime("%H:%M")
+        # the minute (or the day) may tick over between the backup and here (#659)
+        shown = {
+            f"Last backup: {day} {hm}" for day in ("today", "yesterday") for hm in (before, after)
+        }
+        texts = [getattr(e, "text", "") for e in user.find("Last backup:").elements]
+        assert any(t.startswith(tuple(shown)) for t in texts), texts
         assert daily_backups(paths.backup_dir())
         await user.should_see("Open data folder")
     finally:
