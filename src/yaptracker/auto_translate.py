@@ -20,7 +20,7 @@ import threading
 import time
 from collections.abc import Callable
 
-from yaptracker import ai_translate, hero_switches, languages
+from yaptracker import ai_translate, hero_switches, languages, slang
 from yaptracker.glyphs import GLYPH, unnamed
 from yaptracker.translate import (
     NO_KEY,
@@ -88,9 +88,15 @@ class AutoTranslate:
         read: Callable[[], set[str]],
         clock: Callable[[], float] = time.monotonic,
         target: Callable[[], str] = lambda: "EN",
+        plain: Callable[[], bool] = lambda: False,
+        today: Callable[[], str] = lambda: time.strftime("%Y-%m-%d"),
     ) -> None:
         self._store, self._translator, self._on, self._read = store, translator, on, read
         self._target = target  # the language translated into, stored with the line (#470)
+        # English lines with words you may not know go out too, for a plain version (#665): the
+        # AI engine only, DeepL translates languages, not slang. Counted for the evening's log.
+        self._plain, self._today = plain, today
+        self._plain_count: tuple[str, int] = (today(), 0)
         self._clock = clock
         self._last: int | None = None  # the newest line looked at
         self._found: dict[int, Translation] = {}  # message id -> translation, or why not
@@ -113,7 +119,7 @@ class AutoTranslate:
         if not lines:
             return 0
         read = self._read()
-        foreign = _to_send(lines, read)
+        foreign, plain = _to_send(lines, read, self._plain())
         if not foreign:
             return 0
         usage = translator.usage()
@@ -126,7 +132,16 @@ class AutoTranslate:
         translated = self._keep(store, foreign, done, read, target)
         if sent:  # the evening line counts these (#567, evenings._EVENTS)
             log.info("translate: auto: %d translated of %d line(s) sent", translated, sent)
+        if plain:
+            self._count_plain(plain)
         return len(foreign)
+
+    def _count_plain(self, plain: int) -> None:
+        day, before = self._plain_count
+        count = (before if day == self._today() else 0) + plain
+        self._plain_count = (self._today(), count)
+        log.info("translate: %d English line(s) sent for words you may not know (%d today)",
+                 plain, count)  # fmt: skip
 
     def _new_lines(self, store) -> list:
         """The lines stored since the last look; none just after switching on (from now on)."""
@@ -201,17 +216,33 @@ class AutoTranslate:
                 log.exception("translate: looking at new lines failed")
 
 
-def _to_send(lines: list, read: set[str]) -> list:
-    """The lines worth a translator's look; one debug line per decision: lengths and reasons
-    only (#567)."""
-    foreign = []
+def _to_send(lines: list, read: set[str], plain: bool = False) -> tuple[list, int]:
+    """The lines worth a translator's look, and how many of them only for a plain version;
+    one debug line per decision: lengths and reasons only (#567)."""
+    foreign, slangy = [], 0
+    names = slang.name_words([m.speaker_raw for m in lines]) if plain else frozenset()
     for message in lines:
         why = why_not(message, read)
+        if why == _READ_REASON and plain and slang_in(message, read, names):
+            why, slangy = None, slangy + 1
         if why is None:
             foreign.append(message)
         else:
             log.debug("translate: a line of %d characters not sent: %s", len(message.text), why)
-    return foreign
+    return foreign, slangy
+
+
+_READ_REASON = "a language you read"  # languages.skip's reason
+
+
+def slang_in(message, read: set[str], names: frozenset[str] = frozenset()) -> bool:
+    """An English line with a word you may not know (#665): "you are so peng innit". Only when
+    English is the strongest of the languages you read: German (or French, if you read it)
+    isn't checked, there's no word list for them."""
+    text = outgoing(message.text)
+    found = languages.scores(text)
+    mine = max((found[code] for code in read if code in found), default=0)
+    return "EN" in read and found["EN"] >= mine and bool(slang.unknown(text, names))
 
 
 def why_not(message, read: set[str]) -> str | None:

@@ -14,6 +14,10 @@ YapTracker itself is MIT licensed (see `LICENSE`). The Windows app bundles the c
 
 `src/yaptracker/data/game_lists.json` (hero, map and queue names, #276) is generated at build time by `tools/refresh_game_lists.py` from the [OverFast API](https://github.com/TeKrop/overfast-api) (MIT), which collects them from Overwatch's public website. Overwatch and its hero and map names are trademarks of Blizzard Entertainment; YapTracker only uses the names to correct what OCR read.
 
+## Word list
+
+`src/yaptracker/data/words_en.txt.gz` (the normal English words, to spot slang that may need a plain version, #665) is built by `tools/make_word_list.py` from [SCOWL](http://wordlist.aspell.net/) 2020.12.07 (Kevin Atkinson and contributors): its size-50 English, American, British and Canadian lists. SCOWL's own permissive licence; its notice is kept in `src/yaptracker/data/words_en-LICENSE.txt`.
+
 ## Main Python dependencies
 
 | Package | Used for | License |

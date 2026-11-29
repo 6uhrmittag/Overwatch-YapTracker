@@ -265,7 +265,7 @@ def test_only_lines_worth_a_look_go_to_the_translator():
     lines = [line("que pasa con el tanque"), line("gg ez"), line("merci", role="me"),
              line("Zappy started playing Overwatch.", channel="system"),
              line("que tal amigos", translation_from="ES")]  # fmt: skip
-    assert _to_send(lines, {"EN", "DE"}) == [lines[0]]
+    assert _to_send(lines, {"EN", "DE"}) == ([lines[0]], 0)
 
 
 def test_the_target_language_is_the_one_asked_for_not_the_one_set_meanwhile(store):
