@@ -4,6 +4,9 @@ What changed in YapTracker, newest first, in plain words. Every merge is a pre-r
 
 ## v1.2: on the way to v1.2.0
 
+### 2026-11-29 · A wrapped line split by the reader is stored whole (#633)
+- A long chat line that wraps onto a second row is stored whole, even when the reader saw the two rows apart in most frames.
+
 ### 2026-11-29 · Shorter texts everywhere else (#649)
 - The first-start steps, Calibrate, banners, empty views and dialogs now say one thing per sentence.
 - Last evenings: hover a column name to see what it counts.
