@@ -11,16 +11,21 @@ from yaptracker.evenings import percent, queue_known
 
 COLUMNS = ("Evening", "Matches", "Map", "Queue", "Result", "Lines", "Unsure", "Chat", "Fixed",
            "CPU")  # fmt: skip
+# What each column counts, on hover (#649: the legend under the table was too long to read).
+EXPLAINED = {
+    "Map": "Matches where I read the map at hero select.",
+    "Queue": "Matches where I read the queue at hero select.",
+    "Result": "Matches where I read the result.",
+    "Unsure": "Lines I wasn't sure I read right.",
+    "Chat": "Lines I couldn't place in Team, Match or Group.",
+    "Fixed": "Lines you edited, moved or deleted.",
+    "CPU": "All of YapTracker, as a share of one CPU core.",
+}
 EMPTY = (
     "After your first evening, a row shows up here. It lists matches, maps, results and "
     "reading quality."
 )
-HINT = (
-    "One row per evening, to spot a real drop. Map and queue: of the matches I saw start at "
-    "hero select. Unsure: lines I wasn't sure I read right. Chat: lines I couldn't place in "
-    "Team, Match or Group. Fixed: lines you edited, moved or deleted. CPU: all of YapTracker, "
-    "share of one core."
-)
+HINT = "One row per evening, to spot a real drop. Hover a column name to see what it counts."
 
 
 def evenings_table() -> None:
@@ -29,7 +34,10 @@ def evenings_table() -> None:
     if not rows:
         ui.label(EMPTY).classes("yt-hint").mark("evenings-empty")
         return
-    head = "".join(f"<th>{name}</th>" for name in COLUMNS)
+    head = "".join(
+        f'<th title="{escape(EXPLAINED[name])}">{name}</th>' if name in EXPLAINED
+        else f"<th>{name}</th>" for name in COLUMNS
+    )  # fmt: skip
     body = "".join(
         "<tr>" + "".join(f"<td>{escape(str(cell))}</td>" for cell in _cells(e)) + "</tr>"
         for e in rows

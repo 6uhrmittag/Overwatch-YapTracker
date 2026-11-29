@@ -73,8 +73,8 @@ def _overwatch_status() -> tuple[bool, str, str]:
         return (
             True,
             seen,
-            "It runs in a window with a title bar. Options \u2192 Video \u2192 Display mode: "
-            "Borderless Windowed, then I see exactly what you see.",
+            "It runs in a window with a title bar. Set Options \u2192 Video \u2192 Display mode "
+            "to Borderless Windowed. Then I see exactly what you see.",
         )
     if verdict == "real":
         return True, seen, "I can see it, perfect. That's all I need."
@@ -124,7 +124,7 @@ def setup_wizard(on_done: Callable[[], None], start: int = 1) -> None:
         calibrate(on_done=lambda saved: go(3 if saved else 1), steps=lambda: stepper(STEPS, 2))
 
     def who_are_you() -> None:
-        header("Who are you?", "So your own yaps show as you, and your crew never gets a "
+        header("Who are you?", "So your own yaps show as \u201cyou\u201d. Your crew never gets a "
                "\u201cLook who's back!\u201d.", 3)  # fmt: skip
         crew_card()
         startup_card()

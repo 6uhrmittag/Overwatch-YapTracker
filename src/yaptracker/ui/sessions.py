@@ -144,8 +144,8 @@ def _day_list(open_day, state: dict, redraw) -> None:
             if state["loved"] and not any(loved.values()):
                 ui.label("No loved matches yet").classes("yt-h2")
                 ui.label(
-                    "Click the heart on a match, in Live or at the top of its transcript, "
-                    "and its day shows up here."
+                    "Click the heart on a match, in Live or in its transcript. "
+                    "Its day then shows up here."
                 ).classes("yt-hint").mark("no-loved")
                 return
             for day in rows:
@@ -192,7 +192,7 @@ def _match_list(key: str, back, open_match, state: dict, redraw) -> None:
         with ui.element("div").classes("yt-card-body").mark("matches"):
             if not blocks:
                 ui.label(
-                    "No match left on this day: a match shows here once it has a yap or a result."
+                    "No match left on this day. A match shows here once it has a yap or a result."
                 ).classes("yt-hint")
             elif only and not any(m.loved_at for _, block in blocks for m in block):
                 ui.label("No loved match on this day. Every match shows the others.").classes(

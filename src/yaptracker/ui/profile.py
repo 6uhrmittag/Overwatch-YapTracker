@@ -197,8 +197,8 @@ def _merge_dialog(player_id: int, name: str) -> None:
         with body:
             ui.label(f"{name} \u2192 {target}?").classes("yt-h2")
             ui.label(
-                f"Their yaps, notes and spellings move over to {target}; {name} is gone "
-                "afterwards. A backup is made first, so this can be undone."
+                f"Their yaps, notes and spellings move over to {target}. {name} is gone "
+                "afterwards. I make a backup first, so you can undo this."
             ).classes("yt-hint")
             with ui.element("div").classes("yt-actions"):
                 button("Back", pick, "quiet")

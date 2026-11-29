@@ -108,7 +108,7 @@ async def test_the_match_button_says_how_it_went(user: User, store, pictures, mo
         pass
     await user.should_see("Read 2 lines again: 1 better.")
     await user.should_see("I have cookies")  # in its row at once
-    await user.should_see("lines I never saw can't be found")
+    await user.should_see("Lines I never saw can't be found.")
 
 
 async def test_one_line_from_its_popup(user: User, store, pictures, monkeypatch):

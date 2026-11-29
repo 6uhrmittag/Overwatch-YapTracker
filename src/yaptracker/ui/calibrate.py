@@ -71,8 +71,8 @@ def calibrate(on_done: Callable[[bool], None], steps: Callable[[], None] | None 
                 ):
                     ui.label("Drag a box around the chat").classes("yt-h2")
                     ui.label(
-                        "Be generous - a bit too big is fine, I'll ignore the empty parts. "
-                        "Too small and I'll miss the long yaps."
+                        "Draw it a bit too big. I ignore the empty parts. "
+                        "Too small and I miss the long yaps."
                     ).classes("yt-text-soft")
                     if live:
                         ui.label(
@@ -177,6 +177,6 @@ def calibrate(on_done: Callable[[bool], None], steps: Callable[[], None] | None 
         save_button.props("disabled")
         with shot:
             ui.label(
-                "I can't see Overwatch right now (not running or minimised). Start it and I'll "
-                "take the picture myself, or pick a screenshot file."
+                "I can't see Overwatch right now. It's closed or minimised. Start it and I take "
+                "the picture, or pick a screenshot file."
             ).classes("yt-hint").mark("not-live")

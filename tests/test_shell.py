@@ -209,7 +209,7 @@ async def test_live_says_the_match_state_in_words(user: User, monkeypatch, tmp_p
     monkeypatch.setattr(runtime, "matches", tracker)
     await user.open("/")
     await user.should_see("Between matches")
-    await user.should_see("In the queue or menu · the next match starts by itself at hero select")
+    await user.should_see("In the queue or menu · the next match starts at hero select")
     await user.should_see("Start match")  # only if hero select was missed (#269)
     tracker.new_match(source="heroselect", mode="UNRANKED", map_name="KING'S ROW")
     await user.should_see("In a match", retries=50)  # the next refresh
@@ -511,7 +511,9 @@ async def test_settings_explain_themselves(user: User):
     user.find(marker="nav-settings").click()
     await user.should_see("When the limit is reached, the oldest months go first.")  # (#389)
     user.find(marker="calibrate").click()
-    await user.should_see("Windows OCR only if neither starts")  # the OCR engine switch
+    await user.should_see(
+        "Windows reading is only for when neither starts."
+    )  # the OCR engine switch
 
 
 async def test_a_nearly_full_disk_is_said_in_live(user: User, monkeypatch, tmp_path):
@@ -541,7 +543,7 @@ async def test_a_broken_settings_file_is_said_once_in_live(user: User, tmp_path)
         if "yt-hidden" not in banner.classes:
             break
         await asyncio.sleep(0.1)
-    await user.should_see("Your settings file was broken: defaults are back")
+    await user.should_see("Your settings file was broken, so the defaults are back.")
     user.find(marker="config-broken-ok").click()
     assert "yt-hidden" in banner.classes and config.broken is None
 

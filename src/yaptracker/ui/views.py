@@ -79,7 +79,7 @@ _TODO = {
 }
 # Read from the screen, a window over the chat box isn't chat (#497): said while it lasts.
 COVERED_SAY = ("Another window covers Overwatch's chat box ({what}), so I'm not reading it. "
-               "Move it off the chat box; I read again as soon as it's free.")  # fmt: skip
+               "Move it off the chat box. I read again as soon as it's free.")  # fmt: skip
 
 
 def _backup_text() -> str:
@@ -98,7 +98,7 @@ def _backup_text() -> str:
 # How an ended match shows in the Live header (#94).
 _OUTCOMES = {"victory": "won", "defeat": "lost", "draw": "draw"}
 _RESULTS = {"victory": "Victory", "defeat": "Defeat", "draw": "Draw"}
-BETWEEN = "In the queue or menu \u00b7 the next match starts by itself at hero select"
+BETWEEN = "In the queue or menu \u00b7 the next match starts at hero select"
 MATCH_HINT = "Usually not needed: matches start at hero select and end at the result screen."
 
 
@@ -207,7 +207,7 @@ def chat_line(
     return row
 
 
-AGAIN_HINT = "It fixes misread lines from their pictures; lines I never saw can't be found."
+AGAIN_HINT = "It fixes misread lines from their pictures. Lines I never saw can't be found."
 
 
 def show_picture(message, row: dict | None = None, on_channel=None) -> None:
@@ -406,15 +406,15 @@ def _live() -> None:
         ui.label(BLACK_SAY).classes("yt-grow")  # (#217)
     with ui.element("div").classes("yt-banner yt-hidden").mark("reads-failing") as failing_hint:
         ui.label(
-            "Reading the chat keeps failing. I keep trying; what went wrong is in the log "
-            "(Settings \u2192 Your data \u2192 Open logs)."
+            "Reading the chat keeps failing. I keep trying. The reason is in the log: "
+            "Settings \u2192 Your data \u2192 Open logs."
         ).classes("yt-grow")  # (#457)
     with ui.element("div").classes("yt-banner yt-hidden").mark("disk-low") as disk_hint:
         ui.label(DISK_LOW_SAY).classes("yt-grow")  # (#452)
     with ui.element("div").classes("yt-banner yt-hidden").mark("config-broken") as broken_hint:
         ui.label(
-            "Your settings file was broken: defaults are back, the old file is kept in the data "
-            "folder."
+            "Your settings file was broken, so the defaults are back. The old file is in the "
+            "data folder."
         ).classes("yt-grow")  # (#456)
         button("Got it", lambda: broken_seen(), "quiet").mark("config-broken-ok")
     with ui.element("div").classes("yt-banner yt-hidden").mark("no-name") as name_hint:
@@ -756,8 +756,8 @@ def health_words(covered: str | None, broken: bool, gap, error: str | None) -> s
 
 
 def size_words(size: tuple[int, int]) -> str:
-    return (f"Overwatch runs at {size[0]}\u00d7{size[1]} now. I rescaled the chat box to fit; "
-            "a 10-second look in Settings \u2192 Calibrate won't hurt.")  # fmt: skip
+    return (f"Overwatch runs at {size[0]}\u00d7{size[1]} now. I resized the chat box to fit. "
+            "Check it in Settings \u2192 Calibrate, it takes 10 seconds.")  # fmt: skip
 
 
 def _shown(element: ui.element, on: bool) -> None:

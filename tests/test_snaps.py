@@ -100,7 +100,7 @@ async def test_pick_lines_preview_and_save(user: User, tmp_path, monkeypatch):
         user.find(marker=f"line-{ids[1]}").click()
         user.find(marker="snap-make").click()
         await user.should_see(marker="snap-preview")
-        await user.should_see("hidden names become Player 1, 2, 3")
+        await user.should_see("Names become Player 1, 2, 3")
         assert hidden and not any(hidden)  # opens with names shown (#366)
         (crew,) = user.find(marker="snap-crew").elements
         assert "disabled" in crew.props  # only means something with Hide names (#397)
