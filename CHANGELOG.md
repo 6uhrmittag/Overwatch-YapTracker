@@ -4,6 +4,10 @@ What changed in YapTracker, newest first, in plain words. Every merge is a pre-r
 
 ## v1.2: on the way to v1.2.0
 
+### 2026-11-29 · Slang gets a plain-English version (#665)
+- With the AI engine, an English line full of slang ("Gg mandem styll") now shows a plain version under it: "Plain English: gg guys, for real".
+- Lines in other languages are translated exactly as before.
+
 ### 2026-11-29 · Backup tests no longer fail at a minute boundary (#659)
 - Behind the scenes: two backup tests no longer fail when the clock ticks over to the next minute or day while they run.
 
