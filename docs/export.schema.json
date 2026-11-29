@@ -76,6 +76,7 @@
         "translation": {"type": ["string", "null"], "description": "DeepL's translation (#470)"},
         "translation_from": {"type": ["string", "null"], "description": "the line's language, e.g. ES"},
         "translation_to": {"type": ["string", "null"], "enum": ["EN", "DE", null]},
+        "translation_note": {"type": ["string", "null"], "description": "a plain version's word note (#665)"},
         "picture": {"type": "string", "description": "only with line pictures: the file in line-images/"}
       }
     },

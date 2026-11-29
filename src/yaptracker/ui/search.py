@@ -13,7 +13,14 @@ from nicegui import ui
 from yaptracker import days, runtime
 from yaptracker.glyphs import GLYPH, shown
 from yaptracker.ui.components import count, place_name, switch
-from yaptracker.ui.line_actions import delete_button, edit_button, edited_mark, said_as, stored
+from yaptracker.ui.line_actions import (
+    _original,
+    delete_button,
+    edit_button,
+    edited_mark,
+    said_as,
+    stored,
+)
 from yaptracker.ui.picker import LinePicker
 from yaptracker.ui.snap_dialog import snap_dialog
 from yaptracker.ui.yappers import matching
@@ -181,7 +188,7 @@ def _result(hit, picker: LinePicker) -> ui.element:
         kept = stored(message)  # found by its translation, maybe (#470): shown too, any language
         if kept is not None:
             label = ui.label(said_as(kept)).classes("yt-line-translation")
-            label.tooltip(f"Said: {message.text}")  # to check a weird one (#538)
+            _original(label, message, kept)  # to check a weird one (#538), or the word note
     edit_button(row, message.id, text, edited)  # quick fixes (#227)
     delete_button(row, lambda: [message.id])
     return row

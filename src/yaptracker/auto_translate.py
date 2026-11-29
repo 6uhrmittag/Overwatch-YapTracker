@@ -192,7 +192,8 @@ class AutoTranslate:
                 show = languages.foreign(unnamed(message.text), read) is not None
             elif translation.note is not None:  # a plain version of slang: from == to (#665)
                 show, translated = True, translated + 1
-                store.set_translation(message.id, translation.text, target, target)
+                store.set_translation(message.id, translation.text, target, target,
+                                      translation.note)  # fmt: skip
             elif translation.code in read or unchanged(message.text, translation.text):
                 show = False  # nothing to translate: remembered, never sent again (#567)
                 if translation.code:

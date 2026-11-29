@@ -121,6 +121,8 @@ def _message(m) -> dict:
         # translation: a line DeepL found nothing to translate in has neither (#567)
         "translation_from": m.translation_from if m.translation else None,
         "translation_to": m.translation_to if m.translation else None,
+        # a plain version of slang (from == to, #665): the AI's word note, else null
+        "translation_note": m.translation_note if m.translation else None,
     }
 
 
@@ -186,9 +188,10 @@ class _Names:
             record["speaker"] = names.get((record["speaker"] or "").casefold())
             if names:
                 record["text"] = found.sub(lambda m: names[m.group(1).casefold()], record["text"])
-                if record.get("translation"):  # a name stays a name in DeepL's text (#470)
-                    record["translation"] = found.sub(lambda m: names[m.group(1).casefold()],
-                                                      record["translation"])  # fmt: skip
+                for field in ("translation", "translation_note"):  # names stay names (#470)
+                    if record.get(field):
+                        record[field] = found.sub(lambda m: names[m.group(1).casefold()],
+                                                  record[field])  # fmt: skip
         return records
 
 
@@ -261,7 +264,9 @@ def _match_markdown(match, number: int, said: list[dict], gaps: list) -> str:
         if item.get("translation"):  # (#470)
             code = item.get("translation_from")
             if code is not None and code == item.get("translation_to"):  # plain (#665)
-                lines.append(f"  - \u21b3 plain {language(code)}: *{_md(item['translation'])}*")
+                note = f" ({_md(item['translation_note'])})" if item.get("translation_note") else ""
+                lines.append(f"  - \u21b3 plain {language(code)}: *{_md(item['translation'])}*"
+                             + note)  # fmt: skip
             else:
                 source = language(code)
                 lines.append(f"  - \u21b3 *{_md(item['translation'])}*"

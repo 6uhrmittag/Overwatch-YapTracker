@@ -70,7 +70,8 @@
 | `has_glyphs` | `true` if the text contains a `◇` or an `[icon:<name>]` |
 | `translation` | the DeepL translation (Settings → Translate chat), or `null`. With `anonymized`, names inside it are pseudonyms too |
 | `translation_from` | the line's language as DeepL detected it, e.g. `ES`, or `null` |
-| `translation_to` | the language it was translated into: `EN` or `DE`, or `null` |
+| `translation_to` | the language it was translated into: `EN` or `DE`, or `null`. The same as `translation_from`: a plain version of slang, not a translation (#665) |
+| `translation_note` | for a plain version: the AI's word note, e.g. `mandem = the guys · styll = for real`, else `null`. With `anonymized`, names inside it are pseudonyms too |
 | `picture` | only with **Line pictures**: the line as it looked in Overwatch, e.g. `line-images/123.webp` |
 
 ## players[]
