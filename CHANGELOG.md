@@ -4,6 +4,9 @@ What changed in YapTracker, newest first, in plain words. Every merge is a pre-r
 
 ## v1.2: on the way to v1.2.0
 
+### 2026-11-29 · AI translation looks at English slang too (#665)
+- With the AI engine, an English line with words that aren't in a normal English word list (like "you are so peng innit") now goes to the AI too, not only lines in other languages. Its plain-English version comes in a later update.
+
 ### 2026-11-29 · A replay test for the lost "hehe :3" (#661)
 - Behind the scenes: the real frames from the evening "hehe :3" went missing (names swapped) now run through the reader in the tests, so that loss can't come back unnoticed.
 
