@@ -186,4 +186,10 @@ ALTER TABLE chat_messages ADD COLUMN ai_corrected_at REAL;
 ALTER TABLE chat_messages ADD COLUMN speaker_ocr TEXT;
 """
 
-MIGRATIONS = [V1, V2, V3, V4, V5, V6, V7, V8, V9, V10, V11]
+# Plain language for slang (#665): the AI's word note for a plain version ("mandem = the guys ·
+# styll = for real"), shown on hover. A plain version is a translation with from == to.
+V12 = """
+ALTER TABLE chat_messages ADD COLUMN translation_note TEXT;
+"""
+
+MIGRATIONS = [V1, V2, V3, V4, V5, V6, V7, V8, V9, V10, V11, V12]

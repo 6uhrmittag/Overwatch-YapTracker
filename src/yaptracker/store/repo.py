@@ -31,6 +31,7 @@ class Message:
     translation_to: str | None = None
     ai_corrected_at: float | None = None  # the text is the AI's reading (#637)
     speaker_ocr: str | None = None  # OCR's name, when the AI changed it
+    translation_note: str | None = None  # a plain version's word note (#665)
 
 
 @dataclass(frozen=True)
@@ -101,16 +102,21 @@ class Stats:
 _MESSAGE_COLUMNS = (
     "id, match_id, ts, channel, speaker_raw, player_id, hero, text, ocr_confidence, flagged, role, "
     "has_glyphs, edited_at, original_text, translation, translation_from, translation_to, "
-    "ai_corrected_at, speaker_ocr"
+    "ai_corrected_at, speaker_ocr, translation_note"
 )
 # A text fixed by hand drops the line's translation (#470), in the same UPDATE: SET sees the
 # old row, so "text IS ?" (the new text) keeps it only when the text stays as it is. A better
 # OCR reading keeps it: the same line, the same meaning. (Not a trigger: SQLite doesn't promise
 # an order, and the full-text index must be told the old values first.)
+_TRANSLATION_COLUMNS = ("translation", "translation_from", "translation_to", "translation_note")
 _KEEP_TRANSLATION = ", ".join(
-    f"{column} = CASE WHEN text IS ? THEN {column} END"
-    for column in ("translation", "translation_from", "translation_to")
+    f"{column} = CASE WHEN text IS ? THEN {column} END" for column in _TRANSLATION_COLUMNS
 )
+
+
+def _keep_args(text: str) -> tuple:
+    """The new text once per column of _KEEP_TRANSLATION."""
+    return (text,) * len(_TRANSLATION_COLUMNS)
 
 
 def _fts_query(text: str) -> str:
@@ -521,7 +527,7 @@ class Store:
         self._write(
             "UPDATE chat_messages SET original_text = COALESCE(original_text, text), text = ?, "
             f"edited_at = ?, {_KEEP_TRANSLATION} WHERE id = ?",
-            (text, ts, text, text, text, message_id),
+            (text, ts, *_keep_args(text), message_id),
         )  # wins over the AI's reading (#637) through edited_at; its mark stays for an Undo
 
     def ai_correct_message(self, message_id: int, *, text: str, speaker_raw: str | None,
@@ -537,7 +543,7 @@ class Store:
                 f"{_KEEP_TRANSLATION}, text = ?, speaker_raw = ?, has_glyphs = ?, "
                 "ai_corrected_at = ? "
                 "WHERE id = ? AND edited_at IS NULL AND deleted_at IS NULL",
-                (speaker_raw, text, text, text, text, speaker_raw, int(has_glyphs), ts,
+                (speaker_raw, *_keep_args(text), text, speaker_raw, int(has_glyphs), ts,
                  message_id),
             )  # fmt: skip
             return cursor.rowcount == 1
@@ -584,7 +590,7 @@ class Store:
             "original_text = CASE WHEN ? IS NULL AND ai_corrected_at IS NULL THEN NULL "
             "ELSE original_text END, "  # an AI-corrected line keeps OCR's reading (#637)
             f"{_KEEP_TRANSLATION} WHERE id = ?",
-            (text, edited_at, edited_at, text, text, text, message_id),
+            (text, edited_at, edited_at, *_keep_args(text), message_id),
         )
 
     def delete_message(self, message_id: int, ts: float) -> None:
@@ -816,12 +822,13 @@ class Store:
         )  # fmt: skip
 
     def set_translation(self, message_id: int, text: str, source: str | None,
-                        target: str) -> None:  # fmt: skip
-        """DeepL's translation of a line (#470), into `target` ("EN"/"DE")."""
+                        target: str, note: str | None = None) -> None:  # fmt: skip
+        """DeepL's translation of a line (#470), into `target` ("EN"/"DE"); a plain version of
+        slang (#665) has source == target and the AI's word note."""
         self._write(
-            "UPDATE chat_messages SET translation = ?, translation_from = ?, translation_to = ? "
-            "WHERE id = ?",
-            (text, source, target, message_id),
+            "UPDATE chat_messages SET translation = ?, translation_from = ?, translation_to = ?, "
+            "translation_note = ? WHERE id = ?",
+            (text, source, target, note or None, message_id),
         )
 
     def set_not_foreign(self, message_id: int, source: str, target: str) -> None:

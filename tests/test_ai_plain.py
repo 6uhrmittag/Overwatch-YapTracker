@@ -6,6 +6,8 @@ import time
 import urllib.error
 
 import pytest
+from nicegui import ui
+from nicegui.testing import user_simulation
 
 from yaptracker import ai_plain, ai_translate, export, snaps
 from yaptracker.ai_translate import OpenRouter, Spend
@@ -104,6 +106,14 @@ def test_an_answer_without_words_or_with_a_note_after_the_json_is_read_right():
 
 
 @pytest.fixture
+async def user():
+    from yaptracker.ui import shell
+
+    async with user_simulation(root=shell.root) as user:
+        yield user
+
+
+@pytest.fixture
 def store(tmp_path):
     s = Store.open(tmp_path / "yaptracker.db", tmp_path / "backups")
     yield s
@@ -129,4 +139,34 @@ def test_a_plain_version_is_stored_and_shown_as_plain_english(store, tmp_path):
     store.end_match(match, NOW + 60)
     export.export_all(store, tmp_path / "export", NOW + 600, markdown=True)
     days = "".join(p.read_text(encoding="utf-8") for p in (tmp_path / "export" / "days").iterdir())
-    assert "\u21b3 plain English: *gg guys, for real*" in days
+    assert (
+        "\u21b3 plain English: *gg guys, for real* (mandem = the guys · styll = for real)" in days
+    )
+    assert kept.translation_note == "mandem = the guys · styll = for real"  # kept (#665)
+    assert stored(kept).note == "mandem = the guys · styll = for real"
+    data = json.loads(next((tmp_path / "export").glob("*.json")).read_text(encoding="utf-8"))
+    said = [m for s in data["sessions"] for g in s["matches"] for m in g["messages"]]
+    assert said[0]["translation_note"] == "mandem = the guys · styll = for real"
+    store.edit_message(line, "gg mandem still", NOW + 700)  # a new text drops all of it
+    edited = store.message(line)
+    assert (edited.translation, edited.translation_note) == (None, None)
+
+
+async def test_the_word_note_shows_on_hover(user, store, monkeypatch):
+    from yaptracker import config, runtime
+    from yaptracker.matches import MatchTracker
+    from yaptracker.pause import Pause
+
+    config.save_setup_state("done")  # Translate chat off: the stored one shows all the same
+    tracker = MatchTracker(store, Pause())
+    tracker.capture_alive(NOW)
+    tracker.new_match()
+    monkeypatch.setattr(runtime, "store", store)
+    monkeypatch.setattr(runtime, "matches", tracker)
+    line = store.add_message(ts=NOW, channel="match", text="Gg mandem styll",
+                             speaker_raw="Kettle", match_id=tracker.match_id)  # fmt: skip
+    store.set_translation(line, "gg guys, for real", "EN", "EN", "mandem = the guys")
+    await user.open("/")
+    await user.should_see("\u21b3 Plain English: \u201cgg guys, for real\u201d")
+    tips = [e.text for e in user.find(kind=ui.tooltip).elements]
+    assert "mandem = the guys" in tips

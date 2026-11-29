@@ -189,6 +189,7 @@ def translate_button(line: ui.element, message, under: ui.element) -> Callable[.
             out.classes(add="yt-line-translation--error")
         else:
             out.set_text(said_as(done))
+            _original(out, message, done)  # a plain version: its word note on hover (#665)
             out.classes(remove="yt-line-translation--error")
             b.classes(add="yt-hidden")  # translated: nothing more to ask
 
@@ -255,9 +256,16 @@ def _translate(store, message, text: str) -> Translation:
     return runtime.translator.translate(text, context_for(store, message))
 
 
-def _original(label: ui.element, message) -> None:
-    """Hover or tap the translation: the line as it was read, to check a weird one (#538)."""
-    label.tooltip(f"Said: {message.text}")
+def _original(label: ui.element, message, done: Translation | None = None) -> None:
+    """Hover or tap the translation: the line as it was read, to check a weird one (#538); a
+    plain version's word note instead, "mandem = the guys · styll = for real" (#665)."""
+    said = done.note if done is not None and done.note else f"Said: {message.text}"
+    tip = getattr(label, "yt_tip", None)
+    if tip is None:
+        with label:
+            label.yt_tip = ui.tooltip(said)
+    else:
+        tip.set_text(said)
 
 
 async def _keep(message_id: int, done: Translation, target: str, text: str) -> None:
@@ -270,7 +278,8 @@ async def _keep(message_id: int, done: Translation, target: str, text: str) -> N
         return
     try:
         if done.note is not None:  # a plain version of slang (#665): from == to
-            await run.io_bound(store.set_translation, message_id, done.text, target, target)
+            await run.io_bound(store.set_translation, message_id, done.text, target, target,
+                               done.note)  # fmt: skip
         elif done.code == target:
             await run.io_bound(store.set_not_foreign, message_id, done.code, target)
         elif done.code not in config.read_languages() and not unchanged(text, done.text):
@@ -286,7 +295,7 @@ def _kept_only(message, target: str, under: ui.element) -> None:
     if kept is not None:
         with under:
             _original(ui.label(said_as(kept)).classes("yt-line-translation").mark("translation"),
-                      message)  # fmt: skip
+                      message, kept)  # fmt: skip
 
 
 def said_as(done: Translation) -> str:
@@ -315,7 +324,9 @@ def stored(message, target: str | None = None) -> Translation | None:
     if target is not None and message.translation_to != target:
         return None
     code = message.translation_from
-    plain = "" if code is not None and code == message.translation_to else None  # (#665)
+    plain = None  # a plain version of slang (#665): from == to, its word note or ""
+    if code is not None and code == message.translation_to:
+        plain = getattr(message, "translation_note", None) or ""
     return Translation(message.translation, language(code), code=code, note=plain)
 
 

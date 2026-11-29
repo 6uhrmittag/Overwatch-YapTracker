@@ -465,8 +465,10 @@ player_aliases (player_id, alias)
 chat_messages  (id, match_id, ts, channel, speaker_raw, player_id NULL,
                 hero NULL, text, ocr_confidence, has_glyphs,
                 flagged NULL,   -- flagged: 'overwatch' ([Report]) | 'manual'; hero from comms wheel
-                translation NULL, translation_from NULL, translation_to NULL)
+                translation NULL, translation_from NULL, translation_to NULL,
+                translation_note NULL)
                -- DeepL's (#470): from = its language code ('ES'), to = 'EN'/'DE'; a new text drops it
+               -- from == to: the AI's plain version of slang, note = its word note (#665)
                -- has_glyphs: line had emoji/icons (◇); picture at data/lines/<yyyy-mm>/<id>.webp (lossless, #120)
 capture_gaps   (id, started_at, ended_at, reason)
                -- 'crash' | 'no_frames' | 'paused' | 'window_lost' | 'app_not_running'
