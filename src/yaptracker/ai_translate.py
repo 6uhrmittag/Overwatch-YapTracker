@@ -40,6 +40,7 @@ PROVIDER = {"zdr": True, "data_collection": "deny", "ignore": ["google-vertex"]}
 DEFAULT_CAP = 1.0  # US dollars a month
 TIMEOUT_S, TIMEOUT_MAX_S = 3.0, 6.0  # a few lines answer in under a second; a batch gets more
 THINKING_TIMEOUT_S = 15.0  # a model that must think first takes seconds (#568)
+PLAIN_UNKNOWN_COST = 0.003  # a lost plain-step answer per line: Sonnet, generously (#665)
 PLAIN_TIMEOUT_S = 8.0  # the plain-language step (#665): Sonnet, 2-3.5 s for five lines
 # A request that timed out is still billed: counted as the last cost per line seen, or this.
 UNKNOWN_COST = 0.001  # US dollars, a generous guess for a small model
@@ -262,6 +263,8 @@ class OpenRouter:
         Anything going wrong leaves the first step's answer as it was."""
         from yaptracker import ai_plain, slang
 
+        if target != "EN":  # the word list is English only: German lines would all look slangy
+            return done
         picked = [i for i, (text, d) in enumerate(zip(new, done, strict=True))
                   if not d.error and d.code == target and slang.unknown(text)]  # fmt: skip
         if not picked or self.spend.used() >= self._cap():
@@ -285,6 +288,8 @@ class OpenRouter:
         except (urllib.error.URLError, TimeoutError, OSError, http.client.HTTPException,
                 ValueError, KeyError, IndexError, TypeError, AttributeError) as error:  # fmt: skip
             log.info("translate: no plain version (%s)", type(error).__name__)
+            if isinstance(error, TimeoutError) or "timed out" in str(error):  # billed anyway
+                self.spend.add(PLAIN_UNKNOWN_COST * len(texts))
             return done
         out = list(done)
         for i, version in zip(picked, plain, strict=True):

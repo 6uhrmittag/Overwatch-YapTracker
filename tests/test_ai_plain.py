@@ -61,10 +61,31 @@ def test_only_lines_with_slang_get_the_second_step_and_a_word_note(tmp_path):
     assert "mandem = the guys" in asked  # the glossary's hint
 
 
-def test_a_failed_second_step_leaves_the_first_steps_answer(tmp_path):
-    for error in (TimeoutError(), urllib.error.URLError("offline")):
-        found = ai(tmp_path, FakeTwoSteps(plain_error=error)).translate("Gg mandem styll")
+def test_a_failed_second_step_leaves_the_first_steps_answer_and_a_timeout_is_billed(tmp_path):
+    for n, error in enumerate((TimeoutError(), urllib.error.URLError("offline"))):
+        router = OpenRouter(lambda: KEY, lambda: "EN", lambda: ai_translate.DEFAULT_MODEL,
+                            lambda: 1.0, Spend(tmp_path / f"spend{n}.json"),
+                            send=FakeTwoSteps(plain_error=error))  # fmt: skip
+        found = router.translate("Gg mandem styll")
         assert found.text == "Gg mandem styll" and found.note is None and not found.error
+        billed = 0.001 + (ai_translate.PLAIN_UNKNOWN_COST if n == 0 else 0.0)  # step 1 + lost
+        assert router.spend.used() == pytest.approx(billed)
+
+
+def test_only_english_gets_the_second_step(tmp_path):
+    fake = FakeTwoSteps()
+    german = OpenRouter(lambda: KEY, lambda: "DE", lambda: ai_translate.DEFAULT_MODEL,
+                        lambda: 1.0, Spend(tmp_path / "spend.json"), send=fake)  # fmt: skip
+    german.translate("bin gleich wieder da, macht schon mal weiter")
+    assert len(fake.sent) == 1  # no plain step for German: the word list is English
+
+
+def test_the_monthly_limit_stops_the_second_step(tmp_path):
+    fake = FakeTwoSteps()
+    capped = OpenRouter(lambda: KEY, lambda: "EN", lambda: ai_translate.DEFAULT_MODEL,
+                        lambda: 0.001, Spend(tmp_path / "spend.json"), send=fake)  # fmt: skip
+    assert capped.translate("Gg mandem styll").note is None  # step 1 used up the limit
+    assert len(fake.sent) == 1
 
 
 def test_hints_are_the_glossary_entries_of_the_lines_words():
