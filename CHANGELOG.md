@@ -4,6 +4,13 @@ What changed in YapTracker, newest first, in plain words. Every merge is a pre-r
 
 ## v1.2: on the way to v1.2.0
 
+### 2026-11-29 · Shorter texts everywhere else (#649)
+- The first-start steps, Calibrate, banners, empty views and dialogs now say one thing per sentence.
+- Last evenings: hover a column name to see what it counts.
+
+### 2026-11-29 · The word note on hover (#665)
+- Hover a "Plain English" line to see what the slang words mean, like "mandem = the guys · styll = for real". The note is kept with the line and goes into the export.
+
 ### 2026-11-29 · Backup test waits for a busy machine (#659)
 - Behind the scenes: the backup test waits longer for the backup on a busy test machine.
 
