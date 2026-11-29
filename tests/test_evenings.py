@@ -195,7 +195,7 @@ async def test_about_lists_the_last_evenings(user: User, store, log_file, tmp_pa
     monkeypatch.setattr(runtime, "evenings", None)
     await user.open("/")
     user.find(marker="nav-settings").click()
-    await user.should_see("After your first evening with Overwatch, a row shows up here")
+    await user.should_see("After your first evening, a row shows up here")
     evenings = Evenings(tmp_path / "evenings.json", store, lambda since: [log_file])
     tracker = MatchTracker(store, Pause(), on_session_end=evenings.record)
     an_evening(tracker, store)

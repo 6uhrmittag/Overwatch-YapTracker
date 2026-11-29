@@ -219,7 +219,7 @@ async def test_one_switch_per_row_and_no_pictures_when_anonymized(user: User):
     config.save_setup_state("done")
     await user.open("/")
     user.find(marker="nav-settings").click()
-    await user.should_see("Also writes the readable .md files next to the JSON")
+    await user.should_see("Also writes readable .md files for your notes app.")
     await user.should_see("Every name becomes Player-xxxx and your notes stay out. Safe to share.")
     (pictures,) = user.find(marker="export-pictures").elements
     user.find(marker="export-pictures").click()

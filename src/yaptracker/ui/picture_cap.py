@@ -9,8 +9,8 @@ from yaptracker.ui.components import megabytes, size_label
 
 STEPS_MB = (50, 100, 250, 500, 1000, 2000, 3000, 4000, 5000)
 HINT = (
-    "Pictures of each chat line, for emoji and for Read again. When the limit is reached, the "
-    "oldest months go first."
+    "Pictures of each chat line, for emoji and for Read again. When the limit is reached, "
+    "the oldest months go first."
 )
 
 

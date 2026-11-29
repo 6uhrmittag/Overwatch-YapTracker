@@ -86,7 +86,7 @@ def _backup_text() -> str:
     """'Last backup: today 18:02 · 7 kept' (#125)."""
     newest = last_backup(paths.backup_dir())
     if newest is None:
-        return "No daily backup yet: the first one is made when Overwatch isn't running."
+        return "No daily backup yet. I make the first one when Overwatch isn't running."
     when, kept = newest
     day = time.strftime("%Y-%m-%d", time.localtime(when))
     today = time.strftime("%Y-%m-%d")
@@ -625,10 +625,8 @@ def record_chat_row() -> None:
         "Record the chat box for one evening",
         config.record_chat_until() > time.time(),
         choose,
-        hint="Every chat picture that changed, for 12 hours, so lost lines can be counted and "
-        "fixed. About 2 GB an hour of play at 4K, kept 14 days and 30 GB at most; it pauses "
-        "when the disk has less than 5 GB free. Other players' names are in there: it never "
-        "leaves this PC.",
+        hint="Records the chat box for 12 hours, to find lost lines. About 2 GB per hour at "
+        "4K, kept for 14 days. It shows other players' names and never leaves this PC.",
     ).mark("record-switch")
     with ui.element("div").classes("yt-row"):
         state = ui.label(words()).classes("yt-meta").mark("record-state")
@@ -906,17 +904,17 @@ def settings() -> None:  # noqa: C901 - a page builder: its handlers need the pa
                         drawn = (
                             f"drawn at {w}\u00d7{h}, {r.width} \u00d7 {r.height} px at {r.x}, {r.y}"
                         )
-                        ui.label(f"{ratio} screens: {drawn}; other sizes scale along").classes(
+                        ui.label(f"{ratio} screens: {drawn}. Other sizes scale along.").classes(
                             "yt-meta"
                         )
                     if not boxes:
                         ui.label(
-                            "Not calibrated yet. I'll use the usual spot, which fits 16:9 screens."
+                            "Not calibrated yet. I use the usual spot. It fits 16:9 screens."
                         ).classes("yt-hint")
                     else:
                         ui.label(
-                            "Chat moved, or lines come out cut off? Calibrate again: one click "
-                            "while Overwatch runs."
+                            "Chat moved, or lines are cut off? Calibrate again. It takes one "
+                            "click while Overwatch runs."
                         ).classes("yt-hint")
             reading_card()
             crew_card()
@@ -973,9 +971,9 @@ def settings() -> None:  # noqa: C901 - a page builder: its handlers need the pa
                     with timing.part("pictures"):  # counted at start, never walked here
                         picture_cap()  # how much space they may take (#389)
                     ui.label(
-                        "A copy goes to the backups folder every day (never during a match) and "
-                        "before every database update. Updating YapTracker never touches this "
-                        "folder."
+                        "A copy goes to the backups folder every day, never during a match. "
+                        "I also make one before every database update. Updating YapTracker never "
+                        "touches this folder."
                     ).classes("yt-hint")
             export_card()
             with ui.element("section").classes("yt-card").mark("debug"):
@@ -997,9 +995,8 @@ def settings() -> None:  # noqa: C901 - a page builder: its handlers need the pa
                             lambda size: f"Debug samples: {size}, kept 14 days and 1 GB at most",
                         )[0].mark("debug-size")
                     ui.label(
-                        "Match starts and ends, screens I might have missed and chat I found hard, "
-                        "so they can be fixed later. Other players' names are in there: it never "
-                        "leaves this PC."
+                        "Saves match screens and chat I found hard, so they can be fixed later. "
+                        "They show other players' names. They never leave this PC."
                     ).classes("yt-hint")
                     record_chat_row()  # one evening of the chat box (#654)
                     with ui.element("div").classes("yt-row"):
@@ -1034,10 +1031,8 @@ def settings() -> None:  # noqa: C901 - a page builder: its handlers need the pa
                         ui.label(runtime.screen.say).classes("yt-hint").mark("capture-screen")
                     elif CAPTURE.how != "WGC":  # Windows 10 and 11 before 24H2 (#248)
                         ui.label(
-                            "This Windows sends every frame the game draws, so I only copy the "
-                            "chat box from the screen, twice a second (once a second while the "
-                            "chat doesn't change). Keep other windows off it: what's on top is "
-                            "what I read."
+                            "On this Windows I copy the chat box 2 times a second. Keep other "
+                            "windows off the chat box. I read what's on top."
                         ).classes("yt-hint").mark("capture-gdi")
                     elif CAPTURE.cannot:  # settings this Windows lacks are left out (#216)
                         ui.label(
@@ -1052,7 +1047,7 @@ def settings() -> None:  # noqa: C901 - a page builder: its handlers need the pa
                         copied = ui.label().classes("yt-hint").mark("copy-system-result")
                     ui.label(
                         "Your PC, Windows and settings, to compare speed with friends. No names, "
-                        "no chat. Everything stays on this PC. No cloud, no telemetry."
+                        "no chat. It all stays on this PC."
                     ).classes("yt-hint")
 
                     def copy_system_info() -> None:
@@ -1067,8 +1062,8 @@ def settings() -> None:  # noqa: C901 - a page builder: its handlers need the pa
                         )
                         moved = ui.label().classes("yt-hint").mark("reset-window-result")
                     ui.label(
-                        "YapTracker opens where you left it. If it ever opens somewhere you can't "
-                        "reach, this puts it in the middle of your main screen."
+                        "YapTracker opens where you left it. If you can't reach it, this moves "
+                        "it to your main screen."
                     ).classes("yt-hint")
 
                     def reset_place() -> None:

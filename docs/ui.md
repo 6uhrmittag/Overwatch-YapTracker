@@ -63,6 +63,25 @@ So every screen has to answer "what is this and what do I do?" on its own.
 - **No feature needs a manual.** If a PR needs a paragraph of explanation for the
   user, the UI isn't done yet: add a hint, better copy, or a sensible default.
 
+### Writing (#649)
+
+Marv and Void read hints in a queue or a respawn, in their second language. Every text has
+to be understood in **one quick read**.
+
+1. **One idea per sentence.** At most ~12 words per sentence, 2-3 sentences per hint.
+2. **What it does first**, details after. The first sentence alone must be enough.
+3. **No semicolons, no parentheses in the middle of a sentence**, no "X as the Y of that Z".
+4. **Plain words.** "reading" not "OCR", "picture" not "crop", "text" not "string". Tech
+   terms only in the log and the README's known limits.
+5. **Simple English** a B1 reader gets: common words, active voice, no idioms.
+6. The silly voice stays in **labels and headings** (Bestie, yappers, "Look who's back!").
+   Hints are calm and clear.
+7. **Numbers as digits**: "1 cent", "3 s".
+
+If a hint needs more than 3 short sentences, the setting is too complicated: fix the setting,
+not the text. `tests/test_hint_texts.py` checks every Settings hint (semicolons, sentence length,
+sentence count, tech words) with a small allowlist, each entry with its reason.
+
 ## Colours
 
 | Token | Hex | Use |
