@@ -248,7 +248,10 @@ class Yap:
         if best.channel == "unknown":  # another reading of the line may know it (#633)
             told = [k for k, line in self.lines.items() if line.channel != "unknown"]
             if told:
-                best = replace(best, channel=self.lines[max(told, key=self.readings.get)].channel)
+                best = replace(
+                    best,
+                    channel=self.lines[max(told, key=lambda k: self.readings.get(k, 0))].channel,
+                )
         plain = _plain(best.text)
         same = [k for k, line in self.lines.items()
                 if line.quality >= GOOD and _plain(line.text) == plain] or [key(best)]  # fmt: skip
@@ -530,10 +533,12 @@ class Dedup:
                 yap.add(line)
                 found.append((j0, yap))
         if found:  # into the history at their place, for the next reads
-            below: dict[int, list[Yap]] = {}
+            inserted: dict[int, list[Yap]] = {}
             for j, yap in found:
-                below.setdefault(j, []).append(yap)
-            self.recent = [y for j, old in enumerate(self.recent) for y in (old, *below.get(j, []))]
+                inserted.setdefault(j, []).append(yap)
+            self.recent = [
+                y for j, old in enumerate(self.recent) for y in (old, *inserted.get(j, []))
+            ]
         return found
 
     def _align(self, keys: list[str]) -> list[tuple[int, int]]:
@@ -546,15 +551,19 @@ class Dedup:
         """
         n, m = len(keys), len(self.recent)
         score = [[(0, 0, 0.0)] * (m + 1) for _ in range(n + 1)]
-        diagonal = [[None] * (m + 1) for _ in range(n + 1)]  # the score via matching i with j
+        # the score via matching i with j
+        diagonal: list[list[tuple[int, int, float] | None]] = [
+            [None] * (m + 1) for _ in range(n + 1)
+        ]
         for i in range(1, n + 1):
             for j in range(1, m + 1):
                 best = max(score[i - 1][j], score[i][j - 1])
                 similar = self.recent[j - 1].similarity(keys[i - 1])
                 if similar >= SAME:
                     count, newest, total = score[i - 1][j - 1]
-                    diagonal[i][j] = (count + 1, newest + j, total + similar)
-                    best = max(best, diagonal[i][j])
+                    via = (count + 1, newest + j, total + similar)
+                    diagonal[i][j] = via
+                    best = max(best, via)
                 score[i][j] = best
         # Walking back from the newest entry and matching as soon as it's as good: on a tie the
         # newest entry wins, so "Group up!" said again isn't paired with the old one (#129).

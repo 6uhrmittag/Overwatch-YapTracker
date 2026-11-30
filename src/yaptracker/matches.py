@@ -24,7 +24,7 @@ import logging
 import threading
 import time
 from collections.abc import Callable
-from typing import NamedTuple
+from typing import NamedTuple, cast
 
 from yaptracker import game_lists
 from yaptracker.pause import Pause
@@ -120,7 +120,7 @@ class MatchTracker:
                 else:
                     self._new_session(ts)
                 self._resumable = None
-            elif ts - self._last_alive >= SESSION_GAP_S:
+            elif self._last_alive is not None and ts - self._last_alive >= SESSION_GAP_S:
                 self._new_session(ts)
             self._last_alive = ts
 
@@ -135,10 +135,10 @@ class MatchTracker:
                 if ts - (ended if last is None else max(last, ended)) >= AFTER_END_GAP_S:
                     # chat after a result: hero select was missed, the chat starts it (#275)
                     self._start_match(ts, "gap")
-            elif last is not None and ts - max(last, self.match_started_at) >= QUIET_GAP_S:
+            elif last is not None and ts - max(last, self._started) >= QUIET_GAP_S:
                 # quiet since the match started, not since old chat: hero select can start a
                 # match long after the last line of the one before
-                too_long = ts - self.match_started_at >= LONGEST_MATCH_S
+                too_long = ts - self._started >= LONGEST_MATCH_S
                 if self._match_source != "heroselect" or too_long:
                     self._start_match(ts, "gap")
                 else:  # nobody typed for a while in a running match: normal (#377)
@@ -174,7 +174,7 @@ class MatchTracker:
                     mode = self.match_mode
                 else:
                     self.mode_guessed = False
-                self._store.set_match_source(self.match_id, source, mode, map_name,
+                self._store.set_match_source(self._id, source, mode, map_name,
                                              ts if by_hand else None,
                                              self.mode_guessed)  # fmt: skip
                 self._match_source, self.match_map = source, map_name
@@ -192,7 +192,7 @@ class MatchTracker:
         game doesn't give you the same map twice in a row."""
         if not (self.running and self._match_source == "heroselect"):
             return False
-        if ts - self.match_started_at > ROUND_MATCH_S:
+        if ts - self._started > ROUND_MATCH_S:
             return False
         known = self._read_mode()
         if mode and known and mode != known:
@@ -222,7 +222,7 @@ class MatchTracker:
             self.mode_guessed = False
         if (new_mode, new_map) != (self.match_mode, self.match_map):
             self.match_mode, self.match_map = new_mode, new_map
-            self._store.set_match_source(self.match_id, "heroselect", new_mode, new_map,
+            self._store.set_match_source(self._id, "heroselect", new_mode, new_map,
                                          guessed=self.mode_guessed)  # fmt: skip
 
     def learn_info(self, mode: str | None, map_name: str | None) -> None:
@@ -237,7 +237,7 @@ class MatchTracker:
             if (mode, map_name) == (self.match_mode, self.match_map):
                 return
             self.match_mode, self.match_map = mode, map_name
-            self._store.set_match_source(self.match_id, "heroselect", mode, map_name,
+            self._store.set_match_source(self._id, "heroselect", mode, map_name,
                                          guessed=self.mode_guessed)  # fmt: skip
             log.info("match %d: hero select read again: %s, %s", self.match_id, mode, map_name)
 
@@ -270,7 +270,7 @@ class MatchTracker:
             self.match_id is not None
             and self._match_source in ("gap", "endscreen", "hotkey")
             and self.match_ended_at is None
-            and ts - self.match_started_at <= ADOPT_GAP_MATCH_S
+            and ts - self._started <= ADOPT_GAP_MATCH_S
         )
 
     def toggle(self, ts: float | None = None) -> str:
@@ -286,6 +286,21 @@ class MatchTracker:
     def running(self) -> bool:
         """A match has started and its end screen hasn't shown yet."""
         return self.match_id is not None and self.match_ended_at is None
+
+    # match_started_at is set with match_id and cleared with it, and a match always has a
+    # session: these only tell the type checker so (#311). Nothing is checked at run time;
+    # the code behaves exactly as before.
+    @property
+    def _id(self) -> int:
+        return cast(int, self.match_id)
+
+    @property
+    def _started(self) -> float:
+        return cast(float, self.match_started_at)
+
+    @property
+    def _session(self) -> int:
+        return cast(int, self.session_id)
 
     def end_match(
         self, ts: float | None = None, outcome: str | None = None, by_hand: bool = False
@@ -310,7 +325,7 @@ class MatchTracker:
         with self._lock:
             if self._last_alive is not None:
                 if self.running:
-                    self._store.end_match(self.match_id, self._last_alive)
+                    self._store.end_match(self._id, self._last_alive)
                 if self.session_id is not None:
                     self._store.end_session(self.session_id, self._last_alive)
                     self._on_session_end(self.session_id)
@@ -329,7 +344,7 @@ class MatchTracker:
     def _new_session(self, ts: float) -> None:
         if self.session_id is not None and self._last_alive is not None:
             if self.running:
-                self._store.end_match(self.match_id, self._last_alive)
+                self._store.end_match(self._id, self._last_alive)
             self._store.end_session(self.session_id, self._last_alive)
             self._on_session_end(self.session_id)
         self.session_id = self._store.start_session(ts)
@@ -346,7 +361,7 @@ class MatchTracker:
         outside = None  # a match that was only chat outside a match (#307)
         if self.running and not self._drop_hand_start():
             self.match_ended_at = self._last_chat or ts
-            self._store.end_match(self.match_id, self.match_ended_at)
+            self._store.end_match(self._id, self.match_ended_at)
             if source != "hotkey" and self._outside_chat():
                 outside = self.match_id
             elif source != "hotkey":
@@ -360,7 +375,7 @@ class MatchTracker:
         if guessed:
             mode = self.match_mode
         self.previous_match_id = self.match_id  # where lines still on screen belong (#179)
-        self.match_id = self._store.start_match(self.session_id, ts, source, mode, map_name,
+        self.match_id = self._store.start_match(self._session, ts, source, mode, map_name,
                                                 guessed)  # fmt: skip
         log.info("match %d started (%s, %s%s, %s)", self.match_id, source,
                  "probably " if guessed else "", mode, map_name)  # fmt: skip
@@ -383,8 +398,8 @@ class MatchTracker:
         chat lasted less than OUTSIDE_CHAT_S (#307)."""
         return (
             self._match_source == "gap"
-            and (self._last_chat or self.match_started_at) - self.match_started_at < OUTSIDE_CHAT_S
-            and not self._store.loved(self.match_id)
+            and (self._last_chat or self._started) - self._started < OUTSIDE_CHAT_S
+            and not self._store.loved(self._id)
         )
 
     def _read_mode(self) -> str | None:
@@ -407,7 +422,7 @@ class MatchTracker:
         to where things were (#269). False for any other match, or one with lines."""
         if self._match_source != "hotkey" or self._before_hand is None:
             return False
-        if not self._store.drop_match(self.match_id):
+        if not self._store.drop_match(self._id):
             return False
         log.info("match %d dropped: started by hand, nothing in it", self.match_id)
         (self.match_id, self.previous_match_id, self.match_started_at, self.match_map,
