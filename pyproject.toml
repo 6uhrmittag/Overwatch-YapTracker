@@ -40,6 +40,8 @@ dev = [
     # the export is checked against its published JSON Schema (#69)
     "jsonschema>=4",
     "ruff>=0.6",
+    # types checked in CI for the pure modules first (#311)
+    "mypy>=2",
 ]
 
 [project.scripts]
@@ -50,6 +52,20 @@ path = "src/yaptracker/_version.py"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/yaptracker"]
+
+[tool.mypy]
+# #311: started with the pure modules; add a module here once it passes. `mypy` with no
+# arguments checks these. The others (NiceGUI, Windows capture) aren't typed clean yet.
+files = [
+    "src/yaptracker/parser.py",
+    "src/yaptracker/dedup.py",
+    "src/yaptracker/matches.py",
+    "src/yaptracker/store",
+]
+python_version = "3.12"
+strict_optional = true
+ignore_missing_imports = true
+follow_imports = "silent"
 
 [tool.ruff]
 line-length = 100

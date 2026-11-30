@@ -118,7 +118,8 @@ _ICON_WORD = re.compile(r"^(?:[^\s\w]{1,2}|\W?\d)\s+")
 def _without_icon_word(line: OcrLine) -> OcrLine:
     """The line without its icon read as a word, if what's left starts a line. Its box then
     starts at the first real word, so the icon is found left of it again."""
-    text, icon = line.text.strip(), ""
+    text = line.text.strip()
+    icon: str | None = ""
     if (m := _ICON_WORD.match(text)) and not _starts_line(text) and _starts_line(text[m.end() :]):
         text, icon = text[m.end() :], m[0].strip()
     if text == line.text:

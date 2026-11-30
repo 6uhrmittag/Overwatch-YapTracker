@@ -5,6 +5,7 @@ import threading
 from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
+from typing import cast
 
 from yaptracker import days, paths
 from yaptracker.store.db import connect, copy_to
@@ -172,7 +173,8 @@ class Store:
 
     def _write(self, sql: str, params: tuple = ()) -> int:
         with self._lock:
-            return self._conn.execute(sql, params).lastrowid
+            # an INSERT's row id (#311: sqlite3 types it optional, it is set after any INSERT)
+            return cast(int, self._conn.execute(sql, params).lastrowid)
 
     def _write_count(self, sql: str, params: tuple = ()) -> int:
         with self._lock:
@@ -926,7 +928,8 @@ class Store:
         """Search all chat (#30), newest first. Words match what was said and who said it, also
         as the start of a longer word; empty text with a filter lists everything it lets through.
         Typed lines only, unless `callouts` (comms-wheel lines, #182)."""
-        where, params = [], []
+        where: list[str] = []
+        params: list[object] = []
         if channel:
             where.append("m.channel = ?")
             params.append(channel)
@@ -957,8 +960,11 @@ class Store:
         )
         n = len(_MESSAGE_COLUMNS.split(","))
         numbers = self.day_numbers({row[n + 1] for row in rows} - {None})
-        return [Hit(Message(*row[:n]), row[n], *numbers.get(row[n + 1], (None, None)), row[n + 2])
-                for row in rows]  # fmt: skip
+        hits = []
+        for row in rows:
+            day, number = numbers.get(row[n + 1], (None, None))
+            hits.append(Hit(Message(*row[:n]), row[n], day, number, row[n + 2]))
+        return hits
 
     def day_numbers(self, match_ids: set[int]) -> dict[int, tuple[str, int]]:
         """{match id: (its day, its number in that day)} (#440) for every played match of those

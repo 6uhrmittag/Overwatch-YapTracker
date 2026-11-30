@@ -92,6 +92,10 @@ jobs:
       - name: Lint
         if: needs.changes.outputs.code == 'true'
         run: ruff check . && ruff format --check .
+      - name: Types (mypy, the modules in pyproject's [tool.mypy], #311)
+        # not in a promote build: the tested commit may predate mypy, and its code is checked
+        if: needs.changes.outputs.code == 'true' && inputs.version == ''
+        run: mypy
       - name: Tests in parallel, failing under 80 % coverage (#310, #493)
         if: needs.changes.outputs.code == 'true'
         run: pytest -n auto --cov=yaptracker --cov-report=term --cov-fail-under=80
