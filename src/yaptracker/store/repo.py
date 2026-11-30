@@ -148,6 +148,8 @@ class Store:
     def __init__(self, conn: sqlite3.Connection) -> None:
         self._conn = conn
         self._lock = threading.Lock()
+        self._switch_lock = threading.Lock()  # the switch index, not the connection
+        self._switch_index = hero_switches.MetIndex()
         self._switch_cache: tuple[tuple, dict[int, list[hero_switches.Switch]]] | None = None
 
     @classmethod
@@ -413,7 +415,9 @@ class Store:
 
     def player_match_rows(self, player_id: int) -> list[MatchRow]:
         """The matches they wrote in (the profile's "matches together", #388), newest first."""
-        switched = tuple(self._switch_matches(player_id))  # a hero switch counts too (#573)
+        switched = tuple(
+            self._switch_matches(self.switches_met().get(player_id, []))
+        )  # a hero switch counts too (#573)
         rows = self._match_rows(
             "WHERE (m.id IN (SELECT match_id FROM live_messages WHERE player_id = ?) "
             f"OR m.id IN ({', '.join('?' * len(switched))})) ",
@@ -489,14 +493,19 @@ class Store:
             "AND m.text LIKE '%switched to %(was %'"
         )
         names = self.player_names()
-        key = (tuple(rows), tuple(names))
-        cached = self._switch_cache
-        if cached is None or cached[0] != key:
-            cached = self._switch_cache = (key, hero_switches.met(rows, names))
-        return cached[1]
+        key = (tuple(rows), frozenset(names))
+        with self._switch_lock:
+            cached = self._switch_cache
+            if cached is None or cached[0] != key:
+                met = self._switch_index.update(rows, names)  # only what's new (#682)
+                cached = self._switch_cache = (key, met)
+            return cached[1]
 
-    def _switch_matches(self, player_id: int, besides: int | None = None) -> set[int]:
-        return {s.match_id for s in self.switches_met().get(player_id, [])
+    @staticmethod
+    def _switch_matches(
+        switches: list[hero_switches.Switch], besides: int | None = None
+    ) -> set[int]:
+        return {s.match_id for s in switches
                 if s.match_id is not None and s.match_id != besides}  # fmt: skip
 
     def _with_switches(self, players: list[PlayerRow]) -> list[PlayerRow]:
@@ -517,7 +526,7 @@ class Store:
             switches = met.get(p.id)
             if switches:
                 times = [s.ts for s in switches]
-                extra = self._switch_matches(p.id) - chat.get(p.id, set())
+                extra = self._switch_matches(switches) - chat.get(p.id, set())
                 p = replace(
                     p,
                     matches=p.matches + len(extra),
@@ -577,13 +586,14 @@ class Store:
             "FROM live_messages WHERE player_id = ? AND match_id IS NOT ?",
             (player_id, match_id),
         )[0]
-        switched = self._switch_matches(player_id, besides=match_id)  # (#573)
+        mine = self.switches_met().get(player_id, [])  # read once (#682)
+        switched = self._switch_matches(mine, besides=match_id)  # (#573)
         if switched:
             chat = {m for (m,) in self._read(
                 "SELECT DISTINCT match_id FROM live_messages WHERE player_id = ? "
                 "AND match_id IS NOT ?", (player_id, match_id))}  # fmt: skip
             matches += len(switched - chat)
-            times = [s.ts for s in self.switches_met()[player_id] if s.match_id in switched]
+            times = [s.ts for s in mine if s.match_id in switched]
             last = max(times + ([last] if last is not None else []))
         return matches, yaps, last, spicy
 

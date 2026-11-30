@@ -90,13 +90,50 @@ def met(
     player whose name or alias is closest to the switcher's, by the speaker rule (#23); a name
     like nobody's is left out. rows: (match, time, text) as in of_player; names: (player id,
     name or alias)."""
-    from yaptracker.identity import clean
+    return MetIndex().update(rows, names)
 
+
+class MetIndex:
+    """met(), kept up to date step by step (#682): every switch line keeps its owner, a new name
+    is only tried against the known lines, and only a name that went away (merge, rename)
+    starts over. Live adds a name for every new speaker; that must not re-match everything."""
+
+    def __init__(self) -> None:
+        self._names: frozenset[tuple[int, str]] = frozenset()
+        # text -> (its switch, owner, score): the same text always has the same owner
+        self._owners: dict[str, tuple[Switch | None, int | None, float]] = {}
+
+    def update(
+        self, rows: list[tuple[int | None, float, str]], names: list[tuple[int, str]]
+    ) -> dict[int, list[Switch]]:
+        from yaptracker.identity import clean
+
+        known = frozenset(names)
+        if not self._names <= known:
+            self._names, self._owners = frozenset(), {}
+        new, every = list(known - self._names), list(known)
+        owners: dict[str, tuple[Switch | None, int | None, float]] = {}
+        for _, _, text in rows:
+            if text in owners:
+                continue
+            if text in self._owners:
+                switch, who, score = self._owners[text]
+                found = _closest(clean(switch.name), new) if switch and new else None
+            else:
+                switch, who, score = find(text), None, 0.0
+                found = _closest(clean(switch.name), every) if switch else None
+            if found and (found[1], -found[0]) > (score, -(who or 0)):
+                who, score = found
+            owners[text] = (switch, who, score)
+        self._names, self._owners = known, owners
+        return _grouped(rows, owners)
+
+
+def _grouped(rows, owners) -> dict[int, list[Switch]]:
     found: dict[int, list[Switch]] = {}
     last: dict[tuple, float] = {}
     for match_id, ts, text in sorted(rows, key=lambda row: row[1]):
-        switch = find(text)
-        who = _closest(clean(switch.name), names) if switch else None
+        switch, who, _ = owners[text]
         if switch is None or who is None:
             continue
         key = (who, match_id, switch.to, switch.was)
@@ -108,13 +145,14 @@ def met(
     return found
 
 
-def _closest(name: str, names: list[tuple[int, str]]) -> int | None:
+def _closest(name: str, names: list[tuple[int, str]]) -> tuple[int, float] | None:
+    """The best (player id, score) at or above the speaker rule's bar; on a tie the lower id."""
     from yaptracker.identity import MATCH, clean
     from yaptracker.players import similarity
 
-    best, best_score = None, 0.0
+    best: tuple[int, float] | None = None
     for player_id, known in names:
         score = similarity(name, clean(known))
-        if score >= MATCH and score > best_score:
-            best, best_score = player_id, score
+        if score >= MATCH and (best is None or (score, -player_id) > (best[1], -best[0])):
+            best = (player_id, score)
     return best
