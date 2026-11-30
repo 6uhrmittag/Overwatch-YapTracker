@@ -288,8 +288,8 @@ class MatchTracker:
         return self.match_id is not None and self.match_ended_at is None
 
     # match_started_at is set with match_id and cleared with it, and a match always has a
-    # session: these name that for the type checker (#311), without a check that could stop
-    # the capture thread.
+    # session: these only tell the type checker so (#311). Nothing is checked at run time;
+    # the code behaves exactly as before.
     @property
     def _id(self) -> int:
         return cast(int, self.match_id)
