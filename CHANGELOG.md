@@ -4,6 +4,9 @@ What changed in YapTracker, newest first, in plain words. Every merge is a pre-r
 
 ## v1.2: on the way to v1.2.0
 
+### 2026-11-30 · Code health: type checks for the core modules (#311)
+- Behind the scenes: the automatic checks now also check the types in the chat parser, the duplicate finder, match detection and the database code.
+
 ### 2026-11-29 · A wrapped line split by the reader is stored whole (#633)
 - A long chat line that wraps onto a second row is stored whole, even when the reader saw the two rows apart in most frames.
 
