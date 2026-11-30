@@ -20,6 +20,11 @@ WORDS = {"Match", "Team", "Group", "System", "Report", "Zero"}  # read as names,
 WORDS |= {"Copy", "final"}  # players named like words: in our code they're the words (#369)
 WORDS |= {"Dark"}  # "dark ground", "Dark Mode": the word, not the player (#511)
 WORDS |= {"Something"}  # in our templates and phrases: the word, not the player (#549)
+# Marv's and Void's GitHub handles, public on purpose (release notes sign-offs since v1.0):
+# allowed only as "@handle"; the bare name stays a player name (Marv, 2026-11-30, #679).
+# Written with their "@" here too, so this file passes its own check.
+HANDLES = {"@6uhrmittag", "@VoidCrowned"}
+_HANDLE = re.compile("(?:" + "|".join(map(re.escape, HANDLES)) + r")(?![\w#])")
 _NAME = re.compile(r"^\[([^\]\s]{4,})\]|^([^\s\[\]()]{4,})\s*\(")
 GAME_LISTS = ROOT / "src" / "yaptracker" / "data" / "game_lists.json"
 
@@ -47,7 +52,9 @@ def leaks_in(names: set[str], texts: dict[str, str]) -> dict[str, list[str]]:
         return {}  # an empty pattern would match everywhere
     found = re.compile(r"(?<![\w#])(" + "|".join(map(re.escape, names)) + r")(?![\w#])")
     return {
-        path: sorted(hits) for path, text in texts.items() if (hits := set(found.findall(text)))
+        path: sorted(hits)
+        for path, text in texts.items()
+        if (hits := set(found.findall(_HANDLE.sub("", text))))
     }
 
 
@@ -91,3 +98,11 @@ def test_a_real_looking_name_is_still_caught_and_a_game_word_is_not():
     texts = {"tests/fixtures/chat/x.json": '{"speaker": "Garbleguy"}', "game.json": "Green Day"}
     assert leaks_in(names, texts) == {"tests/fixtures/chat/x.json": ["Garbleguy"]}
     assert leaks_in(set(), texts) == {}
+
+
+def test_the_two_handles_are_allowed_only_with_their_at():
+    bare = sorted(h[1:] for h in HANDLES)
+    names = checkable(set(bare))
+    texts = {"notes.md": "*@6uhrmittag & @VoidCrowned: gg*", "log.md": f"{bare[1]} wrote gg",
+             "x.md": "@VoidCrownedX"}  # fmt: skip
+    assert leaks_in(names, texts) == {"log.md": [bare[1]]}
