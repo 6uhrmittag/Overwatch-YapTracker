@@ -4,6 +4,13 @@ What changed in YapTracker, newest first, in plain words. Every merge is a pre-r
 
 ## v1.2: on the way to v1.2.0
 
+### 2026-11-30 · A hero switch counts as meeting someone (#573)
+- When a yapper you already know only switched heroes in a match, that match now counts: it shows in their "Matches together" ("Played Ana → Kiriko"), in the match count and in "last seen", on their card too.
+- A switch never makes a new yapper: only people who wrote or used callouts get a profile.
+
+### 2026-11-30 · v1.2.0 release notes drafted (#679)
+- Behind the scenes: the notes for the next stable release are written and wait for the test evening.
+
 ### 2026-11-30 · Code health: type checks for the core modules (#311)
 - Behind the scenes: the automatic checks now also check the types in the chat parser, the duplicate finder, match detection and the database code.
 
