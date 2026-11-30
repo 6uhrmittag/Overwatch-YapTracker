@@ -3,11 +3,11 @@
 import sqlite3
 import threading
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import cast
 
-from yaptracker import days, paths
+from yaptracker import days, hero_switches, paths
 from yaptracker.store.db import connect, copy_to
 
 
@@ -148,6 +148,7 @@ class Store:
     def __init__(self, conn: sqlite3.Connection) -> None:
         self._conn = conn
         self._lock = threading.Lock()
+        self._switch_cache: tuple[tuple, dict[int, list[hero_switches.Switch]]] | None = None
 
     @classmethod
     def open(cls, path: Path | None = None, backups: Path | None = None) -> "Store":
@@ -412,8 +413,11 @@ class Store:
 
     def player_match_rows(self, player_id: int) -> list[MatchRow]:
         """The matches they wrote in (the profile's "matches together", #388), newest first."""
+        switched = tuple(self._switch_matches(player_id))  # a hero switch counts too (#573)
         rows = self._match_rows(
-            "WHERE m.id IN (SELECT match_id FROM live_messages WHERE player_id = ?) ", (player_id,)
+            "WHERE (m.id IN (SELECT match_id FROM live_messages WHERE player_id = ?) "
+            f"OR m.id IN ({', '.join('?' * len(switched))})) ",
+            (player_id, *switched),
         )
         return rows[::-1]
 
@@ -471,7 +475,57 @@ class Store:
             "COUNT(c.hero) "
             "FROM players p LEFT JOIN live_messages c ON c.player_id = p.id GROUP BY p.id"
         )
-        return [PlayerRow(*row) for row in rows]
+        return self._with_switches([PlayerRow(*row) for row in rows])
+
+    def switches_met(self) -> dict[int, list[hero_switches.Switch]]:
+        """{player id: their hero switches} for existing players (#573): a switch counts as
+        meeting them, creates nobody. The name matching runs again only when the switch lines
+        or the players' names changed."""
+        # Through the search index, so a Live render never walks the chat (#562). Only the text
+        # as it is now: a switch a hand edit took out doesn't count here.
+        rows = self._read(
+            "SELECT m.match_id, m.ts, m.text FROM chat_fts JOIN live_messages m "
+            "ON m.id = chat_fts.rowid WHERE chat_fts MATCH '{text}: \"switched to\" AND was' "
+            "AND m.text LIKE '%switched to %(was %'"
+        )
+        names = self.player_names()
+        key = (tuple(rows), tuple(names))
+        cached = self._switch_cache
+        if cached is None or cached[0] != key:
+            cached = self._switch_cache = (key, hero_switches.met(rows, names))
+        return cached[1]
+
+    def _switch_matches(self, player_id: int, besides: int | None = None) -> set[int]:
+        return {s.match_id for s in self.switches_met().get(player_id, [])
+                if s.match_id is not None and s.match_id != besides}  # fmt: skip
+
+    def _with_switches(self, players: list[PlayerRow]) -> list[PlayerRow]:
+        """Matches where they only switched heroes count as met (#573): first/last met and
+        matches together, not yaps."""
+        met = self.switches_met()
+        if not met:
+            return players
+        ids = [pid for pid in met if any(p.id == pid for p in players)]
+        chat: dict[int, set[int]] = {}
+        for pid, match_id in self._read(
+            "SELECT DISTINCT player_id, match_id FROM live_messages WHERE match_id IS NOT NULL "
+            f"AND player_id IN ({', '.join('?' * len(ids))})", tuple(ids)
+        ):  # fmt: skip
+            chat.setdefault(pid, set()).add(match_id)
+        out = []
+        for p in players:
+            switches = met.get(p.id)
+            if switches:
+                times = [s.ts for s in switches]
+                extra = self._switch_matches(p.id) - chat.get(p.id, set())
+                p = replace(
+                    p,
+                    matches=p.matches + len(extra),
+                    first_seen=min(times + ([p.first_seen] if p.first_seen is not None else [])),
+                    last_seen=max(times + ([p.last_seen] if p.last_seen is not None else [])),
+                )
+            out.append(p)
+        return out
 
     def player(self, player_id: int) -> PlayerRow | None:
         found = [p for p in self.players() if p.id == player_id]
@@ -516,13 +570,22 @@ class Store:
         self, player_id: int, match_id: int | None
     ) -> tuple[int, int, float | None, int]:
         """(matches, yaps, last time, spicy yaps) with this player before the given match.
-        Callouts count for the matches (they were there), not as yaps (#182)."""
-        (row,) = self._read(
+        Callouts count for the matches (they were there), not as yaps (#182); so do hero switches
+        (#573)."""
+        (matches, yaps, last, spicy) = self._read(
             "SELECT COUNT(DISTINCT match_id), COUNT(*) - COUNT(hero), MAX(ts), COUNT(flagged) "
             "FROM live_messages WHERE player_id = ? AND match_id IS NOT ?",
             (player_id, match_id),
-        )
-        return row
+        )[0]
+        switched = self._switch_matches(player_id, besides=match_id)  # (#573)
+        if switched:
+            chat = {m for (m,) in self._read(
+                "SELECT DISTINCT match_id FROM live_messages WHERE player_id = ? "
+                "AND match_id IS NOT ?", (player_id, match_id))}  # fmt: skip
+            matches += len(switched - chat)
+            times = [s.ts for s in self.switches_met()[player_id] if s.match_id in switched]
+            last = max(times + ([last] if last is not None else []))
+        return matches, yaps, last, spicy
 
     def edit_message(self, message_id: int, text: str, ts: float) -> None:
         """Fixed by hand (#227): the first OCR reading is kept, search follows the new text."""

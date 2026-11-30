@@ -132,7 +132,8 @@ async def test_live_never_walks_the_chat_or_the_matches(live):
     assert any("live_messages" in sql or "chat_messages" in sql for sql in reads), reads
     for sql in reads:
         plan = " | ".join(row[3] for row in live._conn.execute(f"EXPLAIN QUERY PLAN {sql}"))
-        walked = set(re.findall(r"SCAN (\w+)(?! USING)", plan))  # aliases too ("matches m")
+        # aliases too ("matches m"); a search-index MATCH (hero switches, #573) is a lookup
+        walked = set(re.findall(r"SCAN (\w+)\b(?! USING| VIRTUAL TABLE INDEX \d+:M)", plan))
         assert walked <= SMALL, (sql, plan)
 
 

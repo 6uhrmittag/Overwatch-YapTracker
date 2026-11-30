@@ -80,3 +80,41 @@ def played(switches: list[Switch]) -> dict[int | None, str]:
             chain.append(switch.was)
         chain.append(switch.to)
     return {match_id: " → ".join(chain) for match_id, chain in chains.items()}
+
+
+def met(
+    rows: list[tuple[int | None, float, str]], names: list[tuple[int, str]]
+) -> dict[int, list[Switch]]:
+    """{player id: their switches, oldest first} for players that already exist (#573, Marv's
+    option 2): a switch counts as meeting them, but creates nobody. Each switch goes to the one
+    player whose name or alias is closest to the switcher's, by the speaker rule (#23); a name
+    like nobody's is left out. rows: (match, time, text) as in of_player; names: (player id,
+    name or alias)."""
+    from yaptracker.identity import clean
+
+    found: dict[int, list[Switch]] = {}
+    last: dict[tuple, float] = {}
+    for match_id, ts, text in sorted(rows, key=lambda row: row[1]):
+        switch = find(text)
+        who = _closest(clean(switch.name), names) if switch else None
+        if switch is None or who is None:
+            continue
+        key = (who, match_id, switch.to, switch.was)
+        if ts - last.get(key, float("-inf")) > SAME_S:
+            found.setdefault(who, []).append(
+                Switch(switch.name, switch.to, switch.was, match_id, ts)
+            )
+        last[key] = ts
+    return found
+
+
+def _closest(name: str, names: list[tuple[int, str]]) -> int | None:
+    from yaptracker.identity import MATCH, clean
+    from yaptracker.players import similarity
+
+    best, best_score = None, 0.0
+    for player_id, known in names:
+        score = similarity(name, clean(known))
+        if score >= MATCH and score > best_score:
+            best, best_score = player_id, score
+    return best

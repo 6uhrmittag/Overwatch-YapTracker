@@ -228,13 +228,15 @@ def _first_line(said: list):
     return next((m for m in reversed(said) if not m.hero), said[-1])
 
 
-def _opens_match(element: ui.element, match_id: int, line_id: int) -> None:
-    """One click (or Enter) opens the match in Sessions at their first line there (#388)."""
+def _opens_match(element: ui.element, match_id: int, line_id: int | None) -> None:
+    """One click (or Enter) opens the match in Sessions at their first line there (#388); at
+    its top when they only switched heroes (#573)."""
 
     def open_match() -> None:
         ui.context.client.yt_show("sessions", match_id=match_id, line_id=line_id)
 
-    element.props('role="button" tabindex="0" title="Open this match, at their first line"')
+    title = "Open this match" + (", at their first line" if line_id is not None else "")
+    element.props(f'role="button" tabindex="0" title="{title}"')
     element.on("click", open_match)
     element.on("keydown.enter", open_match)
 
@@ -246,9 +248,9 @@ def _match_link(heading: ui.element, match_id: int, said: list) -> None:
 
 
 def _together(player_id: int, played: dict[int | None, str]) -> None:
-    """Every match they wrote in, newest first, one click to each (#388, Void's idea): day and
-    number as in Sessions, map, queue, result, the heart, how much they wrote, and the heroes
-    they switched between ("Played Sierra → Vendetta", #262)."""
+    """Every match they wrote or switched heroes in (#573), newest first, one click to each
+    (#388, Void's idea): day and number as in Sessions, map, queue, result, the heart, how much
+    they wrote, and the heroes they switched between ("Played Sierra → Vendetta", #262)."""
     from yaptracker.ui.views import _OUTCOMES  # views imports this module
 
     store = runtime.store
@@ -264,8 +266,8 @@ def _together(player_id: int, played: dict[int | None, str]) -> None:
     numbers = store.day_numbers({m.id for m in matches})
     with ui.element("div").classes("yt-together").mark("together"):
         for match in matches:
-            said = by_match.get(match.id)
-            if not said:
+            said = by_match.get(match.id, [])
+            if not said and match.id not in played:
                 continue
             key, number = numbers.get(match.id, (match.day or days.day_of(match.started_at), None))
             when_ = days.title(key, "%a, %b %d") + (f" \u00b7 Match {number}" if number else "")
@@ -273,7 +275,7 @@ def _together(player_id: int, played: dict[int | None, str]) -> None:
             what = [place_name(match.map) if match.map else None,
                     match_queue(match),
                     _OUTCOMES.get(match.outcome or "", None),
-                    count(typed, "yap", "yaps") if typed else "callouts only",
+                    count(typed, "yap", "yaps") if typed else "callouts only" if said else None,
                     f"Played {played[match.id]}" if match.id in played else None]  # fmt: skip
             row = ui.element("div").classes("yt-together-row").mark(f"together-{match.id}")
             with row:
@@ -283,7 +285,7 @@ def _together(player_id: int, played: dict[int | None, str]) -> None:
                         'title="Loved"'
                     )
                 ui.label(" \u00b7 ".join(w for w in what if w)).classes("yt-meta")
-            _opens_match(row, match.id, _first_line(said).id)
+            _opens_match(row, match.id, _first_line(said).id if said else None)
 
 
 def _yaps(player_id: int, callouts: bool = False) -> None:

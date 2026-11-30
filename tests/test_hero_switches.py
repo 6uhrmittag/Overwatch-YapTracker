@@ -11,7 +11,7 @@ from nicegui.testing import User, user_simulation
 from tests.test_channels import GREEN, frame
 from yaptracker import channels, config, runtime
 from yaptracker.capture.source import Region
-from yaptracker.hero_switches import Switch, find, heroes, of_player, played
+from yaptracker.hero_switches import Switch, find, heroes, met, of_player, played
 from yaptracker.ocr.engine import OcrLine
 from yaptracker.parser import parse
 from yaptracker.snaps import snap_lines
@@ -145,3 +145,55 @@ async def test_the_profile_shows_what_they_played(user: User, store):
     await user.should_see("Seen as Lucio, Mei, Ashe, Vendetta, Sierra")  # callouts first
     await user.should_see("1 yap · Played Sierra → Vendetta → Ashe → Mei")
     assert store.player(1).callouts == 1  # a switch is no callout
+
+
+# A switch counts as meeting players that already exist, and creates nobody (#573, option 2).
+
+
+def test_each_switch_goes_to_the_closest_existing_player_only():
+    names = [(1, "NoodleBonk"), (2, "NoodleBonks"), (3, "Bapricot#2718"), (3, "Bapricut")]
+    rows = [
+        (1, 10.0, "NoodleBonk switched to Ashe (was Mercy)."),  # 1, not 2: the closest name
+        (1, 11.0, "hi NoodleBonk switched to Ashe (was Mercy)."),  # read twice: once
+        (2, 20.0, "Bapricut switched to Mei (was Ana)."),  # an alias
+        (2, 30.0, "Strangerdanger switched to Ana (was Mei)."),  # nobody's: nobody new
+        (2, 40.0, "Bo switched to Ana (was Mei)."),  # short names must be exact
+    ]
+    found = met(rows, names)
+    assert {pid: [(s.match_id, s.to) for s in found[pid]] for pid in found} == {
+        1: [(1, "Ashe")],
+        3: [(2, "Mei")],
+    }
+
+
+def _only_switched(store):
+    """NoodleBonk switches in a second, later match without writing there."""
+    session = store.start_session(NOW - 3600)
+    match = store.start_match(session, NOW - 3600, "heroselect")
+    store.add_message(ts=NOW - 3500, channel="system", match_id=match, speaker_raw="NoodleBonk",
+                      text="NoodleBonk switched to Kiriko (was Ana).")  # fmt: skip
+    store.add_message(ts=NOW - 3400, channel="system", match_id=match,
+                      text="Strangerdanger switched to Ana (was Mei).")  # fmt: skip
+    return match
+
+
+def test_a_match_where_they_only_switched_counts_as_met(store):
+    before = store.player(1)
+    match = _only_switched(store)
+    after = store.player(1)
+    assert (before.matches, after.matches) == (1, 2)
+    assert after.yaps == before.yaps and after.callouts == before.callouts  # no yap
+    assert after.last_seen == pytest.approx(NOW - 3500)
+    assert [m.id for m in store.player_match_rows(1)][0] == match
+    assert store.met_before(1, None)[0] == 2
+    assert store.met_before(1, match)[0] == 1  # the match itself doesn't count as before
+    assert [p.display_name for p in store.players()] == ["NoodleBonk", "Bapricot"]  # nobody new
+
+
+async def test_the_profile_lists_a_match_where_they_only_switched(user: User, store):
+    match = _only_switched(store)
+    await user.open("/")
+    user.find(marker="nav-yappers").click()
+    user.find(marker="yapper").click()
+    await user.should_see(marker=f"together-{match}")
+    await user.should_see("Played Ana → Kiriko")
