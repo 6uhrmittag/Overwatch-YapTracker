@@ -197,3 +197,37 @@ async def test_the_profile_lists_a_match_where_they_only_switched(user: User, st
     user.find(marker="yapper").click()
     await user.should_see(marker=f"together-{match}")
     await user.should_see("Played Ana → Kiriko")
+
+
+def test_a_new_name_is_only_tried_against_the_known_switches(monkeypatch):
+    """Live adds a name for every new speaker (#682): no full re-match, same result as one."""
+    from yaptracker import hero_switches
+
+    rows = [(1, 10.0, "NoodleBonk switched to Ashe (was Mercy)."),
+            (1, 20.0, "Bapricut switched to Mei (was Ana).")]  # fmt: skip
+    names = [(1, "NoodleBonks"), (2, "Strangerdanger")]
+    index = hero_switches.MetIndex()
+    assert {k: len(v) for k, v in index.update(rows, names).items()} == {1: 1}
+    tried: list[int] = []
+    real = hero_switches._closest
+    monkeypatch.setattr(
+        hero_switches, "_closest", lambda n, ns: tried.append(len(ns)) or real(n, ns)
+    )
+    more = [*names, (3, "NoodleBonk"), (4, "Bapricot")]  # closer for the first, one for the second
+    got = index.update(rows, more)
+    assert tried == [2, 2]  # only the two new names, per switch
+    assert got == hero_switches.met(rows, more)
+    assert {k: [s.to for s in v] for k, v in got.items()} == {3: ["Ashe"], 4: ["Mei"]}
+    tried.clear()
+    assert index.update(rows, more[1:]) == hero_switches.met(rows, more[1:])  # a name went: anew
+    assert tried and max(tried) == 3
+
+
+def test_met_before_reads_the_switches_once(store, monkeypatch):
+    _only_switched(store)
+    calls = []
+    real = store.switches_met
+    monkeypatch.setattr(store, "switches_met", lambda: calls.append(1) or real())
+    store.met_before(1, None)
+    store.players()
+    assert len(calls) == 2  # once each, not once per player (#682)
