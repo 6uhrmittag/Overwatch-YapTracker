@@ -4,6 +4,9 @@ What changed in YapTracker, newest first, in plain words. Every merge is a pre-r
 
 ## v1.2: on the way to v1.2.0
 
+### 2026-11-30 · Our two GitHub handles may appear as @handles (#679)
+- Behind the scenes: the private-names check now allows exactly @6uhrmittag and @VoidCrowned (the bare names stay blocked), so the v1.2.0 release-notes draft keeps its sign-off.
+
 ### 2026-11-30 · Hero switches stay cheap with many yappers (#682)
 - Behind the scenes: a new yapper in Live no longer makes YapTracker re-check every hero switch, and a rare mix-up between two threads is gone.
 
