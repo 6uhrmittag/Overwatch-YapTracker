@@ -565,3 +565,24 @@ def test_a_name_nobody_can_read_is_neither_guessed_nor_given_by_the_ai(tmp_path)
         store.add_message(ts=200.0 + n, channel="match", speaker_raw="?", text="hi")
     assert store.names_read_often() == []
     store.close()
+
+
+def test_a_system_line_the_parser_doesnt_know_keeps_its_name(tmp_path):
+    """#685: "[Bo] will be avoided ..." re-read by the AI was parsed as chat by Bo, and the
+    name went out of the text."""
+    row = "[Bo] will be avoided as a teammate for 7 days."
+    assert ai_correct.row_read(row, system=True) == (None, row)
+    assert ai_correct.row_read("[Bo]: hi there", system=False) == ("Bo", "hi there")
+    assert ai_correct.row_read("You endorsed Bo!", system=True) == ("", "You endorsed Bo!")
+    store = Store.open(tmp_path / "y.db", tmp_path / "b")
+    mid = store.add_message(ts=100.0, channel="system", speaker_raw="Bo",
+                            text="[Bo] wil be avoided as a teammate for 7 days")  # fmt: skip
+    w = worker(tmp_path, store, row)
+    w.handle(ai_correct.Waiting(mid, 100.0, frozenset({"wrapped"}), 0.0))
+    m = store.message(mid)
+    assert (m.speaker_raw, m.text) == ("Bo", row)
+    store.close()
+
+
+def test_an_answer_with_the_row_below_in_it_is_refused():
+    assert "another speaker" in ai_correct.worse_text("yähii sAnb", "yähii [Bo]: Encore guys")

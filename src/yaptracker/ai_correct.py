@@ -36,7 +36,7 @@ from yaptracker.dedup import _folded
 from yaptracker.glyphs import GLYPH
 from yaptracker.identity import clean
 from yaptracker.ocr.engine import OcrLine
-from yaptracker.parser import UNREADABLE
+from yaptracker.parser import _REPORT, UNREADABLE
 from yaptracker.parser import parse as parse_chat
 
 log = logging.getLogger(__name__)
@@ -236,10 +236,26 @@ def _runs(text: str) -> list[int]:
     return [len(m.group(0)) for m in re.finditer(r"(.)\1*", text)]
 
 
+def row_read(row: str, system: bool) -> tuple[str | None, str] | None:
+    """(speaker, text) of the row the AI read, as the parser has it; speaker None: keep OCR's
+    ("" for a row without one). A system line the parser doesn't know by its words ("[Name] will
+    be avoided ...") reads as chat by Name and would lose the name from its text (#685): there
+    the whole row is the text."""
+    parsed = parse_chat([OcrLine(row, 1.0, Region(0, 0, 1, 1))])
+    if not parsed:
+        return None
+    line = parsed[0]
+    if system and line.kind != "system":
+        return None, _REPORT.sub("", row)
+    return line.speaker or "", line.text
+
+
 def worse_text(ocr: str, ai: str) -> str | None:
     """Why the AI's text is worse than OCR's; None when it may be taken. Nothing OCR read is
     taken for map text glued on or an icon read as a letter here: "GG WP" at the end of a line
     looks just like it, and keeping OCR's reading loses nothing."""
+    if two_lines(ai) and not two_lines(ocr):
+        return "another speaker's row in the answer"  # the picture showed the row below too
     if len(_NAMED_ICON.findall(ocr)) > glyphs.unnamed(ai).count(GLYPH):
         return "loses an icon OCR knew"  # a bare ◇ may go: bright map is often read as one
     had, got = _WORD.findall(_folded(ocr)), _WORD.findall(_folded(ai))
@@ -438,18 +454,16 @@ class Worker:
             return
         for trigger in waiting.why:  # what was really sent, for the evening's log
             self.counts[trigger] = self.counts.get(trigger, 0) + 1
-        box = Region(0, 0, picture.shape[1], picture.shape[0])
-        parsed = parse_chat([OcrLine(got.row, 1.0, box)])
-        if not parsed:
+        read = row_read(got.row, message.channel == "system")
+        if read is None:
             return
-        line = parsed[0]
-        if bool(line.speaker) != bool(message.speaker_raw):
+        if read[0] is not None and bool(read[0]) != bool(message.speaker_raw):
             # The AI and OCR disagree on whether the row has a name ("Pip: hi" without the
             # brackets): name and text would come apart. OCR's reading stays.
             log.info("correct: line %s skipped, the name doesn't line up", message.id)
             return
-        speaker = line.speaker or message.speaker_raw
-        text = icons.name(line.text, picture) if line.text.strip() else message.text
+        speaker = read[0] or message.speaker_raw
+        text = icons.name(read[1], picture) if read[1].strip() else message.text
         # Name and text are judged apart (#685): a good text may come with a broken name.
         why = None
         if speaker != message.speaker_raw:  # the names are only looked up when needed
