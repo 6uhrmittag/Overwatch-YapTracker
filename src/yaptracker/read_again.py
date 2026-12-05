@@ -207,6 +207,8 @@ class ReadAgain:
         message = self._store.message(message_id)
         if message is None or message.edited_at is not None or not _MARKED.search(message.text):
             return False
+        if message.ai_corrected_at is not None:  # the AI saw an icon there (#637): its call
+            return False
         if message.channel != "system":  # system lines never end with an icon
             image = images.read(self._pictures.path(message.id, message.ts))
             if image is None:

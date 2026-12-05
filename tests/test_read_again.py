@@ -281,3 +281,17 @@ def test_overwatch_in_front_goes_by_its_last_captured_window(monkeypatch):
     assert app._overwatch_in_front() is False
     monkeypatch.setattr(runtime, "watcher", SimpleNamespace(window=None, game_window=None))
     assert app._overwatch_in_front() is False
+
+
+def test_the_mark_check_leaves_a_line_the_ai_read_alone(store, pictures):
+    """#622: the check runs again when the look gets stricter; the AI's "◇" isn't its to drop."""
+    from yaptracker.read_again import check_marks_once
+
+    match = store.start_match(store.start_session(T0), T0, "heroselect", "QUICK PLAY")
+    line = saved(store, pictures, match, 10, "gg wp", has_glyphs=False)
+    store.ai_correct_message(line, text="gg wp ◇", speaker_raw="Pip", has_glyphs=True, ts=T0 + 11)
+    again = ReadAgain(store, pictures, engine({10: "[Pip]: gg wp"}), idle=lambda: True)
+    check_marks_once(again, store, lambda: False, lambda: None)
+    while again.run_once():
+        pass
+    assert store.message(line).text == "gg wp ◇"

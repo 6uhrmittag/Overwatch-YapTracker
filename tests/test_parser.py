@@ -222,3 +222,11 @@ def test_a_row_with_an_icon_at_a_doubtful_distance_is_still_a_new_line():
     rows = [_line("[Pip]: hello there", 26, h=26), _line("lBo1 hi", 26 + 34, h=26)]  # 1.3 heights
     assert len(parse(rows, has_icon=lambda box: True)) == 2  # (#329)
     assert len(parse(rows, has_icon=lambda box: False)) == 1
+
+
+def test_no_sure_wrap_where_tall_scenery_rows_blew_the_row_height_up():
+    """#676: with a frame's row height at 37 (scenery read as tall rows), two messages 34 px
+    apart looked as close as a wrap; there the icon decides again."""
+    scenery = [_line("SCENERY", 0, h=48), _line("MORE OF IT", 60, h=40), _line("MORE", 120, h=37)]
+    rows = [*scenery, _line("[Pip]: how is that my fault", 200, h=27), _line("lBo1 omg", 240, h=26)]
+    assert parse(rows, has_icon=lambda box: True)[-1].text == "lBo1 omg"  # its own line

@@ -209,6 +209,7 @@ def _classify(text: str, confidence: float, box: Region) -> ChatLine:
 # when it stands under the row's start; from WRAP_DOUBT on, when it has no icon of its own.
 WRAP_FROM, WRAP_DOUBT, WRAP_SURE, WRAP_TO = 0.8, 0.95, 1.2, 1.4
 WRAP_ALIGNED = 0.5  # row heights left or right of the row above
+TALL_FRAME = 1.25  # the frame's row height against the two rows' own: above it, no sure wrap
 
 
 def _middle(box: Region) -> float:
@@ -259,8 +260,11 @@ def parse(
         # text over a background of its own colour looks like an icon in every row (#676:
         # orange match chat over an orange wall), and no message starts this close, right
         # under the start of another. Scenery read as a row is close too, but elsewhere.
+        # Not where scenery read as tall rows blew the frame's row height up: there two
+        # messages stand "close" (2 of 4,555 measured line starts, both in one such frame).
         sure = (previous and gap < WRAP_SURE * height
-                and abs(line.box.x - previous.box.x) <= WRAP_ALIGNED * height)  # fmt: skip
+                and abs(line.box.x - previous.box.x) <= WRAP_ALIGNED * height
+                and height <= TALL_FRAME * min(line.box.height, previous.box.height))  # fmt: skip
         if (previous and not _starts_line(line.text) and low <= gap < WRAP_TO * height
                 and (sure or (gap >= doubt and not has_icon(line.box)))
                 and not hero_switches.line(previous.text)):  # one row, never wraps  # fmt: skip
