@@ -595,3 +595,11 @@ def test_a_row_next_to_the_line_it_resembles_in_the_same_read_is_its_own_line():
     dedup.update(100.0, [typed(WHOLE, two=True)])
     new, _ = dedup.update(103.0, [typed(WHOLE, two=True), typed(CUT, two=True)])
     assert texts(new) == [CUT]
+
+
+def test_a_name_nobody_could_read_is_its_own_speaker():
+    """#686: "?" alone was punctuation to the key, and a name of marks folds to nothing."""
+    from yaptracker.dedup import _same_speaker, text_key
+
+    assert text_key("?", "gg wp") != text_key(None, "gg wp")
+    assert _same_speaker("?", "?") and not _same_speaker("?", "°°")

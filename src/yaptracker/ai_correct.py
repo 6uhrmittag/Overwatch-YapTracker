@@ -36,6 +36,7 @@ from yaptracker.dedup import _folded
 from yaptracker.glyphs import GLYPH
 from yaptracker.identity import clean
 from yaptracker.ocr.engine import OcrLine
+from yaptracker.parser import UNREADABLE
 from yaptracker.parser import parse as parse_chat
 
 log = logging.getLogger(__name__)
@@ -286,6 +287,10 @@ def name_to_keep(ocr: str | None, ai: str | None, names: Names) -> str | None:
     more)."""
     if not ocr or not ai or ai == ocr:
         return None
+    if UNREADABLE in (ocr, ai):
+        # a name of tiny marks (#686): the AI guessed "°" for it, another mark every time, and
+        # an answer without a name is no reason to take a name OCR read away
+        return "a name nobody can read stays as OCR has it"
     was, now = clean(ocr).lower(), clean(ai).lower()
     if was == now:
         return None  # capitals only: the same player

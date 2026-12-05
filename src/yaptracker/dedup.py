@@ -26,7 +26,7 @@ from rapidfuzz import fuzz
 from yaptracker import game_lists
 from yaptracker.glyphs import GLYPH, unnamed
 from yaptracker.identity import clean
-from yaptracker.parser import ChatLine
+from yaptracker.parser import UNREADABLE, ChatLine
 from yaptracker.quality import GOOD
 
 YAP_KINDS = ("message", "comms", "system")
@@ -80,6 +80,8 @@ def text_key(who: str | None, text: str) -> str:
     """match_key() of a speaker (or callout hero) and a text, also for stored lines (#336)."""
     unglued = _GLUED.sub("", text)
     text = unglued if re.search(r"[a-z]", unglued) else text
+    # a name nobody could read is still a name (#686): "?" alone would be taken for punctuation
+    who = "unread" if who == UNREADABLE else who
     key = _PUNCTUATION.sub(" ", f"{clean(who) if who else ''} {_fold(text)}")
     return " ".join(key.split()).lower()
 
@@ -139,7 +141,7 @@ def hero_speaker(line: ChatLine, recent: list["Yap"]) -> str | None:
 
 def _same_speaker(a: str | None, b: str | None) -> bool:
     """Two readings of one name (light OCR: "uwultrar rww", a "]" read as "l")."""
-    if not a or not b:
+    if not a or not b or UNREADABLE in (a, b):  # (#686: marks fold to nothing, all alike)
         return a == b
     return fuzz.ratio(_folded(clean(a)), _folded(clean(b))) >= NEAR_NAME
 

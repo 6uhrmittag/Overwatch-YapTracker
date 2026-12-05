@@ -197,3 +197,9 @@ def test_icons_and_common_emoji_are_drawn_as_bundled_pictures():
     edge = 48 * SCALE  # margin + padding
     r, g, b = image.getpixel((edge + x + half, edge + y + 3 * SCALE + half))
     assert r > 200 and g > 150 and b < 120  # the thumb's yellow, not the card
+
+
+def test_a_name_nobody_could_read_stays_a_question_mark_and_no_text_is_touched():
+    chat = [line("match", "?", "she looks like a cartoon"), line("match", "NoodleBonk", "wtf ??")]
+    shown = [(s.who, s.text) for s in snap_lines(chat, hide_names=True)]  # (#686)
+    assert shown == [("?", "she looks like a cartoon"), ("Player 1", "wtf ??")]

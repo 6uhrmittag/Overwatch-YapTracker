@@ -14,6 +14,7 @@ from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
 
 from yaptracker.glyphs import GLYPH, shown
+from yaptracker.parser import UNREADABLE
 from yaptracker.translate import PLAIN_NAMES, language
 
 MAX_LINES = 20
@@ -135,8 +136,8 @@ def snap_lines(
 
     def alias(name: str, role: str | None = None) -> str:
         nonlocal numbered
-        if not hide_names or (keep_crew and role in ("me", "crew")):
-            return name
+        if not hide_names or (keep_crew and role in ("me", "crew")) or name == UNREADABLE:
+            return name  # "?" is nobody's name: it stays, also in the texts (#686)
         if name.casefold() not in fake:
             if role == "me":
                 fake[name.casefold()] = "Me"

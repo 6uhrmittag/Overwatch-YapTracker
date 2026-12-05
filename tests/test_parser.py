@@ -179,3 +179,26 @@ def test_the_chat_fields_hint_is_input_whatever_comes_before_it(reading):
 def test_a_line_about_tabs_is_still_chat():
     (line,) = parse([_line("[Pip]: *opening a million tabs to check all sites*", 10)])
     assert line.kind == "message"
+
+
+def test_a_row_with_empty_brackets_is_a_message_of_its_own_never_a_wrap():
+    """#686: a name of two tiny marks is read as "[]:"; its rows were glued onto the line above
+    (they sit as close as a wrap) and another player's words went with it."""
+    rows = [("[NoodleBonk]: wildest name", 45), ("[]: she looks like a cartoon", 100),
+            ("[NoodleBonk]: +1 original", 155), ("[ ]: <3", 210)]  # fmt: skip
+    lines = parse([_line(text, y, h=42) for text, y in rows])
+    assert [(ln.kind, ln.speaker, ln.text) for ln in lines] == [
+        ("message", "NoodleBonk", "wildest name"),
+        ("message", "?", "she looks like a cartoon"),
+        ("message", "NoodleBonk", "+1 original"),
+        ("message", "?", "<3"),
+    ]
+    one_mark = parse([_line("[NoodleBonk]: hi", 45, h=42), _line("[°]: hello", 100, h=42)])
+    assert [(ln.speaker, ln.text) for ln in one_mark] == [("NoodleBonk", "hi"), ("°", "hello")]
+
+
+def test_a_weak_top_row_with_empty_brackets_is_a_cut_row_and_a_lost_colon_is_still_a_line():
+    rows = [_line("[]: half a row of text", 10, confidence=0.7), _line("[Bo]: hi", 60),
+            _line("[] she looks like a cartoon", 110), _line("[ ] <3", 160)]  # fmt: skip
+    assert [(ln.kind, ln.speaker) for ln in parse(rows)] == [
+        ("cut", "?"), ("message", "Bo"), ("message", "?"), ("message", "?")]  # fmt: skip
