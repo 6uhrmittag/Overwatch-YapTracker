@@ -34,6 +34,10 @@ _TYPED_NO_BRACKET = re.compile(r"^\[(?P<name>[^\]\s:：]+)" + _COLON + r"(?P<tex
 _TYPED_MISREAD = re.compile(
     r"^[\[Il1|](?P<name>[^\s:：;\[\]]{2,})[\]Il1|]" + _COLON + r"(?P<text>.*)$"
 )
+# Nothing readable between the brackets (#686): a name of one or two tiny marks OCR finds no
+# letter in ("[]: she looks like a cartoon"). Still a message of its own, by somebody.
+_TYPED_UNREAD = re.compile(r"^\[\s*\]" + _COLON + r"(?P<text>.*)$")
+UNREADABLE = "?"  # the speaker of such a line: shown as it is, never linked to a player
 _COMMS = re.compile(
     r"^(?P<name>[^\s\[\]()]+)\s*\((?P<hero>[^)]+)\)"
     r"(?:\s+to\s+(?P<target>you|[^\s()]+)(?:\s*\((?P<target_hero>[^)]+)\))?)?"
@@ -106,8 +110,9 @@ class ChatLine:
 def _starts_line(text: str) -> bool:
     if hero_switches.line(text):  # "Name switched to Ashe (was Sierra)." (#262)
         return True
-    return any(p.match(text) for p in (_TYPED, _TYPED_NO_BRACKET, _TYPED_MISREAD, _COMMS_START,
-                                       _SYSTEM_NAMED, _SYSTEM_PLAIN, _INPUT))  # fmt: skip
+    return any(p.match(text) for p in (_TYPED, _TYPED_NO_BRACKET, _TYPED_MISREAD, _TYPED_UNREAD,
+                                       _COMMS_START, _SYSTEM_NAMED, _SYSTEM_PLAIN,
+                                       _INPUT))  # fmt: skip
 
 
 # The channel icon read as a word: empty (" Name (Hero): Hello!") or a mark or digit
@@ -180,6 +185,9 @@ def _classify(text: str, confidence: float, box: Region) -> ChatLine:
     if m := typed:
         said = _STRAY_COLON.sub("", m["text"].strip())
         return replace(line, kind="message", speaker=m["name"], text=said)
+    if m := _TYPED_UNREAD.match(text):
+        said = _STRAY_COLON.sub("", m["text"].strip())
+        return replace(line, kind="message", speaker=UNREADABLE, text=said)
     if m := _SYSTEM_NAMED.match(text):
         if _SYSTEM_PHRASE.match(m["text"]):
             text = _TRAILING_GLYPH.sub("", text)

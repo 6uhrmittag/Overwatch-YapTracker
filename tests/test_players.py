@@ -119,3 +119,7 @@ def test_a_better_reading_after_a_merge_gets_the_player_it_went_to(store):
     reader.read_frame(1001.5, np.zeros((395, 615, 3), np.uint8))  # read better, still on screen
     (line,) = store.messages(tracker.match_id)
     assert line.text == "wahoo team" and line.player_id == kept
+
+
+def test_a_name_nobody_could_read_is_no_player(store):
+    assert PlayerMatcher(store).link("?", 100.0) is None and players(store) == []  # (#686)

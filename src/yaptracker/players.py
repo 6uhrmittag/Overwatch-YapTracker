@@ -16,6 +16,7 @@ from collections.abc import Callable
 from rapidfuzz import fuzz
 
 from yaptracker.identity import EXACT_BELOW, MATCH, Identity, clean
+from yaptracker.parser import UNREADABLE
 from yaptracker.store.repo import Store
 
 SHAKY_CONFIDENCE = 0.85  # below this, a brand-new name is worth a debug sample (#110)
@@ -66,7 +67,7 @@ class PlayerMatcher:
 
     def link(self, speaker: str | None, ts: float, confidence: float = 1.0) -> int | None:
         """The player who said this line; None for system lines and for my own lines."""
-        if not speaker:
+        if not speaker or speaker == UNREADABLE:  # a name nobody could read is nobody yet (#686)
             return None
         if self._identity().role(speaker) == "me":
             return None
