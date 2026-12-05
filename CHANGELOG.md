@@ -4,6 +4,9 @@ What changed in YapTracker, newest first, in plain words. Every merge is a pre-r
 
 ## v1.2: on the way to v1.2.0
 
+### 2026-12-05 · A name that can't be read no longer swallows the line (#686)
+- A chat row whose name is only a tiny mark or two (read as "[]:") is its own message again, shown with "?" as the name. Before, it was glued onto the line above and could get lost.
+
 ### 2026-12-05 · A wrapped line read with a gap is not stored twice (#685)
 - A long line whose first reading had a piece missing in the middle ("hope this roadtri funnn :3") and the whole line read a moment later are one line now, not two rows; the whole reading wins.
 
