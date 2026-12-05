@@ -314,10 +314,27 @@ def _ai_corrections():
         orphan=_drop_orphan,
         heard=lambda pid, match: runtime.familiar.heard(pid, match) if runtime.familiar else None,
         enabled=lambda: config.ai_correct() and bool(config.openrouter_key().strip()),
+        names=_ai_names,
     )  # fmt: skip
     doubt = ai_correct.Doubt(runtime.store, looks_german)
     worker.start()
     return lambda message_id, ts, yap: worker.submit(message_id, ts, doubt.why(yap))
+
+
+def _ai_names():
+    """What a name the AI read is checked against (#685), asked once per corrected line."""
+    from yaptracker import ai_correct
+    from yaptracker.identity import clean
+
+    identity = config.identity()
+    return ai_correct.Names(
+        own=frozenset(clean(name).lower() for name in identity.me + identity.crew),
+        trusted=frozenset(
+            clean(name).lower()
+            for name in (runtime.store.trusted_names() + runtime.store.names_read_often())
+        ),
+        role=identity.role,
+    )
 
 
 def _drop_orphan(player_id: int) -> None:
