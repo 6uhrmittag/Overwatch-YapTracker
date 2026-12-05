@@ -4,6 +4,14 @@ What changed in YapTracker, newest first, in plain words. Every merge is a pre-r
 
 ## v1.2: on the way to v1.2.0
 
+### 2026-12-05 · AI correction waits until a line is read to the end (#685)
+- A doubtful line goes to the AI once it has stopped changing (about 4 seconds), not while it is still being read, and with the picture of the whole line: a line that wraps is no longer cut after its first row ("Hacked healthpack here!" stays whole).
+
+### 2026-12-05 · AI correction never makes a line worse (#685)
+- A correction that loses something is refused and the line stays as it was read: text cut at the end, words dropped, a run of letters garbled ("noooo" → "nooocooc"), or only a spelling "fixed" ("roadtripp" → "roadtrip").
+- Your own name and your crew's names are never changed by a correction, and a name the AI reads only replaces the one on the line when it is a player you already know: a fancy name no longer becomes a new player with every spelling.
+- A line that has a second "[Name]:" glued into it is not sent to the AI at all, so the other player's words can't be cut away.
+
 ### 2026-11-30 · Our two GitHub handles may appear as @handles (#679)
 - Behind the scenes: the private-names check now allows exactly @6uhrmittag and @VoidCrowned (the bare names stay blocked), so the v1.2.0 release-notes draft keeps its sign-off.
 

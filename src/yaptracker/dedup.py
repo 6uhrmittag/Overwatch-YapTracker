@@ -293,6 +293,14 @@ class Yap:
         self.match_keys.add(match_key(line))
         self.last = line
 
+    def shows_best(self) -> bool:
+        """The newest reading says what the best one says: this frame's picture of the line is
+        the picture of what gets stored (#685). Not `best is last`: the best reading is the
+        first of its kind, and the same words read again are another object."""
+        last, best = self.last, self.best
+        return last is not None and (last.speaker, _plain(last.text)) == (
+            best.speaker, _plain(best.text))  # fmt: skip
+
     def similarity(self, k: str) -> float:
         return max(_similar(k, known) for known in self.match_keys)
 
@@ -313,6 +321,10 @@ class Dedup:
         # seen): where adopt() puts them (#602).
         self._where: dict[int, tuple[Yap, int, float]] = {}
         self._on_screen: set[int] = set()  # the known lines this read matched
+
+    def on_screen(self) -> list[Yap]:
+        """The known lines the last read matched."""
+        return [yap for yap in self.recent if yap.id in self._on_screen]
 
     def update(self, ts: float, lines: list[ChatLine]) -> tuple[list[Yap], list[Yap]]:
         """(new, improved): yaps first seen in this frame, and earlier ones read better now."""
