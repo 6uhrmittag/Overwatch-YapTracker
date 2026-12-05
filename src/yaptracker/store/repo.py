@@ -606,10 +606,12 @@ class Store:
         )  # wins over the AI's reading (#637) through edited_at; its mark stays for an Undo
 
     def ai_correct_message(self, message_id: int, *, text: str, speaker_raw: str | None,
-                           has_glyphs: bool, ts: float) -> bool:  # fmt: skip
+                           has_glyphs: bool, ts: float,
+                           was: str | None = None) -> bool:  # fmt: skip
         """The AI's reading of a doubtful line (#637), never over a hand edit or on a deleted
         line: OCR's text stays in original_text, its name in speaker_ocr when the name changes,
-        and a new text drops the translation. True when it was stored."""
+        and a new text drops the translation. `was`: the text the AI's was compared with; a
+        line OCR read anew since isn't touched (#685). True when it was stored."""
         with self._lock:
             cursor = self._conn.execute(
                 "UPDATE chat_messages SET original_text = COALESCE(original_text, text), "
@@ -617,9 +619,10 @@ class Store:
                 "speaker_raw) ELSE speaker_ocr END, "
                 f"{_KEEP_TRANSLATION}, text = ?, speaker_raw = ?, has_glyphs = ?, "
                 "ai_corrected_at = ? "
-                "WHERE id = ? AND edited_at IS NULL AND deleted_at IS NULL",
+                "WHERE id = ? AND edited_at IS NULL AND deleted_at IS NULL "
+                "AND (? IS NULL OR text = ?)",
                 (speaker_raw, *_keep_args(text), text, speaker_raw, int(has_glyphs), ts,
-                 message_id),
+                 message_id, was, was),
             )  # fmt: skip
             return cursor.rowcount == 1
 

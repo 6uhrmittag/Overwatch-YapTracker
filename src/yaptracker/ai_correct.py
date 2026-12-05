@@ -32,7 +32,9 @@ from yaptracker import ai_translate, glyphs, icons, images
 from yaptracker.ai_translate import PROVIDER, URL, Spend
 from yaptracker.capture.source import Region
 from yaptracker.days import day_of
+from yaptracker.dedup import _GLUED, _folded
 from yaptracker.glyphs import GLYPH
+from yaptracker.identity import clean
 from yaptracker.ocr.engine import OcrLine
 from yaptracker.parser import parse as parse_chat
 
@@ -204,6 +206,82 @@ def triggers(text: str, speaker: str | None, channel: str, *, readings_disagree:
     return why
 
 
+# --- never a worse reading than OCR's (#685) ------------------------------------------------
+# The AI reads one picture; OCR read the line many times. Where the AI's answer loses something
+# OCR had, OCR's stays: refusing a good correction costs nothing, taking a bad one loses chat.
+SAME_WORD = 70  # fuzzy ratio: the AI's word is OCR's word, a letter or two read differently
+_WORD = re.compile(r"[^\W_]+")
+_REPEAT = re.compile(r"(.)\1+")
+_LONG_RUN = re.compile(r"(.)\1\1")  # "nooooo", "funnn": letters repeated on purpose
+_SECOND_SPEAKER = re.compile(r"\[[^\[\]]{0,30}\]\s*[:：]")  # "[Name]:" inside a text
+
+
+def two_lines(text: str) -> bool:
+    """Another speaker's row glued onto this line (#686): never sent as one line."""
+    return _SECOND_SPEAKER.search(text) is not None
+
+
+def _near(word: str, words: list[str]) -> bool:
+    return any(fuzz.ratio(word, other) >= SAME_WORD for other in words)
+
+
+def _split(letter: str, word: str) -> bool:
+    """The letter stands in more than one place of the word: "nooocooc" for "noooooo"."""
+    return len(re.findall(re.escape(letter) + "+", word)) > 1
+
+
+def worse_text(ocr: str, ai: str) -> str | None:
+    """Why the AI's text is worse than OCR's; None when it may be taken."""
+    had, got = _WORD.findall(_folded(_GLUED.sub("", ocr))), _WORD.findall(_folded(ai))
+    if len(had) > len(got) > 0 and len(had[-1]) == 1:
+        had = had[:-1]  # "amazing 2", "lol chill O": an icon or the map read as one more letter
+    whole, read = "".join(had), "".join(got)
+    if len(read) < len(whole) and whole.startswith(read):
+        return "cut: the end OCR read is missing"
+    if len(got) < len(had):
+        lost = [w for w in had if len(w) > 1 and w not in read and not _near(w, got)]
+        new = [w for w in got if len(w) > 1 and w not in whole and not _near(w, had)]
+        if len(lost) > len(new):  # fewer words and little new: dropped, not read differently
+            return "drops words OCR read"
+    if whole != read and _REPEAT.sub(r"\1", whole) == _REPEAT.sub(r"\1", read):
+        return "only repeated letters differ: spelling is never fixed"
+    if len(got) == len(had):
+        for was, now in zip(had, got, strict=True):
+            if was != now and fuzz.ratio(was, now) >= SAME_WORD and any(
+                    _split(letter, now) and not _split(letter, was)
+                    for letter in {m.group(1) for m in _LONG_RUN.finditer(was)}):  # fmt: skip
+                return "garbles a run of letters"
+    return None
+
+
+@dataclass(frozen=True)
+class Names:
+    """The names a corrected speaker is checked against, lower case: the own and crew names as
+    set in Settings and the players worth trusting (`Store.trusted_names`; not every name:
+    OCR's misreading is a player or an alias itself by the time the AI answers). `role` says
+    who is me or crew, misread a little too."""
+
+    own: frozenset[str] = frozenset()
+    trusted: frozenset[str] = frozenset()
+    role: Callable[[str | None], object] = lambda name: None
+
+
+def name_to_keep(ocr: str | None, ai: str | None, names: Names) -> str | None:
+    """Why OCR's name stays; None when the AI's may be taken. The AI's name only replaces
+    OCR's when it is exactly a name we trust and OCR's isn't: it never makes a new player
+    (#685: one fancy name read four ways became four players, an own name got two letters
+    more)."""
+    if not ocr or not ai or ai == ocr:
+        return None
+    was, now = clean(ocr).lower(), clean(ai).lower()
+    for group in (names.own, names.trusted):
+        if now in group and was not in group:
+            return None
+        if names.role(ocr):  # only its exact spelling may replace a misread own or crew name
+            return "an own or crew name is never changed"
+    return "the AI's name is no player we know"
+
+
 # --- the worker: behind storing, never in the reader's way (#637) -------------------------
 DELAY_S = 1.0  # a stored line waits this long: dedup may still find a better OCR reading
 QUEUE_MAX = 60  # lines waiting at most; a flood drops the oldest (they stay as OCR read them)
@@ -232,17 +310,19 @@ class Worker:
                  enabled: Callable[[], bool] = lambda: True,
                  orphan: Callable[[int], None] = lambda player_id: None,
                  heard: Callable[[int | None, int | None], object] = lambda pid, match: None,
+                 names: Callable[[], Names] = Names,
                  clock: Callable[[], float] = time.monotonic) -> None:  # fmt: skip
         self._corrector, self._store, self._picture = corrector, store, picture
         self._relink, self._saved, self._label = relink, saved, label
         self._enabled, self._clock = enabled, clock
-        self._orphan, self._heard = orphan, heard
+        self._orphan, self._heard, self._names = orphan, heard, names
         self._lock = threading.Lock()
         self._queue: list[Waiting] = []
         self._wake = threading.Event()
         self._stop = threading.Event()
         self.counts: dict[str, int] = {}  # trigger -> lines sent this run, for the log
         self.corrected = 0  # lines whose reading the AI changed this run
+        self.refused = 0  # answers (text or name) kept out because they were worse (#685)
         self._asked: set[int] = set()  # each line goes to the AI once a run, whatever comes back
         self._thread: threading.Thread | None = None
 
@@ -293,6 +373,10 @@ class Worker:
             except Exception:  # one odd line must not end the corrections for the evening
                 log.exception("correct: line %s", waiting.message_id)
 
+    def _refuse(self, message_id: int, part: str, why: str) -> None:
+        self.refused += 1
+        log.info("correct: line %s keeps OCR's %s (%s)", message_id, part, why)
+
     def handle(self, waiting: Waiting) -> None:
         """One line: ask, compare, store. Public for the tests (no thread there)."""
         if not self._enabled():
@@ -300,6 +384,9 @@ class Worker:
         message = self._store.message(waiting.message_id)
         if message is None or message.edited_at is not None or message.ai_corrected_at:
             return  # gone, fixed by hand meanwhile, or done
+        if two_lines(message.text):
+            log.info("correct: line %s not sent, two speakers in it", message.id)
+            return
         path = self._picture(message.id, message.ts)
         picture = images.read(path) if path is not None else None
         if picture is None:
@@ -327,12 +414,20 @@ class Worker:
             return
         speaker = line.speaker or message.speaker_raw
         text = icons.name(line.text, picture) if line.text.strip() else message.text
+        # Name and text are judged apart (#685): a good text may come with a broken name.
+        if (why := name_to_keep(message.speaker_raw, speaker, self._names())) is not None:
+            self._refuse(message.id, "name", why)
+            speaker = message.speaker_raw
+        if glyphs.unnamed(text) != glyphs.unnamed(message.text) and (
+                why := worse_text(message.text, text)) is not None:  # fmt: skip
+            self._refuse(message.id, "text", why)
+            text = message.text
         if (speaker, glyphs.unnamed(text)) == (message.speaker_raw, glyphs.unnamed(message.text)):
             return  # the AI read what OCR read: nothing to change
         if not self._store.ai_correct_message(message.id, text=text, speaker_raw=speaker,
                                               has_glyphs=glyphs.has_glyphs(text),
-                                              ts=time.time()):  # fmt: skip
-            return  # fixed by hand while the AI was reading
+                                              ts=time.time(), was=message.text):  # fmt: skip
+            return  # fixed by hand, or read anew by OCR, while the AI was reading
         if speaker != message.speaker_raw and message.channel != "system":
             player = self._relink(speaker, message.ts)
             self._store.set_message_player(message.id, player)

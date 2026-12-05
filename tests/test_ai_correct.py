@@ -4,8 +4,11 @@ import io
 import json
 import urllib.error
 
+import pytest
+
 from yaptracker import ai_correct, ai_translate
 from yaptracker.ai_translate import Spend
+from yaptracker.identity import Identity
 
 PNG = b"\x89PNG fake"
 
@@ -189,7 +192,7 @@ class FakeCorrector:
         return ai_correct.Correction(row=self.row, model=ai_correct.MODEL)
 
 
-def worker(tmp_path, store, row, relinked=None, labels=None, saved=None, player=None):
+def worker(tmp_path, store, row, relinked=None, labels=None, saved=None, player=None, names=None):
     picture = tmp_path / "line.png"
     import cv2
 
@@ -200,6 +203,7 @@ def worker(tmp_path, store, row, relinked=None, labels=None, saved=None, player=
         if relinked is not None else player,
         saved=(saved.append if saved is not None else lambda mid: None),
         label=(labels.append if labels is not None else lambda entry: None),
+        names=lambda: names or ai_correct.Names(trusted=frozenset({"pip"})),
     )  # fmt: skip
 
 
@@ -402,4 +406,109 @@ def test_near_miss_names_come_from_players_worth_trusting(tmp_path):
                           player_id=regular)  # fmt: skip
     store.add_message(ts=300.0, channel="match", speaker_raw="Plp", text="hi", player_id=one_off)
     assert store.trusted_names() == ["Pip"]
+    store.close()
+
+
+# --- never a worse reading than OCR's (#685) ---------------------------------------------
+
+
+@pytest.mark.parametrize(("ocr", "ai", "why"), [
+    ("Canal looks weird this time of the year", "Canal looks weird this time of", "cut"),
+    ("Hacked healthpack here!", "Hacked healthpack", "cut"),
+    ("wildest name []: she looks like a cartoon", "wildest name °", "cut"),
+    ("[Bo] will be avoided for 7 days.", "will be avoided for 7 days.", "drops words"),
+    ("they want a team they canceled the request", "they canceled the request", "drops words"),
+    ("honey is not vegan noooooooooooooo", "honey is not vegan nooooooooooocooc", "garbles"),
+    ("hope this roadtripp is fun", "hope this roadtrip is fun", "repeated letters"),
+])  # fmt: skip
+def test_a_worse_text_is_refused(ocr, ai, why):
+    assert why in ai_correct.worse_text(ocr, ai)
+
+
+@pytest.mark.parametrize(("ocr", "ai"), [
+    ("lbuprofen", "Ibuprofen"),
+    ("please dont leave the : ddddnoı6", "please dont leave the groupppp :("),
+    ("big words for someone with ur", "big words for someone with ur stats"),
+    ("amazing 2", "amazing"),  # an icon read as one more letter
+    ("UwwwwwwwU FFEE", "UwwwwwwwU"),  # map text glued to the end
+    ("how we wiiiii", "how we wiiiiiiin"),
+    ("My op s107iApeei s! (Xuen15ues) this!", "My ultimate (Kekkai Sanctuary) is ready now!"),
+    ("lel", "lol"),
+])  # fmt: skip
+def test_a_better_text_is_taken(ocr, ai):
+    assert ai_correct.worse_text(ocr, ai) is None
+
+
+def test_the_ais_name_is_only_taken_for_a_name_we_trust():
+    names = ai_correct.Names(own=frozenset({"noodlebonk", "moonpebble"}),
+                             trusted=frozenset({"pip", "pickle"}),
+                             role=Identity(("NoodleBonk",), ("MoonPebble",)).role)  # fmt: skip
+    keep = ai_correct.name_to_keep
+    assert keep("Plp", "Pip", names) is None  # a misreading of a regular
+    assert keep("oonPebble", "MoonPebble", names) is None  # the crew name, exactly
+    assert "own or crew" in keep("NoodleBonk", "NoodleBononk", names)
+    assert "own or crew" in keep("MoonPebble", "MoonPebble1", names)
+    assert "no player we know" in keep("SNORKELB3", "ŠŊÖRKĒLB3", names)  # never a new player
+    assert "no player we know" in keep("Pickle", "Pip", names)  # both known: OCR's stays
+    assert keep("Pip", "Pip", names) is None and keep(None, "Pip", names) is None
+
+
+def test_a_good_text_with_a_broken_own_name_keeps_the_name(tmp_path, caplog):
+    store, mid = stored(tmp_path, text="big words for someone with ur", speaker="NoodleBonk")
+    relinked, labels = [], []
+    names = ai_correct.Names(own=frozenset({"noodlebonk"}),
+                             role=Identity(me=("NoodleBonk",)).role)  # fmt: skip
+    w = worker(tmp_path, store, "[NoodleBononk]: big words for someone with ur stats",
+               relinked, labels, names=names)  # fmt: skip
+    with caplog.at_level("INFO", logger="yaptracker.ai_correct"):
+        w.handle(ai_correct.Waiting(mid, 100.0, frozenset({"wrapped"}), 0.0))
+    m = store.message(mid)
+    assert (m.speaker_raw, m.text) == ("NoodleBonk", "big words for someone with ur stats")
+    assert m.speaker_ocr is None and relinked == [] and w.refused == 1
+    assert labels[0]["speaker"] == "NoodleBonk"
+    assert f"line {mid} keeps OCR's name (an own or crew name is never changed)" in caplog.text
+    store.close()
+
+
+def test_a_cut_answer_changes_nothing_and_is_logged(tmp_path, caplog):
+    store, mid = stored(tmp_path, text="Hacked healthpack here!", speaker="Pip")
+    labels = []
+    w = worker(tmp_path, store, "[Pip]: Hacked healthpack", labels=labels)
+    with caplog.at_level("INFO", logger="yaptracker.ai_correct"):
+        w.handle(ai_correct.Waiting(mid, 100.0, frozenset({"wrapped"}), 0.0))
+    m = store.message(mid)
+    assert m.text == "Hacked healthpack here!" and m.ai_corrected_at is None
+    assert labels == [] and w.corrected == 0 and w.refused == 1
+    assert "keeps OCR's text (cut" in caplog.text
+    store.close()
+
+
+def test_an_unknown_name_from_the_ai_never_makes_a_player(tmp_path):
+    store, mid = stored(tmp_path, text="hello there", speaker="SNORKELB3")
+    store.set_message_player(mid, store.add_player("SNORKELB3", 99.0))
+    relinked = []
+    for spelling in ("ŠŊÖRKĒLB3", "ŞŊÔRKĔLB3"):
+        w = worker(tmp_path, store, f"[{spelling}]: hello there", relinked)
+        w.handle(ai_correct.Waiting(mid, 100.0, frozenset({"name near-miss"}), 0.0))
+    assert relinked == [] and store.message(mid).speaker_raw == "SNORKELB3"
+    assert [p.display_name for p in store.players()] == ["SNORKELB3"]
+    store.close()
+
+
+def test_a_line_with_a_second_speaker_glued_on_is_never_sent(tmp_path):
+    store, mid = stored(tmp_path, text="wildest name []: she looks like a cartoon", speaker="Pip")
+    w = worker(tmp_path, store, "[Pip]: wildest name °")
+    w.handle(ai_correct.Waiting(mid, 100.0, frozenset({"wrapped"}), 0.0))
+    assert w._corrector.sent == 0 and store.message(mid).ai_corrected_at is None
+    assert ai_correct.two_lines("+1 original [Bo]: <3") and not ai_correct.two_lines("[x] or :)")
+    store.close()
+
+
+def test_a_line_ocr_read_anew_meanwhile_is_left_alone(tmp_path):
+    store, mid = stored(tmp_path, text="helo there", speaker="Pip")
+    assert not store.ai_correct_message(mid, text="hello there", speaker_raw="Pip",
+                                        has_glyphs=False, ts=101.0, was="helo")  # fmt: skip
+    assert store.message(mid).ai_corrected_at is None
+    assert store.ai_correct_message(mid, text="hello there", speaker_raw="Pip",
+                                    has_glyphs=False, ts=101.0, was="helo there")  # fmt: skip
     store.close()
