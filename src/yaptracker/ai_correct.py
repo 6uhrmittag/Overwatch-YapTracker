@@ -303,7 +303,9 @@ def name_to_keep(ocr: str | None, ai: str | None, names: Names) -> str | None:
 
 
 # --- the worker: behind storing, never in the reader's way (#637) -------------------------
-DELAY_S = 1.0  # a stored line waits this long: dedup may still find a better OCR reading
+# A stored line is sent once it has settled (#685): this long without a change to it. Sent
+# 1 s after the first reading, the AI got lines still being read, a cut first row among them.
+SETTLE_S = 3.0
 QUEUE_MAX = 60  # lines waiting at most; a flood drops the oldest (they stay as OCR read them)
 SUMMARY_EVERY = 20  # lines sent between two summary lines in the log
 
@@ -353,13 +355,19 @@ class Worker:
         return c.sent_tonight if c.evening == day_of(c._clock()) else 0
 
     def submit(self, message_id: int, ts: float, why: set[str]) -> None:
-        if not why or not self._enabled():
+        """Called with every change to a stored line: it waits anew (#685), with the newest
+        reading's reasons. No reason any more: it leaves the queue."""
+        if not self._enabled():
             return
         with self._lock:
-            if message_id in self._asked or any(w.message_id == message_id for w in self._queue):
+            if message_id in self._asked:
                 return
-            self._queue.append(Waiting(message_id, ts, frozenset(why), self._clock()))
-            del self._queue[:-QUEUE_MAX]
+            waiting = [w for w in self._queue if w.message_id != message_id]
+            if not why and len(waiting) == len(self._queue):
+                return
+            if why:
+                waiting.append(Waiting(message_id, ts, frozenset(why), self._clock()))
+            self._queue = waiting[-QUEUE_MAX:]
         self._wake.set()
 
     def start(self) -> None:
@@ -377,7 +385,7 @@ class Worker:
                 return None
             now = self._clock()
             for n, waiting in enumerate(self._queue):
-                if now - waiting.since >= DELAY_S:
+                if now - waiting.since >= SETTLE_S:
                     return self._queue.pop(n)
             return None
 
@@ -385,7 +393,7 @@ class Worker:
         while not self._stop.is_set():
             waiting = self._next()
             if waiting is None:
-                self._wake.wait(DELAY_S / 2)
+                self._wake.wait(SETTLE_S / 4)
                 self._wake.clear()
                 continue
             try:

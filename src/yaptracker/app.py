@@ -318,7 +318,10 @@ def _ai_corrections():
     )  # fmt: skip
     doubt = ai_correct.Doubt(runtime.store, looks_german)
     worker.start()
-    return lambda message_id, ts, yap: worker.submit(message_id, ts, doubt.why(yap))
+    # no yap: the line's picture isn't the stored reading's yet, so it leaves the queue (#685)
+    return lambda message_id, ts, yap: worker.submit(
+        message_id, ts, doubt.why(yap) if yap is not None else set()
+    )
 
 
 def _ai_names():

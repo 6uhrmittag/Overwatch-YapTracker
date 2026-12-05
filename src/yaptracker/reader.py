@@ -27,6 +27,7 @@ from yaptracker.dedup import (
     YAP_KINDS,
     Dedup,
     Yap,
+    _plain,
     hero_speaker,
     match_key,
     stored_as,
@@ -63,6 +64,7 @@ UNSTORED_LOOK_S = 600.0  # seen-but-not-stored: compared with the lines stored t
 # ...and with the last lines stored before that, this evening: an opened chat shows old lines as
 # long as nothing newer came, and a stream that just started knows none of them (#602).
 STORED_FAR_S, STORED_ROWS = 4 * 3600.0, 40
+PICTURED_KEPT = 200  # lines whose picture's reading is remembered; Dedup knows 40 a stream
 OLDER = "older than every line I know"  # the opened chat's history from before I read (#179)
 
 
@@ -109,7 +111,7 @@ class ChatReader:
         starved: Callable[[], bool] = lambda: False,
         own_process: Callable[[], bool] = lambda: False,
         lowest: bool = True,
-        doubtful: Callable[[int, float, Yap], object] = lambda message_id, ts, yap: None,
+        doubtful: Callable[[int, float, Yap | None], object] = lambda message_id, ts, yap: None,
     ) -> None:
         self._read, self._store, self._matches = read, store, matches
         self._identity, self._colours, self._paused, self._clock = (
@@ -119,6 +121,7 @@ class ChatReader:
         self._pictures = pictures  # the picture of every stored line (#120)
         self._players = players  # who said it (#23)
         self._doubtful = doubtful  # a stored line the AI may read again (#637): only queued
+        # (yap None: not now, its picture shows another reading, #685)
         self._players_seen = 0  # the matcher's generation _speakers is from (#458)
         self._on_player = on_player  # a familiar face may be back (#26)
         self._speakers: dict[int, tuple[str | None, int | None]] = {}  # yap id -> (speaker, player)
@@ -177,6 +180,9 @@ class ChatReader:
         self._last_live = -math.inf  # monotonic time of the last live read's start
         self._kept_cost = PER_PICTURE_S  # how long one kept read takes, about (#597)
         self._stored: dict[int, int] = {}  # yap id -> chat_messages id
+        # yap id -> the text its kept picture shows (#685): the AI only gets a line whose
+        # picture is of the stored reading, not of a cut one read before it
+        self._pictured: dict[int, str] = {}
         self._pending: tuple[float, np.ndarray] | None = None
         self._wake = threading.Condition()
         self._stop = False
@@ -510,9 +516,16 @@ class ChatReader:
                 self._store.update_message(
                     self._stored[yap.id], player_id=self._player(yap, ts),
                     **self._named(yap, image, stored))  # fmt: skip
-                if yap.best is yap.last:  # read better in this very frame: its picture, too
+                if yap.shows_best():  # read better in this very frame: its picture, too
                     self._keep_picture(yap, image)
                 self._doubt(yap)  # readings that disagree show up only now
+        for yap in dedup.on_screen():
+            # The best reading won by count in a frame that read the line another way: its
+            # picture comes with the next frame that shows it (#685).
+            if (yap.id in self._stored and yap not in improved and self._stale(yap)
+                    and yap.shows_best()):  # fmt: skip
+                self._keep_picture(yap, image)
+                self._doubt(yap)
         self._count(_cpu_now() - started)
         if adopted:  # a missed line as a number, not a feeling (#425); now kept (#602)
             log.info("chat reading: %d line(s) seen twice, stored now: %s", len(adopted),
@@ -684,7 +697,7 @@ class ChatReader:
         if message.ai_corrected_at is not None:  # the AI read its picture closer (#637)
             return
         self._store.update_message(message.id, player_id=self._link(yap), **fields)
-        if yap.best is yap.last:  # its picture from this frame
+        if yap.shows_best():  # its picture from this frame
             self._save_picture(message.id, message.ts, kept.image, yap.last.box)
         self._tidy.changed(message.id, fields)
 
@@ -773,14 +786,25 @@ class ChatReader:
             fields["text"] = text
         return fields
 
+    def _stale(self, yap: Yap) -> bool:
+        """The kept picture shows another reading than the one stored."""
+        return self._pictured.get(yap.id) != _plain(yap.best.text)
+
     def _doubt(self, yap: Yap, message_id: int | None = None) -> None:
+        """Queues a doubtful line for the AI, again with every change: it is sent once it has
+        settled (#685). A line whose picture shows another reading waits (None: not now)."""
         try:
-            self._doubtful(message_id or self._stored[yap.id], yap.first_seen, yap)
+            held = message_id is None and self._pictures is not None and self._stale(yap)
+            self._doubtful(message_id or self._stored[yap.id], yap.first_seen,
+                           None if held else yap)  # fmt: skip
         except Exception as error:  # the AI's second look never fails a read
             side_work.failed("queueing a line for the AI", error)
 
     def _keep_picture(self, yap: Yap, image: np.ndarray) -> None:
         self._save_picture(self._stored[yap.id], yap.first_seen, image, yap.last.box)
+        self._pictured[yap.id] = _plain(yap.last.text)
+        for old in list(self._pictured)[:-PICTURED_KEPT]:
+            del self._pictured[old]
 
     def _save_picture(self, message_id: int, ts: float, image: np.ndarray, box) -> None:
         """A line without its picture is still a line (#452); Read again says it has none."""

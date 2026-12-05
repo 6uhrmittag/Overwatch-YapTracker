@@ -367,7 +367,7 @@ def test_seen_but_not_stored_counts_only_lines_really_missing_and_each_once(stor
         reader._dedup = SimpleNamespace(
             update=lambda ts, lines: ([], []), unstored=rows, recent=[],
             piece_of=lambda row: None, adopt=lambda row: None, misread_of=lambda row: None,
-            whole_of=lambda row: None,
+            whole_of=lambda row: None, on_screen=list,
         )  # fmt: skip
         reader.read_frame(1100.0 + 100 * n, first)  # Dedup is faked: these rows only
     assert [[r.text for r in rows] for rows in seen[1:]] == [
@@ -636,3 +636,34 @@ def test_the_real_hehe_evening_stores_hehe_in_its_place(store, caplog):
     assert typed.index(hehe) < typed.index(thanks)  # in its place: typed before it
     assert len(typed) == len(set(typed))  # the history on screen is not stored again
     assert "read wrong" not in caplog.text
+
+
+def test_the_picture_and_the_ai_follow_the_whole_line_not_its_cut_first_row(store, tmp_path):
+    """#685: a wrapped line was read cut first; the whole reading won by count in a frame
+    whose reading was a second object, the picture stayed the one row, and the AI read that."""
+    from yaptracker import images
+    from yaptracker.lines import LinePictures
+
+    cut = [line("[Pip]: Canal looks weird this time of", confidence=0.99)]
+    whole = [line("[Pip]: Canal looks weird this time of", confidence=0.95),
+             line("the year", y=36, confidence=0.95)]  # fmt: skip
+    shots = [(np.full((395, 615, 3), 60, np.uint8), reads) for reads in (cut, cut, whole, whole)]
+    pictures = LinePictures(tmp_path / "lines")
+    asked = []  # (the text the AI would be asked about, the picture's height then)
+
+    def doubtful(mid, ts, yap):
+        picture = images.read(pictures.path(mid, ts))
+        asked.append((yap and yap.best.text, picture.shape[0]))
+
+    reader, tracker = reader_for(
+        store, {id(image): reads for image, reads in shots}, pictures=pictures, doubtful=doubtful
+    )
+    for n, (image, _) in enumerate(shots):
+        reader.read_frame(1000.0 + n, image)
+    (message,) = store.messages(tracker.match_id)
+    assert message.text == "Canal looks weird this time of the year"
+    one_row = asked[0][1]
+    assert asked[0][0] == "Canal looks weird this time of"
+    assert asked[-1] == (message.text, asked[-1][1]) and asked[-1][1] > 1.5 * one_row  # both rows
+    # never asked about the whole text while the picture shows the cut row
+    assert all(height > 1.5 * one_row for text, height in asked if text == message.text)
