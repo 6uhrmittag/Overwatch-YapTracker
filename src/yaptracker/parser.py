@@ -253,7 +253,8 @@ def parse(
         # without tall letters, so the tops of a wrap row were anything from 0.92 to 1.23
         # heights apart, the tops of two messages sometimes only 1.08.
         gap = _middle(line.box) - _middle(previous.box) if previous else 0
-        low = 0 if top_is_cut and len(groups) == 1 else WRAP_FROM * height
+        under_cut = top_is_cut and len(groups) == 1
+        low, doubt = (0, 0) if under_cut else (WRAP_FROM * height, WRAP_DOUBT * height)
         # Its own icon makes it a new line (#329), but only where the distance leaves a doubt:
         # text over a background of its own colour looks like an icon in every row (#676:
         # orange match chat over an orange wall), and no message starts this close, right
@@ -261,7 +262,7 @@ def parse(
         sure = (previous and gap < WRAP_SURE * height
                 and abs(line.box.x - previous.box.x) <= WRAP_ALIGNED * height)  # fmt: skip
         if (previous and not _starts_line(line.text) and low <= gap < WRAP_TO * height
-                and (sure or (gap >= WRAP_DOUBT * height and not has_icon(line.box)))
+                and (sure or (gap >= doubt and not has_icon(line.box)))
                 and not hero_switches.line(previous.text)):  # one row, never wraps  # fmt: skip
             groups[-1].append(line)
         else:
