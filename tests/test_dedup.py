@@ -536,6 +536,67 @@ def test_a_wrapped_line_split_in_most_frames_is_stored_whole():
     assert once.best.text == "(bin zu arm für cooles ASCIl"
 
 
+def typed(text, speaker="NoodleBonk", two=False, confidence=0.99):
+    """A typed line as the parser gives it: `two` rows high when it wraps."""
+    return ChatLine("message", "match", text, confidence, Region(0, 0, 400, 46 if two else 20),
+                    speaker=speaker, head=Region(0, 0, 400, 20))  # fmt: skip
+
+
+CUT, WHOLE = "hope this roadtri funnn :3", "hope this roadtripp is gonna be funnn :3"
+
+
+def test_a_wrapped_line_first_read_with_a_hole_is_not_stored_again_when_read_whole():
+    """#685, 2026-11-30 19:17: the first row read cut, the second whole; 2 s later the whole
+    line, too different to be the same reading, became a second row."""
+    dedup = Dedup()
+    new, _ = dedup.update(100.0, [typed(CUT, two=True)])
+    again, improved = dedup.update(102.0, [typed(WHOLE, two=True)])
+    assert len(new) == 1 and again == [] and improved == new
+    assert new[0].best.text == WHOLE
+    for t in (103.0, 104.0, 105.0, 108.0):  # the cut reading, however often: still that line
+        assert dedup.update(t, [typed(CUT, two=True)]) == ([], [])
+    assert texts(dedup.recent) == [WHOLE]
+
+
+def test_the_whole_line_first_and_the_holed_reading_later_is_one_line_too():
+    dedup = Dedup()
+    new, _ = dedup.update(100.0, [typed(WHOLE, two=True)])
+    for t in (106.0, 108.0, 109.0):  # as it fades
+        assert dedup.update(t, [typed(CUT, two=True)]) == ([], [])
+    assert texts(dedup.recent) == [WHOLE] and dedup.piece_of(typed(CUT, two=True)) is new[0]
+
+
+def test_a_weak_longer_reading_doesnt_replace_a_good_cut_one():
+    dedup = Dedup()
+    new, _ = dedup.update(100.0, [typed(CUT, two=True)])
+    garbled = typed("hope this roadtrlpp ls gonma be funnn :3", two=True, confidence=0.4)
+    assert dedup.update(102.0, [garbled]) == ([], []) and new[0].best.text == CUT
+
+
+def test_two_lines_that_only_start_and_end_alike_stay_two():
+    pairs = [("lol nice", "look at that reaper he is really so bad and not nice"),
+             ("nice one team", "nice shot by the way that really was a good one team"),
+             ("hey guys gg", "hello everyone that was a good one gg")]  # fmt: skip
+    for short, long in pairs:
+        for one, two in ((short, long), (long, short)):
+            dedup = Dedup()
+            first, _ = dedup.update(100.0, [typed(one, two=one is long)])
+            second, _ = dedup.update(105.0, [typed(two, two=two is long)])
+            assert (len(first), len(second)) == (1, 1), (one, two)
+    dedup = Dedup()  # another speaker, and the same one much later
+    dedup.update(100.0, [typed(WHOLE, "Pickle", two=True)])
+    other, _ = dedup.update(102.0, [typed(CUT, two=True)])
+    late, _ = dedup.update(140.0, [typed(WHOLE, two=True)])
+    assert (len(other), len(late)) == (1, 1)
+
+
+def test_a_row_next_to_the_line_it_resembles_in_the_same_read_is_its_own_line():
+    dedup = Dedup()
+    dedup.update(100.0, [typed(WHOLE, two=True)])
+    new, _ = dedup.update(103.0, [typed(WHOLE, two=True), typed(CUT, two=True)])
+    assert texts(new) == [CUT]
+
+
 def test_a_name_nobody_could_read_is_its_own_speaker():
     """#686: "?" alone was punctuation to the key, and a name of marks folds to nothing."""
     from yaptracker.dedup import _same_speaker, text_key

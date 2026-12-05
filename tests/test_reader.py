@@ -667,3 +667,17 @@ def test_the_picture_and_the_ai_follow_the_whole_line_not_its_cut_first_row(stor
     assert asked[-1] == (message.text, asked[-1][1]) and asked[-1][1] > 1.5 * one_row  # both rows
     # never asked about the whole text while the picture shows the cut row
     assert all(height > 1.5 * one_row for text, height in asked if text == message.text)
+
+
+def test_a_line_the_ai_corrected_is_still_stored_as_ocr_read_it(store):
+    """#685: a row seen twice in the opened chat was compared with the corrected text only."""
+    first = BLACK.copy()
+    reader, tracker = reader_for(store, {id(first): [line("[Pip]: hello")]})
+    reader.read_frame(1000.0, first)
+    mid = store.add_message(ts=1001.0, match_id=tracker.match_id, channel="match",
+                            speaker_raw="Bo", text="dont leave the ddddnoı6")  # fmt: skip
+    store.ai_correct_message(mid, text="dont leave the groupppp :(", speaker_raw="Bo",
+                             has_glyphs=False, ts=1002.0)  # fmt: skip
+    row = ChatLine("message", "match", "dont leave the ddddnoı6", 0.99, Region(64, 10, 400, 24),
+                   speaker="Bo")  # fmt: skip
+    assert reader._really_unstored(1010.0, [row], tracker.match_id) == []
