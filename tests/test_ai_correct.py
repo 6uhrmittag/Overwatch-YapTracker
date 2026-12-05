@@ -565,3 +565,38 @@ def test_a_name_nobody_can_read_is_neither_guessed_nor_given_by_the_ai(tmp_path)
         store.add_message(ts=200.0 + n, channel="match", speaker_raw="?", text="hi")
     assert store.names_read_often() == []
     store.close()
+
+
+def test_a_system_line_the_parser_doesnt_know_keeps_its_name(tmp_path):
+    """#685: "[Bo] will be avoided ..." re-read by the AI was parsed as chat by Bo, and the
+    name went out of the text."""
+    ocr = "[Bo] wil be avoided as a teammate for 7 days"
+    row = "[Bo] will be avoided as a teammate for 7 days."
+    judged = ai_correct.judged
+    assert judged(row + " ◇", "Bo", ocr, system=True).text == row  # no ◇ glued on
+    assert judged("[Bo]: hi", "Bo", "[Bo] hl", system=True).text == "[Bo] hi"  # as it's stored
+    # the name in the text is the name that is kept: an unknown spelling isn't taken there either
+    other = judged("[Bu] will be avoided as a teammate for 7 days.", "Bo", ocr, system=True)
+    assert (other.speaker, other.text, other.refused[0][0]) == ("Bo", row, "name")
+    # without its brackets, or another row altogether: the answer is skipped
+    assert judged("Bo left the game.", "Bo", "[Bo] left the game.", True).skip
+    assert judged("[Bo] hi there", None, "You endorsed Pip!", True).skip
+    store = Store.open(tmp_path / "y.db", tmp_path / "b")
+    mid = store.add_message(ts=100.0, channel="system", speaker_raw="Bo", text=ocr)
+    w = worker(tmp_path, store, row)
+    w.handle(ai_correct.Waiting(mid, 100.0, frozenset({"wrapped"}), 0.0))
+    m = store.message(mid)
+    assert (m.speaker_raw, m.text) == ("Bo", row)
+    store.close()
+
+
+def test_an_answer_with_the_row_below_in_it_is_skipped_name_and_text(tmp_path):
+    names = ai_correct.Names(trusted=frozenset({"pip"}))
+    got = ai_correct.judged("[Pip]: Encore guys [Plp]: hello", "Plp", "hello", False,
+                            lambda: names)  # fmt: skip
+    assert "another speaker" in got.skip
+    store, mid = stored(tmp_path, text="hello", speaker="Plp")
+    w = worker(tmp_path, store, "[Pip]: Encore guys [Plp]: hello", names=names)
+    w.handle(ai_correct.Waiting(mid, 100.0, frozenset({"wrapped"}), 0.0))
+    assert store.message(mid).speaker_raw == "Plp" and w.corrected == 0
+    store.close()
