@@ -202,3 +202,23 @@ def test_a_weak_top_row_with_empty_brackets_is_a_cut_row_and_a_lost_colon_is_sti
             _line("[] she looks like a cartoon", 110), _line("[ ] <3", 160)]  # fmt: skip
     assert [(ln.kind, ln.speaker) for ln in parse(rows)] == [
         ("cut", "?"), ("message", "Bo"), ("message", "?"), ("message", "?")]  # fmt: skip
+
+
+def test_a_wrap_row_is_joined_by_its_distance_also_when_the_background_looks_like_an_icon():
+    """#676, real 1440p frames: orange match chat over an orange wall made every row "have an
+    icon", and the box of "Herz)" starts higher than a plain row's (0.92 heights under)."""
+    rows = [_line("[Pip]: (too poor for a cool ASCII", 26, h=24), _line("heart)", 50, h=32),
+            _line("[Bo] will be avoided as a teammate", 135, h=26),
+            _line("on your team for 7 days.", 164, h=26),
+            _line("[Bo]: wawawawa", 248, h=24)]  # fmt: skip
+    for has_icon in (lambda box: False, lambda box: True):
+        lines = parse(rows, has_icon=has_icon)
+        assert [ln.text for ln in lines] == [
+            "(too poor for a cool ASCII heart)",
+            "will be avoided as a teammate on your team for 7 days.", "wawawawa"]  # fmt: skip
+
+
+def test_a_row_with_an_icon_at_a_doubtful_distance_is_still_a_new_line():
+    rows = [_line("[Pip]: hello there", 26, h=26), _line("lBo1 hi", 26 + 34, h=26)]  # 1.3 heights
+    assert len(parse(rows, has_icon=lambda box: True)) == 2  # (#329)
+    assert len(parse(rows, has_icon=lambda box: False)) == 1

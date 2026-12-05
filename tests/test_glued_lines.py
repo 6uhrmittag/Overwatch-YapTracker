@@ -20,8 +20,9 @@ H = 36
 ORANGE, BLUE = (40, 150, 255), (255, 120, 40)  # BGR
 
 
-def rows(*shown, gap=40):
-    """Rows as close as a wrap (gap < 1.4 x height); each (icon colour or None, text)."""
+def rows(*shown, gap=46):
+    """Rows as close as two messages get (1.28 x height: real ones are 1.3 and more apart, a
+    wrap row 1.0-1.2, #676), where the icon decides; each (icon colour or None, text)."""
     image = np.full((60 + len(shown) * gap, 900, 3), 12, np.uint8)
     lines = []
     for i, (icon, text) in enumerate(shown):

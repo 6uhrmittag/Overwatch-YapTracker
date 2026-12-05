@@ -204,6 +204,17 @@ def _classify(text: str, confidence: float, box: Region) -> ChatLine:
     return line
 
 
+# Row distances in row heights, middle to middle, measured on real 1440p frames (#676): a
+# wrap row is 1.0-1.2 under its line, a new message 1.3 and more. Up to WRAP_SURE it is a wrap
+# when it stands under the row's start; from WRAP_DOUBT on, when it has no icon of its own.
+WRAP_FROM, WRAP_DOUBT, WRAP_SURE, WRAP_TO = 0.8, 0.95, 1.2, 1.4
+WRAP_ALIGNED = 0.5  # row heights left or right of the row above
+
+
+def _middle(box: Region) -> float:
+    return box.y + box.height / 2
+
+
 def _union(a: Region, b: Region) -> Region:
     x0, y0 = min(a.x, b.x), min(a.y, b.y)
     x1, y1 = max(a.x + a.width, b.x + b.width), max(a.y + a.height, b.y + b.height)
@@ -236,12 +247,21 @@ def parse(
     groups: list[list[OcrLine]] = []
     for i, line in enumerate(ocr_lines):
         previous = ocr_lines[i - 1] if i else None
-        gap = line.box.y - previous.box.y if previous else 0
         # A wrapped line sits closer to the one above than a new message does, and has no start.
         # (Only the lower half of a cut line is visible, so its wrap sits even closer.)
-        low = 0 if top_is_cut and len(groups) == 1 else 0.95 * height
-        if (previous and not _starts_line(line.text) and low <= gap < 1.4 * height
-                and not has_icon(line.box)
+        # From middle to middle (#676): a box starts higher with a "(" in the row and lower
+        # without tall letters, so the tops of a wrap row were anything from 0.92 to 1.23
+        # heights apart, the tops of two messages sometimes only 1.08.
+        gap = _middle(line.box) - _middle(previous.box) if previous else 0
+        low = 0 if top_is_cut and len(groups) == 1 else WRAP_FROM * height
+        # Its own icon makes it a new line (#329), but only where the distance leaves a doubt:
+        # text over a background of its own colour looks like an icon in every row (#676:
+        # orange match chat over an orange wall), and no message starts this close, right
+        # under the start of another. Scenery read as a row is close too, but elsewhere.
+        sure = (previous and gap < WRAP_SURE * height
+                and abs(line.box.x - previous.box.x) <= WRAP_ALIGNED * height)  # fmt: skip
+        if (previous and not _starts_line(line.text) and low <= gap < WRAP_TO * height
+                and (sure or (gap >= WRAP_DOUBT * height and not has_icon(line.box)))
                 and not hero_switches.line(previous.text)):  # one row, never wraps  # fmt: skip
             groups[-1].append(line)
         else:
