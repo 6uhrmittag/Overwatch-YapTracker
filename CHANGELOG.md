@@ -4,6 +4,9 @@ What changed in YapTracker, newest first, in plain words. Every merge is a pre-r
 
 ## v1.2: on the way to v1.2.0
 
+### 2026-12-05 · A wrapped line read with a gap is not stored twice (#685)
+- A long line whose first reading had a piece missing in the middle ("hope this roadtri funnn :3") and the whole line read a moment later are one line now, not two rows; the whole reading wins.
+
 ### 2026-12-05 · AI correction waits until a line is read to the end (#685)
 - A doubtful line goes to the AI once it has stopped changing (about 4 seconds), not while it is still being read, and with the picture of the whole line: a line that wraps is no longer cut after its first row ("Hacked healthpack here!" stays whole).
 
