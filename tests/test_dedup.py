@@ -534,3 +534,11 @@ def test_a_wrapped_line_split_in_most_frames_is_stored_whole():
         once.add(ChatLine("message", "match", "(bin zu arm für cooles " + end, 0.98,
                           Region(0, 0, 100, 20), speaker="Pip"))  # fmt: skip
     assert once.best.text == "(bin zu arm für cooles ASCIl"
+
+
+def test_a_name_nobody_could_read_is_its_own_speaker():
+    """#686: "?" alone was punctuation to the key, and a name of marks folds to nothing."""
+    from yaptracker.dedup import _same_speaker, text_key
+
+    assert text_key("?", "gg wp") != text_key(None, "gg wp")
+    assert _same_speaker("?", "?") and not _same_speaker("?", "°°")

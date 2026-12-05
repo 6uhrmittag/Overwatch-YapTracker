@@ -553,3 +553,15 @@ def test_a_line_ocr_read_anew_meanwhile_is_left_alone_and_may_be_sent_again(tmp_
     assert store.message(mid).text == "helo there friend" and mid not in w._asked
     assert [q.message_id for q in w._queue] == [mid]  # the new reading waits its turn
     store.close()
+
+
+def test_a_name_nobody_can_read_is_neither_guessed_nor_given_by_the_ai(tmp_path):
+    names = ai_correct.Names(trusted=frozenset({"pip"}))
+    assert "nobody can read" in ai_correct.name_to_keep("?", "°", names)  # (#686)
+    assert "nobody can read" in ai_correct.name_to_keep("?", "Pip", names)
+    assert "nobody can read" in ai_correct.name_to_keep("Zorp", "?", names)
+    store, mid = stored(tmp_path, text="hi", speaker="?")
+    for n in range(3):
+        store.add_message(ts=200.0 + n, channel="match", speaker_raw="?", text="hi")
+    assert store.names_read_often() == []
+    store.close()

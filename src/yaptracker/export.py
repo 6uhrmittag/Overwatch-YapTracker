@@ -17,6 +17,7 @@ from pathlib import Path
 from yaptracker import __version__, days, game_lists
 from yaptracker.glyphs import shown
 from yaptracker.lines import LinePictures
+from yaptracker.parser import UNREADABLE
 from yaptracker.store.repo import GUESSED, Store
 from yaptracker.translate import language
 
@@ -155,7 +156,7 @@ class _Names:
                 self._player_of.setdefault(name.casefold(), p["id"])
 
     def of(self, player_id: int | None, name: str | None) -> str | None:
-        if not self.on or name is None:
+        if not self.on or name is None or name == UNREADABLE:
             return name
         player_id = player_id if player_id is not None else self._player_of.get(name.casefold())
         key = ("player", player_id) if player_id is not None else ("name", name.casefold())
@@ -176,7 +177,7 @@ class _Names:
         names = {
             m.speaker_raw.casefold(): self.of(m.player_id, m.speaker_raw)
             for m in said
-            if m.speaker_raw
+            if m.speaker_raw and m.speaker_raw != UNREADABLE  # "?" in a text is no name (#686)
         }
         found = re.compile(
             r"(?<!\w)("

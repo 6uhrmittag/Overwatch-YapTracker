@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import cast
 
 from yaptracker import days, hero_switches, paths
+from yaptracker.parser import UNREADABLE
 from yaptracker.store.db import connect, copy_to
 
 
@@ -650,7 +651,8 @@ class Store:
         rows = self._read(
             "SELECT COALESCE(speaker_ocr, speaker_raw) AS name FROM live_messages "
             "WHERE channel != 'system' AND COALESCE(speaker_ocr, speaker_raw) IS NOT NULL "
-            "GROUP BY name HAVING COUNT(*) >= ?", (lines,)
+            "AND COALESCE(speaker_ocr, speaker_raw) != ? "  # not the name nobody could read
+            "GROUP BY name HAVING COUNT(*) >= ?", (UNREADABLE, lines)
         )  # fmt: skip
         return [name for (name,) in rows]
 

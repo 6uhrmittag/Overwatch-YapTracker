@@ -36,7 +36,8 @@ _TYPED_MISREAD = re.compile(
 )
 # Nothing readable between the brackets (#686): a name of one or two tiny marks OCR finds no
 # letter in ("[]: she looks like a cartoon"). Still a message of its own, by somebody.
-_TYPED_UNREAD = re.compile(r"^\[\s*\]" + _COLON + r"(?P<text>.*)$")
+# Also when OCR lost the colon ("[] hi there"), as for "[Name] text".
+_TYPED_UNREAD = re.compile(r"^\[\s*\](?:" + _COLON + r"|\s+)(?P<text>.*)$")
 UNREADABLE = "?"  # the speaker of such a line: shown as it is, never linked to a player
 _COMMS = re.compile(
     r"^(?P<name>[^\s\[\]()]+)\s*\((?P<hero>[^)]+)\)"
@@ -226,9 +227,12 @@ def parse(
     # The top line of a scrolled chat is cut in half: no readable start, low confidence.
     # ...or it reads like a line, weakly, and the picture shows it cut (#632): a reader trained
     # on chat makes something line-shaped of half a row.
+    # A name cut in half reads as "[]:" too: a weak top row with it is a cut row, not a line
+    # by somebody whose name can't be read (#686).
     top_is_cut = first.confidence < 0.9 and (
-        not _starts_line(first.text) or clipped(first.box, [line.box for line in ocr_lines[1:]])
-    )
+        not _starts_line(first.text) or bool(_TYPED_UNREAD.match(first.text))
+        or clipped(first.box, [line.box for line in ocr_lines[1:]])
+    )  # fmt: skip
     groups: list[list[OcrLine]] = []
     for i, line in enumerate(ocr_lines):
         previous = ocr_lines[i - 1] if i else None
