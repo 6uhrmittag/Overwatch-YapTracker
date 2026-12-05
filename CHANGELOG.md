@@ -4,6 +4,10 @@ What changed in YapTracker, newest first, in plain words. Every merge is a pre-r
 
 ## v1.2: on the way to v1.2.0
 
+### 2026-12-05 · AI correction: two more ways to lose text closed (#685)
+- A system line like "[Name] will be avoided ..." keeps its name when the AI reads it again.
+- An AI answer that includes the next player's row is refused.
+
 ### 2026-12-05 · A name that can't be read no longer swallows the line (#686)
 - A chat row whose name is only a tiny mark or two (read as "[]:") is its own message again, shown with "?" as the name. Before, it was glued onto the line above and could get lost.
 
