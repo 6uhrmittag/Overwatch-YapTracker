@@ -170,21 +170,22 @@ def _begins(text: str, start: str) -> bool:
     return len(start) >= PART_MIN and fuzz.ratio(text[: len(start)], start) >= NEAR_PREFIX
 
 
-HOLE_TAIL = 75  # fuzzy ratio: the end of the cut reading is the end of the whole line
+HOLE_HEAD = 8  # letters both readings share before the hole: "lol nice" is no cut reading
+HOLE_TAIL = 85  # fuzzy ratio: the end of the cut reading is the end of the whole line
 
 
 def _holed(short: str, long: str) -> bool:
     """`short` is `long` with a piece missing in the middle (#685): a line that wraps, its
     first row read cut and its second row whole ("hope this roadtri funnn :3" of "hope this
-    roadtripp is gonna be funnn :3"), or both read badly while it fades. The last letter before
-    the hole is often half a letter; the end may be a letter off."""
+    roadtripp is gonna be funnn :3"). The last letter before the hole is often half a letter.
+    Strict, since a wrong match loses a line: a long shared beginning and the same end."""
     words = short.split()
     if long.startswith(short[:-1]):
         return False  # cut at the end, no hole: _part_of's rules ("nice", then "nice shot")
     for n in range(1, len(words)):
         head, tail = " ".join(words[:n])[:-1], " ".join(words[n:])
-        if (len(head) >= 2 and len(tail) >= PART_MIN and len(head) + len(tail) + 4 <= len(long)
-                and long.startswith(head)
+        if (len(head) >= HOLE_HEAD and len(tail) >= PART_MIN
+                and len(head) + len(tail) + 4 <= len(long) and long.startswith(head)
                 and fuzz.ratio(long[-len(tail):], tail) >= HOLE_TAIL):  # fmt: skip
             return True
     return False
@@ -387,14 +388,21 @@ class Dedup:
                     if _stored(whole.best) != before and whole not in improved:
                         improved.append(whole)
                 continue
-            if (holed := self._holed_of(line, ts)) is not None:
+            if (holed := self._holed_of(line, ts, on_screen)) is not None:
                 # the same line with a hole in one reading (#685): never a second line
-                if len(_folded(line.text)) > len(_folded(holed.best.text)):
+                longer = len(_folded(line.text)) > len(_folded(holed.best.text))
+                if longer and line.quality >= GOOD:
                     before = _stored(holed.best)
                     holed.add(line)
                     holed.whole = key(line)  # the whole one wins, however often the cut was read
                     if _stored(holed.best) != before and holed not in improved:
                         improved.append(holed)
+                elif not longer:
+                    # known as this line from now on; the whole reading stays what it says,
+                    # however often the holed one is read
+                    if holed.whole is None:
+                        holed.whole = key(holed.best)
+                    holed.match_keys.add(match_key(line))
                 continue
             yap = Yap(next(self.ids), ts)
             yap.add(line)
@@ -501,7 +509,7 @@ class Dedup:
         with (#602): one of the two is a cut reading of the other (#432), not a line of its own.
         Three words at least, so "gg" isn't taken for the start of "gg wp"; the beginning of a
         known line counts from four letters, as for new rows ("so please n", #432)."""
-        if (part := self._part_of(line)) is not None:
+        if (part := self._part_of(line) or self._holed_of(line)) is not None:
             return part
         text = _folded(_GLUED.sub("", line.text))
         for yap in reversed(self.recent):
@@ -513,16 +521,21 @@ class Dedup:
                 return yap
         return None
 
-    def _holed_of(self, line: ChatLine, ts: float) -> "Yap | None":
+    def _holed_of(self, line: ChatLine, ts: float | None = None,
+                  on_screen: AbstractSet[int] = frozenset()) -> "Yap | None":  # fmt: skip
         """A fresh line by a similar name that is this row with a hole in it, or the other way
         round (#685). Only where the whole one covers two rows: that is where the hole comes
-        from."""
+        from. Never a line this read shows as itself: two rows of one frame are two lines.
+        No time: a row from the opened chat's history, whenever it was said."""
         text = _folded(line.text)
         for yap in reversed(self.recent):
+            if yap.id in on_screen:
+                continue
             said = yap.best
             # typed chat only: callouts are fixed texts that start and end alike ("Enemy Roadhog
             # at Low Health!" / "... at Critical Health!")
-            if (line.kind != "message" or said.kind != line.kind or ts - yap.first_seen > WRAP_S
+            late = ts is not None and ts - yap.first_seen > WRAP_S
+            if (line.kind != "message" or said.kind != line.kind or late
                     or not _same_speaker(said.speaker, line.speaker)):  # fmt: skip
                 continue
             other = _folded(said.text)
