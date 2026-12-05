@@ -237,17 +237,33 @@ def test_a_line_fixed_by_hand_is_never_sent(tmp_path):
     store.close()
 
 
-def test_submit_waits_a_moment_and_ignores_lines_without_a_trigger(tmp_path):
+def test_a_line_is_sent_once_it_has_settled(tmp_path):
     store, mid = stored(tmp_path)
     now = {"t": 0.0}
     w = ai_correct.Worker(FakeCorrector("x"), store, lambda m, t: None, relink=lambda s, t: None,
                           clock=lambda: now["t"])  # fmt: skip
-    w.submit(mid, 100.0, set())
+    w.submit(mid, 100.0, set())  # no trigger: never queued
+    assert w._queue == []
     w.submit(mid, 100.0, {"icon"})
-    w.submit(mid, 100.0, {"icon"})  # once in the queue
-    assert w._next() is None  # not yet: dedup may still improve the OCR reading
-    now["t"] = ai_correct.DELAY_S
-    assert w._next().message_id == mid and w._next() is None
+    now["t"] = 2.0
+    w.submit(mid, 100.0, {"icon", "wrapped"})  # read differently: it waits anew, once
+    now["t"] = ai_correct.SETTLE_S + 1.9
+    assert w._next() is None  # still being read (#685)
+    now["t"] = ai_correct.SETTLE_S + 2.0
+    got = w._next()
+    assert (got.message_id, got.why) == (mid, {"icon", "wrapped"}) and w._next() is None
+    w.submit(mid, 100.0, {"icon"})  # a change while it is on its way: not sent twice
+    assert w._queue == []
+    store.close()
+
+
+def test_a_line_that_is_no_longer_doubtful_or_whose_picture_is_stale_leaves_the_queue(tmp_path):
+    store, mid = stored(tmp_path)
+    w = ai_correct.Worker(FakeCorrector("x"), store, lambda m, t: None, relink=lambda s, t: None,
+                          clock=lambda: 0.0)  # fmt: skip
+    w.submit(mid, 100.0, {"wrapped"})
+    w.submit(mid, 100.0, set())
+    assert w._queue == []
     store.close()
 
 
@@ -535,4 +551,5 @@ def test_a_line_ocr_read_anew_meanwhile_is_left_alone_and_may_be_sent_again(tmp_
     w._corrector = ReadAnew("[Plp]: hello there")
     w.handle(ai_correct.Waiting(mid, 100.0, frozenset({"readings disagree"}), 0.0))
     assert store.message(mid).text == "helo there friend" and mid not in w._asked
+    assert [q.message_id for q in w._queue] == [mid]  # the new reading waits its turn
     store.close()
