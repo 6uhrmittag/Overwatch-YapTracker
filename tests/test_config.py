@@ -133,3 +133,15 @@ def test_a_broken_file_that_cant_be_moved_still_starts_and_never_overwrites_an_o
     path.write_text("{", encoding="utf-8")
     monkeypatch.setattr(config.Path, "replace", lambda self, target: busy())  # open elsewhere
     assert config.update_check(path) is True and config.broken == path  # starts anyway
+
+
+def test_stored_icon_marks_are_checked_again_when_the_look_got_stricter(tmp_path):
+    """#622: the first check (#402) stored "true"; a stricter look since asks for one more."""
+    from yaptracker import glyphs
+
+    path = tmp_path / "config.json"
+    assert not config.marks_checked(path)
+    path.write_text('{"marks_checked": true}', encoding="utf-8")
+    assert not config.marks_checked(path)  # checked with the look before
+    config.save_marks_checked(path)
+    assert config.marks_checked(path) and glyphs.LOOK >= 2

@@ -82,3 +82,15 @@ def test_a_heart_as_tall_as_the_line_still_counts():
     draw.polygon([(3, 10), (25, 10), (14, 28)], fill=(220, 30, 40))  # 27 of 30 rows tall
     row = np.ascontiguousarray(np.asarray(heart)[:, :, ::-1])
     assert glyphs._blob(row, 0, row.shape[1], 0, row.shape[0], 29, after=True)
+
+
+def test_a_block_of_bright_map_right_after_the_text_is_no_icon():
+    """#622: a bright patch behind the end of a line ("hope we see the king ◇") is a solid block
+    flush against the last letter and out of the row; an icon stands a space away, inside it."""
+    height = 28
+    row = np.full((height + 1, 70, 3), 70, np.uint8)
+    row[:, :34] = (235, 235, 240)  # the map: from the last letter on, top to bottom
+    assert not glyphs._blob(row, 0, row.shape[1], 0, row.shape[0], height, after=True)
+    icon = np.full((height + 1, 70, 3), 70, np.uint8)
+    icon[4:25, 6:27] = (235, 235, 240)  # white-grey, with air around it
+    assert glyphs._blob(icon, 0, icon.shape[1], 0, icon.shape[0], height, after=True)

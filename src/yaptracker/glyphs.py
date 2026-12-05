@@ -53,6 +53,8 @@ BRIGHT_MAP = 170  # brightness (0-255) of what's around the blob: above it, the 
 # hand, a green wall, a pink stroke on Void's 2026-10-16 evening) fills the row and runs out of
 # it at the top or bottom. Only after the last word: between words, text covers the map.
 SCENERY_HEIGHT = 0.9
+LOOK = 2  # goes up when the look gets stricter: stored "◇" are checked once again (#402, #622)
+SOLID = 0.8  # of its box filled: a block of background, measured on Marv's line pictures (#622)
 
 
 def _blob(
@@ -77,6 +79,11 @@ def _blob(
     if not (0.5 * height <= w <= 2.0 * height and h >= 0.5 * height and x <= 0.8 * height):
         return False
     if area < 0.2 * height * height:
+        return False
+    if x == 0 and (y == 0 or y + h >= rows) and area >= SOLID * w * h:
+        # A solid block right against the last letter, out of the row at the top or bottom
+        # (#622): the bright map going on behind the text. An icon or an emoji stands a space
+        # away, inside the row, and isn't a filled box.
         return False
     blob = labels == i
     if not (~blob).any():

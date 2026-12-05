@@ -356,14 +356,19 @@ def save_hints_removed(path: Path | None = None) -> None:
 
 
 def marks_checked(path: Path | None = None) -> bool:
-    """The "◇" at the end of stored lines was checked once with the stricter look (#402)."""
-    return _load(path or paths.config_file()).get("marks_checked", False)
+    """The "◇" at the end of stored lines was checked once with the look of today (#402): again
+    when the look got stricter since (`glyphs.LOOK`; the first check stored just "true")."""
+    from yaptracker import glyphs
+
+    return int(_load(path or paths.config_file()).get("marks_checked", 0)) >= glyphs.LOOK
 
 
 def save_marks_checked(path: Path | None = None) -> None:
     path = path or paths.config_file()
     data = _load(path)
-    data["marks_checked"] = True
+    from yaptracker import glyphs
+
+    data["marks_checked"] = glyphs.LOOK
     _save(path, data)
 
 
