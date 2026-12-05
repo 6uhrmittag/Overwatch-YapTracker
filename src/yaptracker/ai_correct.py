@@ -305,7 +305,8 @@ def name_to_keep(ocr: str | None, ai: str | None, names: Names) -> str | None:
 # --- the worker: behind storing, never in the reader's way (#637) -------------------------
 # A stored line is sent once it has settled (#685): this long without a change to it. Sent
 # 1 s after the first reading, the AI got lines still being read, a cut first row among them.
-SETTLE_S = 3.0
+# Longer than the reader's widest gap in a match (3 s when the CPU is busy, plus the read).
+SETTLE_S = 4.0
 QUEUE_MAX = 60  # lines waiting at most; a flood drops the oldest (they stay as OCR read them)
 SUMMARY_EVERY = 20  # lines sent between two summary lines in the log
 
@@ -386,6 +387,8 @@ class Worker:
             now = self._clock()
             for n, waiting in enumerate(self._queue):
                 if now - waiting.since >= SETTLE_S:
+                    # asked from here on: a change while it is on its way isn't queued twice
+                    self._asked.add(waiting.message_id)
                     return self._queue.pop(n)
             return None
 
@@ -460,9 +463,10 @@ class Worker:
                                               ts=time.time(),
                                               was=(message.speaker_raw, message.text)):  # fmt: skip
             # fixed by hand, or read anew by OCR, while the AI was reading: the new reading
-            # may be sent when it is doubtful too
+            # waits its turn, with the reasons this one had (a hand edit is never sent)
             with self._lock:
                 self._asked.discard(message.id)
+            self.submit(message.id, waiting.ts, set(waiting.why))
             return
         if speaker != message.speaker_raw and message.channel != "system":
             player = self._relink(speaker, message.ts)

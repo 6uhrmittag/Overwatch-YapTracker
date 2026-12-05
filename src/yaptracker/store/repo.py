@@ -934,6 +934,10 @@ class Store:
                           (message_id,))  # fmt: skip
         return Message(*rows[0]) if rows else None
 
+    def is_live(self, message_id: int) -> bool:
+        """The line is there and not deleted (#422): nothing new is kept for a deleted one."""
+        return bool(self._read("SELECT 1 FROM live_messages WHERE id = ?", (message_id,)))
+
     def messages(self, match_id: int) -> list[Message]:
         rows = self._read(
             f"SELECT {_MESSAGE_COLUMNS} FROM live_messages WHERE match_id = ? ORDER BY ts, id",

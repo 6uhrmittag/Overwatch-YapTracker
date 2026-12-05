@@ -333,7 +333,8 @@ of view, like OBS or the Snipping Tool.
   and the same routing (zero data retention, no data collection, no Google Vertex). Two rules of
   the bridge changed for it: **names may go along in the picture** (one chat row as #120 keeps it:
   icon, name, text; nothing else from the screen, no DB data), and it runs **live, behind
-  storing**: the line is stored and shown first, the correction comes 1-2 s later; capture and
+  storing**: the line is stored and shown first, the correction comes once the line has
+  stopped changing (about 4 s, #685); capture and
   reader never wait for the network. **On by default once an OpenRouter key is set**, switchable
   in Settings; without a key nothing changes. Only lines a trigger calls doubtful, a per-evening
   limit (300 lines) and the shared monthly spend cap. Never a silent overwrite: the OCR reading

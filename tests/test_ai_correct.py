@@ -252,6 +252,8 @@ def test_a_line_is_sent_once_it_has_settled(tmp_path):
     now["t"] = ai_correct.SETTLE_S + 2.0
     got = w._next()
     assert (got.message_id, got.why) == (mid, {"icon", "wrapped"}) and w._next() is None
+    w.submit(mid, 100.0, {"icon"})  # a change while it is on its way: not sent twice
+    assert w._queue == []
     store.close()
 
 
@@ -549,4 +551,5 @@ def test_a_line_ocr_read_anew_meanwhile_is_left_alone_and_may_be_sent_again(tmp_
     w._corrector = ReadAnew("[Plp]: hello there")
     w.handle(ai_correct.Waiting(mid, 100.0, frozenset({"readings disagree"}), 0.0))
     assert store.message(mid).text == "helo there friend" and mid not in w._asked
+    assert [q.message_id for q in w._queue] == [mid]  # the new reading waits its turn
     store.close()
