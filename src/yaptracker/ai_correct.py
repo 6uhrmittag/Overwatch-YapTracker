@@ -32,7 +32,7 @@ from yaptracker import ai_translate, glyphs, icons, images
 from yaptracker.ai_translate import PROVIDER, URL, Spend
 from yaptracker.capture.source import Region
 from yaptracker.days import day_of
-from yaptracker.dedup import _GLUED, _folded
+from yaptracker.dedup import _folded
 from yaptracker.glyphs import GLYPH
 from yaptracker.identity import clean
 from yaptracker.ocr.engine import OcrLine
@@ -213,12 +213,13 @@ SAME_WORD = 70  # fuzzy ratio: the AI's word is OCR's word, a letter or two read
 _WORD = re.compile(r"[^\W_]+")
 _REPEAT = re.compile(r"(.)\1+")
 _LONG_RUN = re.compile(r"(.)\1\1")  # "nooooo", "funnn": letters repeated on purpose
+_NAMED_ICON = re.compile(r"\[icon:[a-z0-9-]+\]")  # as glyphs: a "◇" icons.py knew (#121)
 _SECOND_SPEAKER = re.compile(r"\[[^\[\]]{0,30}\]\s*[:：]")  # "[Name]:" inside a text
 
 
 def two_lines(text: str) -> bool:
     """Another speaker's row glued onto this line (#686): never sent as one line."""
-    return _SECOND_SPEAKER.search(text) is not None
+    return _SECOND_SPEAKER.search(glyphs.unnamed(text)) is not None  # not "[icon:heal]: x"
 
 
 def _near(word: str, words: list[str]) -> bool:
@@ -230,20 +231,31 @@ def _split(letter: str, word: str) -> bool:
     return len(re.findall(re.escape(letter) + "+", word)) > 1
 
 
+def _runs(text: str) -> list[int]:
+    return [len(m.group(0)) for m in re.finditer(r"(.)\1*", text)]
+
+
 def worse_text(ocr: str, ai: str) -> str | None:
-    """Why the AI's text is worse than OCR's; None when it may be taken."""
-    had, got = _WORD.findall(_folded(_GLUED.sub("", ocr))), _WORD.findall(_folded(ai))
-    if len(had) > len(got) > 0 and len(had[-1]) == 1:
-        had = had[:-1]  # "amazing 2", "lol chill O": an icon or the map read as one more letter
+    """Why the AI's text is worse than OCR's; None when it may be taken. Nothing OCR read is
+    taken for map text glued on or an icon read as a letter here: "GG WP" at the end of a line
+    looks just like it, and keeping OCR's reading loses nothing."""
+    if len(_NAMED_ICON.findall(ocr)) > glyphs.unnamed(ai).count(GLYPH):
+        return "loses an icon OCR knew"  # a bare ◇ may go: bright map is often read as one
+    had, got = _WORD.findall(_folded(ocr)), _WORD.findall(_folded(ai))
     whole, read = "".join(had), "".join(got)
     if len(read) < len(whole) and whole.startswith(read):
         return "cut: the end OCR read is missing"
     if len(got) < len(had):
-        lost = [w for w in had if len(w) > 1 and w not in read and not _near(w, got)]
-        new = [w for w in got if len(w) > 1 and w not in whole and not _near(w, had)]
+        lost = [w for w in had if w not in got and not _near(w, got)]
+        new = [w for w in got if w not in had and not _near(w, had)]
         if len(lost) > len(new):  # fewer words and little new: dropped, not read differently
             return "drops words OCR read"
-    if whole != read and _REPEAT.sub(r"\1", whole) == _REPEAT.sub(r"\1", read):
+    # The same letters, repeated differently: "helo" -> "hello" is a fix; a run made shorter
+    # ("roadtripp" -> "roadtrip") or a long one changed ("heiiii") is spelling.
+    same_letters = _REPEAT.sub(r"\1", whole) == _REPEAT.sub(r"\1", read)
+    if whole != read and same_letters and any(
+            now < was or (was >= 3 and now != was)
+            for was, now in zip(_runs(whole), _runs(read), strict=True)):  # fmt: skip
         return "only repeated letters differ: spelling is never fixed"
     if len(got) == len(had):
         for was, now in zip(had, got, strict=True):
@@ -274,11 +286,16 @@ def name_to_keep(ocr: str | None, ai: str | None, names: Names) -> str | None:
     if not ocr or not ai or ai == ocr:
         return None
     was, now = clean(ocr).lower(), clean(ai).lower()
-    for group in (names.own, names.trusted):
-        if now in group and was not in group:
-            return None
-        if names.role(ocr):  # only its exact spelling may replace a misread own or crew name
-            return "an own or crew name is never changed"
+    if was == now:
+        return None  # capitals only: the same player
+    if was in names.own:
+        return "an own or crew name is never changed"
+    if was in names.trusted:
+        return "OCR read a player we know"
+    if now in names.own or now in names.trusted:
+        return None
+    if names.role(ocr):  # only its exact spelling may replace a misread own or crew name
+        return "an own or crew name is never changed"
     return "the AI's name is no player we know"
 
 
@@ -415,7 +432,10 @@ class Worker:
         speaker = line.speaker or message.speaker_raw
         text = icons.name(line.text, picture) if line.text.strip() else message.text
         # Name and text are judged apart (#685): a good text may come with a broken name.
-        if (why := name_to_keep(message.speaker_raw, speaker, self._names())) is not None:
+        why = None
+        if speaker != message.speaker_raw:  # the names are only looked up when needed
+            why = name_to_keep(message.speaker_raw, speaker, self._names())
+        if why is not None:
             self._refuse(message.id, "name", why)
             speaker = message.speaker_raw
         if glyphs.unnamed(text) != glyphs.unnamed(message.text) and (
@@ -426,8 +446,13 @@ class Worker:
             return  # the AI read what OCR read: nothing to change
         if not self._store.ai_correct_message(message.id, text=text, speaker_raw=speaker,
                                               has_glyphs=glyphs.has_glyphs(text),
-                                              ts=time.time(), was=message.text):  # fmt: skip
-            return  # fixed by hand, or read anew by OCR, while the AI was reading
+                                              ts=time.time(),
+                                              was=(message.speaker_raw, message.text)):  # fmt: skip
+            # fixed by hand, or read anew by OCR, while the AI was reading: the new reading
+            # may be sent when it is doubtful too
+            with self._lock:
+                self._asked.discard(message.id)
+            return
         if speaker != message.speaker_raw and message.channel != "system":
             player = self._relink(speaker, message.ts)
             self._store.set_message_player(message.id, player)

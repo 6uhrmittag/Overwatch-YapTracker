@@ -420,6 +420,13 @@ def test_near_miss_names_come_from_players_worth_trusting(tmp_path):
     ("they want a team they canceled the request", "they canceled the request", "drops words"),
     ("honey is not vegan noooooooooooooo", "honey is not vegan nooooooooooocooc", "garbles"),
     ("hope this roadtripp is fun", "hope this roadtrip is fun", "repeated letters"),
+    ("omg heiiiiii", "omg heiiiiiii", "repeated letters"),
+    ("that was GG WP", "that was GG", "cut"),  # capitals at the end are chat too
+    ("NICE ONE TEAM", "NICE", "cut"),
+    ("where r u", "where r", "cut"),
+    ("this is fine", "this fine", "drops words"),
+    ("u r a god", "a god", "drops words"),
+    ("gg [icon:heal]", "gg", "loses an icon"),
 ])  # fmt: skip
 def test_a_worse_text_is_refused(ocr, ai, why):
     assert why in ai_correct.worse_text(ocr, ai)
@@ -429,8 +436,9 @@ def test_a_worse_text_is_refused(ocr, ai, why):
     ("lbuprofen", "Ibuprofen"),
     ("please dont leave the : ddddnoı6", "please dont leave the groupppp :("),
     ("big words for someone with ur", "big words for someone with ur stats"),
-    ("amazing 2", "amazing"),  # an icon read as one more letter
-    ("UwwwwwwwU FFEE", "UwwwwwwwU"),  # map text glued to the end
+    ("helo there", "hello there"),  # a doubled letter OCR lost
+    ("gg ◇ wp", "gg wp"),  # a bare ◇ is often bright map: the AI may take it out
+    ("gg [icon:heal]", "gg ◇"),
     ("how we wiiiii", "how we wiiiiiiin"),
     ("My op s107iApeei s! (Xuen15ues) this!", "My ultimate (Kekkai Sanctuary) is ready now!"),
     ("lel", "lol"),
@@ -448,8 +456,11 @@ def test_the_ais_name_is_only_taken_for_a_name_we_trust():
     assert keep("oonPebble", "MoonPebble", names) is None  # the crew name, exactly
     assert "own or crew" in keep("NoodleBonk", "NoodleBononk", names)
     assert "own or crew" in keep("MoonPebble", "MoonPebble1", names)
+    assert "own or crew" in keep("NoodleBonkl", "NoodleBononk", names)  # misread, still me
     assert "no player we know" in keep("SNORKELB3", "ŠŊÖRKĒLB3", names)  # never a new player
-    assert "no player we know" in keep("Pickle", "Pip", names)  # both known: OCR's stays
+    assert "a player we know" in keep("Pickle", "Pip", names)  # both known: OCR's stays
+    assert "a player we know" in keep("Pickle", "NoodleBonk", names)  # nor does it become me
+    assert keep("pip", "Pip", names) is None  # capitals only
     assert keep("Pip", "Pip", names) is None and keep(None, "Pip", names) is None
 
 
@@ -501,14 +512,24 @@ def test_a_line_with_a_second_speaker_glued_on_is_never_sent(tmp_path):
     w.handle(ai_correct.Waiting(mid, 100.0, frozenset({"wrapped"}), 0.0))
     assert w._corrector.sent == 0 and store.message(mid).ai_corrected_at is None
     assert ai_correct.two_lines("+1 original [Bo]: <3") and not ai_correct.two_lines("[x] or :)")
+    assert not ai_correct.two_lines("Thanks! [icon:thumbs-up] :)")
     store.close()
 
 
-def test_a_line_ocr_read_anew_meanwhile_is_left_alone(tmp_path):
-    store, mid = stored(tmp_path, text="helo there", speaker="Pip")
-    assert not store.ai_correct_message(mid, text="hello there", speaker_raw="Pip",
-                                        has_glyphs=False, ts=101.0, was="helo")  # fmt: skip
+def test_a_line_ocr_read_anew_meanwhile_is_left_alone_and_may_be_sent_again(tmp_path):
+    store, mid = stored(tmp_path, text="helo there", speaker="Plp")
+    for was in (("Plp", "helo"), ("Pip", "helo there")):  # the text or the name read anew
+        assert not store.ai_correct_message(mid, text="hello there", speaker_raw="Plp",
+                                            has_glyphs=False, ts=101.0, was=was)  # fmt: skip
     assert store.message(mid).ai_corrected_at is None
-    assert store.ai_correct_message(mid, text="hello there", speaker_raw="Pip",
-                                    has_glyphs=False, ts=101.0, was="helo there")  # fmt: skip
+
+    class ReadAnew(FakeCorrector):
+        def correct(self, png):  # OCR's better reading lands while the AI reads
+            store.update_message(mid, channel="match", text="helo there friend", speaker_raw="Plp")
+            return super().correct(png)
+
+    w = worker(tmp_path, store, "[Plp]: hello there")
+    w._corrector = ReadAnew("[Plp]: hello there")
+    w.handle(ai_correct.Waiting(mid, 100.0, frozenset({"readings disagree"}), 0.0))
+    assert store.message(mid).text == "helo there friend" and mid not in w._asked
     store.close()
