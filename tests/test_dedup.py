@@ -534,3 +534,44 @@ def test_a_wrapped_line_split_in_most_frames_is_stored_whole():
         once.add(ChatLine("message", "match", "(bin zu arm für cooles " + end, 0.98,
                           Region(0, 0, 100, 20), speaker="Pip"))  # fmt: skip
     assert once.best.text == "(bin zu arm für cooles ASCIl"
+
+
+def rows(text, speaker="NoodleBonk", two=False):
+    """A line as the parser gives it: `two` rows high when it wraps."""
+    return ChatLine("message", "match", text, 0.99, Region(0, 0, 400, 46 if two else 20),
+                    speaker=speaker, head=Region(0, 0, 400, 20))  # fmt: skip
+
+
+def test_a_wrapped_line_first_read_with_a_hole_is_not_stored_again_when_read_whole():
+    """#685, 2026-11-30 19:17: the first row read cut, the second whole; 2 s later the whole
+    line, too different to be the same reading, became a second row."""
+    dedup = Dedup()
+    new, _ = dedup.update(100.0, [rows("hope this roadtri funnn :3", two=True)])
+    again, improved = dedup.update(
+        102.0, [rows("hope this roadtripp is gonna be funnn :3", two=True)]
+    )
+    assert len(new) == 1 and again == [] and improved == new
+    assert new[0].best.text == "hope this roadtripp is gonna be funnn :3"
+    for t in (103.0, 104.0, 105.0):  # the cut reading, read more often: the whole one stays
+        dedup.update(t, [rows("hope this roadtri funnn :3", two=True)])
+    assert texts(dedup.recent) == ["hope this roadtripp is gonna be funnn :3"]
+
+
+def test_a_fading_wrapped_line_read_with_a_hole_is_not_a_new_line():
+    """#685, 2026-11-30 19:49: 10 s after the line, both its rows read badly as it faded."""
+    dedup = Dedup()
+    whole = "honey is not vegan noooooooooooooo"
+    new, _ = dedup.update(100.0, [rows(whole, two=True)])
+    again, improved = dedup.update(110.0, [rows("hor nooooooc", two=True)])
+    assert (len(new), again, improved) == (1, [], []) and texts(dedup.recent) == [whole]
+
+
+def test_two_lines_that_only_start_and_end_alike_stay_two():
+    dedup = Dedup()
+    first, _ = dedup.update(100.0, [rows("hey guys gg")])
+    second, _ = dedup.update(102.0, [rows("hello everyone that was a good one gg", two=True)])
+    third, _ = dedup.update(104.0, [rows("hope you all have fun :3", "Pickle", two=True)])
+    late, _ = dedup.update(140.0, [rows("hope this roadtri funnn :3", two=True)])
+    assert [len(x) for x in (first, second, third, late)] == [1, 1, 1, 1]
+    longer, _ = dedup.update(150.0, [rows("see you in the arctic ice", "Bo", two=True)])
+    assert len(longer) == 1

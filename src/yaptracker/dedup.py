@@ -170,6 +170,26 @@ def _begins(text: str, start: str) -> bool:
     return len(start) >= PART_MIN and fuzz.ratio(text[: len(start)], start) >= NEAR_PREFIX
 
 
+HOLE_TAIL = 75  # fuzzy ratio: the end of the cut reading is the end of the whole line
+
+
+def _holed(short: str, long: str) -> bool:
+    """`short` is `long` with a piece missing in the middle (#685): a line that wraps, its
+    first row read cut and its second row whole ("hope this roadtri funnn :3" of "hope this
+    roadtripp is gonna be funnn :3"), or both read badly while it fades. The last letter before
+    the hole is often half a letter; the end may be a letter off."""
+    words = short.split()
+    if long.startswith(short[:-1]):
+        return False  # cut at the end, no hole: _part_of's rules ("nice", then "nice shot")
+    for n in range(1, len(words)):
+        head, tail = " ".join(words[:n])[:-1], " ".join(words[n:])
+        if (len(head) >= 2 and len(tail) >= PART_MIN and len(head) + len(tail) + 4 <= len(long)
+                and long.startswith(head)
+                and fuzz.ratio(long[-len(tail):], tail) >= HOLE_TAIL):  # fmt: skip
+            return True
+    return False
+
+
 def _plain(text: str) -> str:
     """The text without its "◇" marks, to compare readings of one line."""
     return " ".join(text.replace(GLYPH, " ").split())
@@ -367,6 +387,15 @@ class Dedup:
                     if _stored(whole.best) != before and whole not in improved:
                         improved.append(whole)
                 continue
+            if (holed := self._holed_of(line, ts)) is not None:
+                # the same line with a hole in one reading (#685): never a second line
+                if len(_folded(line.text)) > len(_folded(holed.best.text)):
+                    before = _stored(holed.best)
+                    holed.add(line)
+                    holed.whole = key(line)  # the whole one wins, however often the cut was read
+                    if _stored(holed.best) != before and holed not in improved:
+                        improved.append(holed)
+                continue
             yap = Yap(next(self.ids), ts)
             yap.add(line)
             new.append(yap)
@@ -481,6 +510,23 @@ class Dedup:
                 continue
             short, long = sorted((_folded(_GLUED.sub("", said.text)), text), key=len)
             if len(short.split()) >= 3 and long.startswith(short + " "):
+                return yap
+        return None
+
+    def _holed_of(self, line: ChatLine, ts: float) -> "Yap | None":
+        """A fresh line by a similar name that is this row with a hole in it, or the other way
+        round (#685). Only where the whole one covers two rows: that is where the hole comes
+        from."""
+        text = _folded(line.text)
+        for yap in reversed(self.recent):
+            said = yap.best
+            # typed chat only: callouts are fixed texts that start and end alike ("Enemy Roadhog
+            # at Low Health!" / "... at Critical Health!")
+            if (line.kind != "message" or said.kind != line.kind or ts - yap.first_seen > WRAP_S
+                    or not _same_speaker(said.speaker, line.speaker)):  # fmt: skip
+                continue
+            other = _folded(said.text)
+            if (_wraps(line) and _holed(other, text)) or (_wraps(said) and _holed(text, other)):
                 return yap
         return None
 

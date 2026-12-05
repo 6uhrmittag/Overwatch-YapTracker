@@ -610,6 +610,12 @@ class ChatReader:
         earlier = [text_key(m.hero or m.speaker_raw, m.text) for m in far]
         self._near = [(k, len(m.text.split())) for k, m in zip(stored + earlier, near + far,
                                                                strict=True)]  # fmt: skip
+        # A line corrected by the AI or by hand is still the line OCR read (#685): its first
+        # reading counts as stored too, so the row isn't stored again as OCR reads it.
+        stored += [text_key(m.hero or m.speaker_ocr or m.speaker_raw, m.original_text)
+                   for m in near if m.original_text]  # fmt: skip
+        earlier += [text_key(m.hero or m.speaker_ocr or m.speaker_raw, m.original_text)
+                    for m in far if m.original_text]  # fmt: skip
         self._far_like = set()
         found = []
         for line in rows:
