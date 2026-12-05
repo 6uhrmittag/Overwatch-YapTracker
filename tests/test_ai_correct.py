@@ -406,6 +406,7 @@ def test_near_miss_names_come_from_players_worth_trusting(tmp_path):
                           player_id=regular)  # fmt: skip
     store.add_message(ts=300.0, channel="match", speaker_raw="Plp", text="hi", player_id=one_off)
     assert store.trusted_names() == ["Pip"]
+    assert store.names_read_often() == ["Pip"]  # the spelling itself, read 3 times (#685)
     store.close()
 
 
@@ -461,6 +462,8 @@ def test_the_ais_name_is_only_taken_for_a_name_we_trust():
     assert "a player we know" in keep("Pickle", "Pip", names)  # both known: OCR's stays
     assert "a player we know" in keep("Pickle", "NoodleBonk", names)  # nor does it become me
     assert keep("pip", "Pip", names) is None  # capitals only
+    often = ai_correct.Names(names.own, names.trusted | {"oonpebble"}, names.role)
+    assert keep("oonPebble", "MoonPebble", often) is None  # misread often, still the crew
     assert keep("Pip", "Pip", names) is None and keep(None, "Pip", names) is None
 
 

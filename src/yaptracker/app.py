@@ -329,7 +329,10 @@ def _ai_names():
     identity = config.identity()
     return ai_correct.Names(
         own=frozenset(clean(name).lower() for name in identity.me + identity.crew),
-        trusted=frozenset(clean(name).lower() for name in runtime.store.trusted_names()),
+        trusted=frozenset(
+            clean(name).lower()
+            for name in (runtime.store.trusted_names() + runtime.store.names_read_often())
+        ),
         role=identity.role,
     )
 

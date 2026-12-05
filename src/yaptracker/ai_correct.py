@@ -269,8 +269,9 @@ def worse_text(ocr: str, ai: str) -> str | None:
 @dataclass(frozen=True)
 class Names:
     """The names a corrected speaker is checked against, lower case: the own and crew names as
-    set in Settings and the players worth trusting (`Store.trusted_names`; not every name:
-    OCR's misreading is a player or an alias itself by the time the AI answers). `role` says
+    set in Settings and the names worth trusting (`Store.trusted_names` and the spellings
+    OCR read on a few lines, `Store.names_read_often`; not every name: OCR's misreading is a
+    player or an alias itself by the time the AI answers). `role` says
     who is me or crew, misread a little too."""
 
     own: frozenset[str] = frozenset()
@@ -290,6 +291,8 @@ def name_to_keep(ocr: str | None, ai: str | None, names: Names) -> str | None:
         return None  # capitals only: the same player
     if was in names.own:
         return "an own or crew name is never changed"
+    if now in names.own and names.role(ocr):
+        return None  # a misread own or crew name, however often OCR read it that way
     if was in names.trusted:
         return "OCR read a player we know"
     if now in names.own or now in names.trusted:

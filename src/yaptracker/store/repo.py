@@ -644,6 +644,16 @@ class Store:
         )  # fmt: skip
         return [name for (name,) in rows]
 
+    def names_read_often(self, lines: int = 3) -> list[str]:
+        """Spellings OCR itself read on a few lines (#685): a name the AI may not replace,
+        also when it is only an alias (the player is shown under another spelling)."""
+        rows = self._read(
+            "SELECT COALESCE(speaker_ocr, speaker_raw) AS name FROM live_messages "
+            "WHERE channel != 'system' AND COALESCE(speaker_ocr, speaker_raw) IS NOT NULL "
+            "GROUP BY name HAVING COUNT(*) >= ?", (lines,)
+        )  # fmt: skip
+        return [name for (name,) in rows]
+
     def drop_player_if_unused(self, player_id: int) -> bool:
         """A player nothing points to any more (no line, notes or verdict) goes (#637)."""
         return bool(self._write_count(
