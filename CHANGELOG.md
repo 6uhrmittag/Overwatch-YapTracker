@@ -4,6 +4,17 @@ What changed in YapTracker, newest first, in plain words. Every merge is a pre-r
 
 ## v1.2: on the way to v1.2.0
 
+### 2026-12-06 · Two stray test pictures out of the repo (#685)
+- Behind the scenes: two blank test pictures that slipped into the last change are removed.
+
+### 2026-12-06 · AI correction and wrapped lines: fixes from a second look (#685)
+- A short line typed after a long one by the same player is never taken for a broken reading of it.
+- A line you deleted is not sent to the AI.
+- A system line is corrected whole or not at all, so its name and its text always agree.
+
+### 2026-12-06 · Wrapped lines and stored ◇: two small safeguards (#676)
+- Behind the scenes: where scenery read as tall rows distorts a frame, two close messages are told apart by their icon again; the one-time ◇ check leaves lines the AI read alone.
+
 ### 2026-12-06 · Fewer made-up ◇ after a line (#622)
 - A bright patch of the map right behind the end of a line is no longer taken for an icon. Lines already stored with such a ◇ are checked once more at the next start.
 
