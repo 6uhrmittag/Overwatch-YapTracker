@@ -32,7 +32,7 @@ from yaptracker import ai_translate, glyphs, icons, images
 from yaptracker.ai_translate import PROVIDER, URL, Spend
 from yaptracker.capture.source import Region
 from yaptracker.days import day_of
-from yaptracker.dedup import _folded
+from yaptracker.dedup import _folded, _same_speaker
 from yaptracker.glyphs import GLYPH
 from yaptracker.identity import clean
 from yaptracker.ocr.engine import OcrLine
@@ -496,27 +496,46 @@ class Worker:
                 self._flying = None
 
     def _repeats(self, message, speaker: str | None, text: str) -> bool:
-        """The AI reads this row as a line the same speaker said seconds before (#691): the row
+        """The AI reads this row as a line the same speaker typed seconds before (#691): the row
         is that line read once more as it faded ("hor nooooooc" for "honey is not vegan
         noooo"), and writing the AI's text into it would make the line stand twice. OCR's
-        reading stays. A longer line can't be a second message by chance: the row is hidden
-        (as Delete does, and said in the log); a short one ("gg", "gg") is left as it is."""
-        if _folded(text) == _folded(message.text):
-            return False  # the name or an icon changed, not the words: no new repeat
+        reading stays. Where OCR read nonsense and the line is long enough not to be a second
+        "gg" by chance, the row is hidden (as Delete does, said in the log); a row OCR nearly
+        read right may be the same words typed twice and stays as it is.
+        Typed chat only: a callout said twice is two callouts, and so are system lines."""
 
-        def words(of: str | None) -> str:  # repeated letters as one: nobody counts 14 o's
-            return _REPEAT.sub(r"\1", _folded(of or ""))
+        def words(of: str) -> str:  # repeated letters as one: nobody counts 14 o's
+            return _REPEAT.sub(r"\1", _folded(of))
 
         said = words(text)
+        if (
+            message.hero or message.channel == "system" or not said or said == words(message.text)
+        ):  # the name or an icon changed, not the words
+            return False
         for other in self._store.lines_since(message.ts - REPEAT_S):
-            if (other.id >= message.id or other.match_id != message.match_id
-                    or other.channel != message.channel or other.speaker_raw != speaker
-                    or not self._store.is_live(other.id)
-                    or said not in (words(other.text), words(other.original_text))):  # fmt: skip
+            same = (
+                other.speaker_raw == speaker
+                or _same_speaker(other.speaker_raw, speaker)
+                or (other.player_id is not None and other.player_id == message.player_id)
+            )
+            texts = [other.text] + ([other.original_text] if other.original_text else [])
+            if (other.id == message.id or other.ts > message.ts or not same or other.hero
+                    or other.match_id != message.match_id or other.channel != message.channel
+                    or said not in map(words, texts)
+                    or not self._store.is_live(other.id)):  # fmt: skip
                 continue
             self.refused += 1
-            if len(said) >= REPEAT_LETTERS and len(said.split()) >= REPEAT_WORDS:
+            letters = len(said.replace(" ", ""))
+            nonsense = fuzz.ratio(words(message.text), said) < SAME_WORD
+            now = self._store.message(message.id)
+            untouched = now is not None and now.edited_at is None and (
+                now.speaker_raw, now.text) == (message.speaker_raw, message.text)  # fmt: skip
+            if (untouched and nonsense and letters >= REPEAT_LETTERS
+                    and len(said.split()) >= REPEAT_WORDS):  # fmt: skip
                 self._store.delete_message(message.id, time.time())
+                if message.player_id is not None and message.player_id != other.player_id:
+                    self._store.set_message_player(message.id, None)
+                    self._orphan(message.player_id)  # the player only its misread name made
                 log.info("correct: line %s hidden: the AI reads it as line %s once more",
                          message.id, other.id)  # fmt: skip
                 self._saved(message.id)
