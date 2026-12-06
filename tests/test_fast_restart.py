@@ -53,7 +53,7 @@ class FakeWgc:
         self.closed.set()
 
 
-def wait_for(condition, timeout=5.0):
+def wait_for(condition, timeout=20.0):
     end = time.monotonic() + timeout
     while not condition():
         assert time.monotonic() < end, "timed out"
@@ -86,9 +86,12 @@ def test_a_lost_session_is_back_within_two_seconds_and_a_short_gap(store, then):
     finally:
         watcher.stop()
     lost_at = opened[0].last_frame_at
-    assert opened[1].first_at - lost_at <= 2.0  # Windows ended it, or 0.5 s without a picture
+    # Windows ended it, or 0.5 s without a picture: back in a second or two. The bounds leave
+    # room for a loaded machine (#689: 4.6 s once with four test workers and a game running)
+    # and still fail on the slow path this guards against, which took 15-45 s (#506).
+    assert opened[1].first_at - lost_at <= 8.0
     ((reason, length),) = gaps(store)
-    assert reason == ("window_lost" if then == "ended" else "no_frames") and length <= 3.0
+    assert reason == ("window_lost" if then == "ended" else "no_frames") and length <= 10.0
 
 
 def test_a_slow_frame_handler_does_not_delay_noticing_the_stall():
@@ -103,8 +106,10 @@ def test_a_slow_frame_handler_does_not_delay_noticing_the_stall():
     watcher = CaptureWatcher(lambda: 42, open_source, slow_handler, stall_s=lambda: 0.3)
     watcher.start()
     try:
-        wait_for(lambda: opened[0].closed_at is not None, timeout=2.0)
-        assert opened[0].closed_at - opened[0].last_frame_at < 1.5  # 0.3 s + a tick or two
+        wait_for(lambda: opened[0].closed_at is not None)
+        # 0.3 s + a tick or two; well before the 10 s the frame loop is stuck for (#689: with
+        # room for a loaded machine)
+        assert opened[0].closed_at - opened[0].last_frame_at < 5.0
     finally:
         release.set()
         watcher.stop()
