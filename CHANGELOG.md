@@ -4,6 +4,9 @@ What changed in YapTracker, newest first, in plain words. Every merge is a pre-r
 
 ## v1.2: on the way to v1.2.0
 
+### 2026-12-06 · Fewer made-up ◇ after a line (#622)
+- A bright patch of the map right behind the end of a line is no longer taken for an icon. Lines already stored with such a ◇ are checked once more at the next start.
+
 ### 2026-12-05 · Long lines that wrap are read whole more often (#676)
 - The second row of a long message is joined to its first row also where the picture behind the chat has the text's colour (orange match chat over an orange wall), and where the row has a bracket or a tall letter. Before, the line was often stored cut, with its end as a stray row.
 
