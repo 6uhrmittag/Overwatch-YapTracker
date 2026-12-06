@@ -196,7 +196,9 @@ def _holed(short: str, long: str) -> bool:
 def marks_name(speaker: str | None) -> bool:
     """A name without a letter or digit (#686): tiny marks OCR reads as "°", "." or not at all
     ("?"), now one way and now the other."""
-    return bool(speaker) and not any(ch.isalnum() for ch in speaker)
+    if not speaker:
+        return False
+    return not any(ch.isalnum() for ch in speaker)
 
 
 def _plain(text: str) -> str:
