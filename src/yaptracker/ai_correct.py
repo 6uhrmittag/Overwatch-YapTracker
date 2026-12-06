@@ -362,6 +362,8 @@ def judged(row: str, ocr_speaker: str | None, ocr_text: str, system: bool,
 SETTLE_S = 4.0
 QUEUE_MAX = 60  # lines waiting at most; a flood drops the oldest (they stay as OCR read them)
 SUMMARY_EVERY = 20  # lines sent between two summary lines in the log
+REPEAT_S = 20.0  # a row read as a line said this shortly before is that line again (#691)
+REPEAT_LETTERS, REPEAT_WORDS = 12, 3  # from this length on it can't be a second "gg" by chance
 SENDS = 3  # requests for one line at most: a line that keeps changing is left to OCR (#696)
 
 
@@ -493,6 +495,37 @@ class Worker:
             with self._lock:
                 self._flying = None
 
+    def _repeats(self, message, speaker: str | None, text: str) -> bool:
+        """The AI reads this row as a line the same speaker said seconds before (#691): the row
+        is that line read once more as it faded ("hor nooooooc" for "honey is not vegan
+        noooo"), and writing the AI's text into it would make the line stand twice. OCR's
+        reading stays. A longer line can't be a second message by chance: the row is hidden
+        (as Delete does, and said in the log); a short one ("gg", "gg") is left as it is."""
+        if _folded(text) == _folded(message.text):
+            return False  # the name or an icon changed, not the words: no new repeat
+
+        def words(of: str | None) -> str:  # repeated letters as one: nobody counts 14 o's
+            return _REPEAT.sub(r"\1", _folded(of or ""))
+
+        said = words(text)
+        for other in self._store.lines_since(message.ts - REPEAT_S):
+            if (other.id >= message.id or other.match_id != message.match_id
+                    or other.channel != message.channel or other.speaker_raw != speaker
+                    or not self._store.is_live(other.id)
+                    or said not in (words(other.text), words(other.original_text))):  # fmt: skip
+                continue
+            self.refused += 1
+            if len(said) >= REPEAT_LETTERS and len(said.split()) >= REPEAT_WORDS:
+                self._store.delete_message(message.id, time.time())
+                log.info("correct: line %s hidden: the AI reads it as line %s once more",
+                         message.id, other.id)  # fmt: skip
+                self._saved(message.id)
+            else:
+                log.info("correct: line %s keeps OCR's text (it would repeat line %s)",
+                         message.id, other.id)  # fmt: skip
+            return True
+        return False
+
     def _ask(self, message_id: int, png: bytes) -> Correction | None:
         """The AI's answer for the line, or None when it isn't asked or its answer is stale:
         the reader said "not now" (the kept picture shows an older reading, #696) since the
@@ -555,6 +588,8 @@ class Worker:
         speaker, text = found.speaker, found.text
         if (speaker, glyphs.unnamed(text)) == (message.speaker_raw, glyphs.unnamed(message.text)):
             return  # the AI read what OCR read: nothing to change
+        if self._repeats(message, speaker, text):
+            return
         if not self._store.ai_correct_message(message.id, text=text, speaker_raw=speaker,
                                               has_glyphs=glyphs.has_glyphs(text),
                                               ts=time.time(),

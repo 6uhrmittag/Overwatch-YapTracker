@@ -678,3 +678,39 @@ def test_an_answer_to_a_picture_the_reader_called_stale_meanwhile_is_dropped(tmp
         w.handle(ai_correct.Waiting(mid, 100.0, frozenset({"wrapped"}), 0.0))
     assert slow.sent == ai_correct.SENDS
     store.close()
+
+
+def test_a_row_the_ai_reads_as_the_line_said_just_before_is_that_line_again(tmp_path, caplog):
+    """#691, 2026-11-30 19:49: the fading line was read as garbage and stored as a new row;
+    the AI then wrote the whole line into it, and the message stood twice."""
+    store, first = stored(tmp_path, text="honey is not vegan noooooooooooooo", speaker="Pip")
+    garbage = store.add_message(ts=110.0, channel="match", speaker_raw="Pip", text="hor nooooooc")
+    saved = []
+    w = worker(tmp_path, store, "[Pip]: honey is not vegan! nooooooooooooo", saved=saved)
+    with caplog.at_level("INFO", logger="yaptracker.ai_correct"):
+        w.handle(ai_correct.Waiting(garbage, 110.0, frozenset({"readings disagree"}), 0.0))
+    live = [m.text for m in store.lines_since(0.0) if store.is_live(m.id)]
+    assert live == ["honey is not vegan noooooooooooooo"] and saved == [garbage]
+    assert f"line {garbage} hidden: the AI reads it as line {first} once more" in caplog.text
+    assert store.message(garbage).text == "hor nooooooc"  # hidden as it was read, not rewritten
+    store.close()
+
+
+def test_short_repeats_and_other_peoples_lines_stay_two(tmp_path):
+    store, first = stored(tmp_path, text="gg", speaker="Pip")
+    again = store.add_message(ts=105.0, channel="match", speaker_raw="Pip", text="og")
+    other = store.add_message(ts=106.0, channel="match", speaker_raw="Bo",
+                              text="honey is not vegen noooo")  # fmt: skip
+    late = store.add_message(ts=200.0, channel="match", speaker_raw="Pip",
+                             text="gg wp everyone that waz fun")  # fmt: skip
+    store.add_message(ts=150.0, channel="match", speaker_raw="Pip",
+                      text="gg wp everyone that was fun")  # fmt: skip
+    for mid, row in ((again, "[Pip]: gg"), (other, "[Bo]: honey is not vegan noooo"),
+                     (late, "[Pip]: gg wp everyone that was fun")):  # fmt: skip
+        w = worker(tmp_path, store, row)
+        w.handle(ai_correct.Waiting(mid, 100.0, frozenset({"very short"}), 0.0))
+    assert all(store.is_live(mid) for mid in (first, again, other, late))
+    assert store.message(again).text == "og"  # a real second "gg", misread: kept, not a copy
+    assert store.message(other).text == "honey is not vegan noooo"  # nobody said it before
+    assert store.message(late).text == "gg wp everyone that was fun"  # 50 s later: a new line
+    store.close()
