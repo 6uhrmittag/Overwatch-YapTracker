@@ -22,10 +22,15 @@ from yaptracker.sizes import FolderSizes
 
 CAP_BYTES = 2_000_000_000
 PAD = 2  # px above and below the line's box, so outlines stay whole
-# A name OCR can't read is tiny marks above and below the brackets (#686): this much more of
-# the picture keeps them in it, for telling such names apart later (#699). Rows are 34 px and
-# more apart from middle to middle (#676), so the rows around stay out.
-MARKS_PAD = 6
+# A name OCR can't read is tiny marks above and below the brackets (#686): a little more of
+# the picture keeps them in it, for telling such names apart later (#699). A fifth of the row's
+# height, so the rows around stay out at every resolution: rows are 1.3 heights and more apart
+# from middle to middle (#676), which leaves 0.3 between two boxes.
+MARKS_PAD = 0.2
+
+
+def marks_pad(row_height: int) -> int:
+    return max(PAD, round(MARKS_PAD * row_height))
 
 
 def row(image: np.ndarray, box: Region, pad: int = PAD) -> np.ndarray:
