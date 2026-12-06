@@ -348,6 +348,10 @@ def judged(row: str, ocr_speaker: str | None, ocr_text: str, system: bool,
             why := worse_text(ocr_text, got.text)) is not None:  # fmt: skip
         got.refused.append(("text", why))
         got.text = ocr_text
+    if system and got.refused:
+        # A system line carries its name in its text: half an answer would leave the two
+        # saying different names. All of it or none.
+        return Judged(skip=f"system line, {got.refused[0][1]}")
     return got
 
 
@@ -464,8 +468,12 @@ class Worker:
         message = self._store.message(waiting.message_id)
         if message is None or message.edited_at is not None or message.ai_corrected_at:
             return  # gone, fixed by hand meanwhile, or done
+        if not self._store.is_live(message.id):
+            return  # deleted: its picture goes nowhere any more
         if two_lines(message.text):
             log.info("correct: line %s not sent, two speakers in it", message.id)
+            with self._lock:
+                self._asked.discard(message.id)  # a clean reading later may still be sent
             return
         path = self._picture(message.id, message.ts)
         picture = images.read(path) if path is not None else None
@@ -498,6 +506,9 @@ class Worker:
                                               was=(message.speaker_raw, message.text)):  # fmt: skip
             # fixed by hand, or read anew by OCR, while the AI was reading: the new reading
             # waits its turn, with the reasons this one had (a hand edit is never sent)
+            now = self._store.message(message.id)
+            if now is None or now.edited_at is not None or not self._store.is_live(message.id):
+                return  # fixed by hand or deleted: never sent again
             with self._lock:
                 self._asked.discard(message.id)
             self.submit(message.id, waiting.ts, set(waiting.why))
