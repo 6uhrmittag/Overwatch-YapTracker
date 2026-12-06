@@ -34,3 +34,6 @@ Thumbs.db
 .claude/settings.local.json
 # worktrees of parallel agents (v1.3): each a full checkout
 .claude/worktrees/
+
+# probe scripts run from the repo root leave these (two got committed once, #697)
+/tmp*/
