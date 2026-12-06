@@ -2,12 +2,12 @@
 
 import sqlite3
 import threading
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import cast
 
-from yaptracker import days, hero_switches, paths
+from yaptracker import days, glyphs, hero_switches, paths
 from yaptracker.parser import UNREADABLE
 from yaptracker.store.db import connect, copy_to
 
@@ -451,6 +451,10 @@ class Store:
             (display_name, ts, ts),
         )
 
+    def player_name(self, player_id: int) -> str | None:
+        rows = self._read("SELECT display_name FROM players WHERE id = ?", (player_id,))
+        return rows[0][0] if rows else None
+
     def add_alias(self, player_id: int, alias: str) -> None:
         self._write(
             "INSERT OR IGNORE INTO player_aliases (player_id, alias) VALUES (?, ?)",
@@ -686,6 +690,128 @@ class Store:
     def delete_message(self, message_id: int, ts: float) -> None:
         """Hidden everywhere from now on, kept in the table (#227)."""
         self._write("UPDATE chat_messages SET deleted_at = ? WHERE id = ?", (ts, message_id))
+
+    def apply_fixes(
+        self, actions: list[dict], ts: float, role: Callable[[str | None], str | None]
+    ) -> tuple[list[tuple[bool, str]], list[int]]:
+        """A list of fixes to stored lines, all or none (#685): (changed?, what was done) line
+        by line, and the lines whose speaker is new (the caller links their player).
+
+        {"do": "fix", "id", "was": [speaker, text], "text"?, "speaker"?, "ocr_text"?, "after"?}:
+        a new text and/or speaker; ocr_text: the text is OCR's own again; after: it stands
+        behind that line (see _put_after). The AI's mark goes when neither
+        name nor text is the AI's any more; another text on a line the AI never read counts as
+        fixed by hand (its old text kept, never read over).
+        {"do": "delete", "id", "was": [speaker, text]}: hidden, as Delete in the app does.
+        {"do": "add", "after": id, "speaker", "text"}: a line right after that one.
+        Each is skipped, and said so, when the line is no longer what `was` says, was fixed by
+        hand or deleted: a second run changes nothing. `cleanups.checked` has seen the list."""
+        said: list[tuple[bool, str]] = []
+        relink: list[int] = []
+        with self._lock:
+            conn = self._conn
+            conn.execute("BEGIN")
+            try:
+                for action in actions:
+                    if action["do"] == "add":
+                        new_id, line = self._add_after(action, role)
+                        said.append((new_id is not None, line))
+                        relink += [new_id] if new_id is not None else []
+                    elif action["do"] in ("fix", "delete"):
+                        changed, line = self._fix(action, ts, role)
+                        said.append((changed, line))
+                        if "speaker" in action and "skipped" not in line:
+                            relink.append(action["id"])  # also when it was done before
+                conn.execute("COMMIT")
+            except BaseException:
+                conn.execute("ROLLBACK")
+                raise
+        return said, relink
+
+    def _fix(self, action: dict, ts: float, role: Callable[[str | None], str | None]
+             ) -> tuple[bool, str]:  # fmt: skip
+        """One fix or delete (inside apply_fixes' transaction, the lock held)."""
+        conn, line_id = self._conn, action["id"]
+        row = conn.execute(
+            "SELECT speaker_raw, text, edited_at, deleted_at, ai_corrected_at, original_text, "
+            "speaker_ocr FROM chat_messages WHERE id = ?", (line_id,)
+        ).fetchone()  # fmt: skip
+        was = tuple(action["was"])
+        text, speaker = action.get("text", was[1]), action.get("speaker", was[0])
+        if row is None or row[2] is not None or row[3] is not None:
+            return False, f"{line_id}: skipped (gone, deleted or fixed by hand)"
+        if action["do"] == "fix" and row[:2] == (speaker, text):
+            if self._put_after(action):  # only its place was left to do
+                return True, f"{line_id}: moved behind {action['after']}"
+            return False, f"{line_id}: already done"
+        if row[:2] != was:
+            return False, f"{line_id}: skipped (the line changed since the list)"
+        if action["do"] == "delete":
+            conn.execute("UPDATE chat_messages SET deleted_at = ? WHERE id = ?", (ts, line_id))
+            return True, f"{line_id}: deleted ({action.get('why', 'a repeat')})"
+        ai, original, name_ocr = row[4], row[5], row[6]
+        edited = None
+        if "speaker" in action:
+            name_ocr = None  # OCR's name is the line's name again
+        if action.get("ocr_text"):
+            original = None
+        elif "text" in action and ai is None:
+            edited, original = ts, original if original is not None else was[1]
+        if ai is not None and name_ocr is None and (original is None or original == text):
+            ai, original = None, None  # nothing of the AI's is left: no mark
+        elif ai is not None and original is None:
+            original = text  # the name is still the AI's: the mark stays, with what OCR read
+        conn.execute(
+            f"UPDATE chat_messages SET {_KEEP_TRANSLATION}, text = ?, speaker_raw = ?, "
+            "has_glyphs = ?, role = ?, ai_corrected_at = ?, original_text = ?, speaker_ocr = ?, "
+            "edited_at = ? WHERE id = ?",
+            (*_keep_args(text), text, speaker, int(glyphs.has_glyphs(text)), role(speaker), ai,
+             original, name_ocr, edited, line_id),
+        )  # fmt: skip
+        self._put_after(action)
+        what = [w for w in ("text", "speaker") if w in action]
+        return True, f"{line_id}: {' and '.join(what)} put back"
+
+    def _put_after(self, action: dict) -> bool:
+        """A fix's "after": that line was said before this one, but both were first read in one
+        frame and have one time; this one goes 2 ms behind it, so a line can be added between.
+        True when it moved."""
+        if "after" not in action:
+            return False
+        return bool(self._conn.execute(
+            "UPDATE chat_messages SET ts = (SELECT ts FROM chat_messages WHERE id = ?) + 0.002 "
+            "WHERE id = ? AND ts <= (SELECT ts FROM chat_messages WHERE id = ?)",
+            (action["after"], action["id"], action["after"]),
+        ).rowcount)  # fmt: skip
+
+    def _add_after(self, action: dict, role: Callable[[str | None], str | None]
+                   ) -> tuple[int | None, str]:  # fmt: skip
+        """One line right after another (inside apply_fixes' transaction, the lock held):
+        between that line and the next of its match, as every transcript sorts by time."""
+        conn = self._conn
+        above = conn.execute(
+            "SELECT ts, match_id, channel FROM chat_messages WHERE id = ?", (action["after"],)
+        ).fetchone()
+        if above is None:
+            return None, f"after {action['after']}: skipped (that line is gone)"
+        there = conn.execute(
+            "SELECT 1 FROM chat_messages WHERE match_id IS ? AND speaker_raw IS ? AND text = ? "
+            "AND ABS(ts - ?) < 60 AND deleted_at IS NULL",
+            (above[1], action["speaker"], action["text"], above[0])
+        ).fetchone()  # fmt: skip
+        if there is not None:
+            return None, f"after {action['after']}: already there"
+        later = conn.execute(
+            "SELECT MIN(ts) FROM chat_messages WHERE match_id IS ? AND ts > ?", above[:2][::-1]
+        ).fetchone()[0]
+        at = above[0] + (min(0.001, (later - above[0]) / 2) if later is not None else 0.001)
+        new_id = conn.execute(
+            "INSERT INTO chat_messages (match_id, ts, channel, speaker_raw, text, has_glyphs, "
+            "role) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (above[1], at, above[2], action["speaker"], action["text"],
+             int(glyphs.has_glyphs(action["text"])), role(action["speaker"])),
+        ).lastrowid  # fmt: skip
+        return new_id, f"after {action['after']}: line added"
 
     def restore_message(self, message_id: int) -> None:
         """Undo a delete."""
