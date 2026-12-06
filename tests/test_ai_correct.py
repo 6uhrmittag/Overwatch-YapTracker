@@ -575,9 +575,15 @@ def test_a_system_line_the_parser_doesnt_know_keeps_its_name(tmp_path):
     judged = ai_correct.judged
     assert judged(row + " ◇", "Bo", ocr, system=True).text == row  # no ◇ glued on
     assert judged("[Bo]: hi", "Bo", "[Bo] hl", system=True).text == "[Bo] hi"  # as it's stored
-    # the name in the text is the name that is kept: an unknown spelling isn't taken there either
-    other = judged("[Bu] will be avoided as a teammate for 7 days.", "Bo", ocr, system=True)
-    assert (other.speaker, other.text, other.refused[0][0]) == ("Bo", row, "name")
+    # a system line has its name in its text: all of the answer or none, so the two never
+    # say different names (an unknown name, or a name we trust with a text that is refused)
+    assert "system line" in judged(row.replace("Bo", "Bu"), "Bo", ocr, system=True).skip
+    names = ai_correct.Names(trusted=frozenset({"pip"}))
+    known = judged("[Zed] started playing Overwatch.", "Plp", "[Plp] started playing Overwatch.",
+                   True, lambda: names)  # fmt: skip
+    cut = judged("[Pip] will be avoided", "Pipp", "[Pipp] will be avoided for a week", True,
+                 lambda: names)  # fmt: skip
+    assert known.skip and cut.skip
     # without its brackets, or another row altogether: the answer is skipped
     assert judged("Bo left the game.", "Bo", "[Bo] left the game.", True).skip
     assert judged("[Bo] hi there", None, "You endorsed Pip!", True).skip
@@ -599,4 +605,25 @@ def test_an_answer_with_the_row_below_in_it_is_skipped_name_and_text(tmp_path):
     w = worker(tmp_path, store, "[Pip]: Encore guys [Plp]: hello", names=names)
     w.handle(ai_correct.Waiting(mid, 100.0, frozenset({"wrapped"}), 0.0))
     assert store.message(mid).speaker_raw == "Plp" and w.corrected == 0
+    store.close()
+
+
+def test_a_deleted_line_is_never_sent_and_never_queued_again(tmp_path):
+    """Review of #685: the write failed on a deleted line, and it went back into the queue to
+    be sent every few seconds."""
+    store, mid = stored(tmp_path, text="helo there", speaker="Pip")
+    store.delete_message(mid, 105.0)
+    w = worker(tmp_path, store, "[Pip]: hello there")
+    w.handle(ai_correct.Waiting(mid, 100.0, frozenset({"wrapped"}), 0.0))
+    assert w._corrector.sent == 0 and w._queue == []
+
+    class DeletedMeanwhile(FakeCorrector):
+        def correct(self, png):
+            store.delete_message(other, 106.0)
+            return super().correct(png)
+
+    other = store.add_message(ts=101.0, channel="match", speaker_raw="Pip", text="helo you")
+    w._corrector = DeletedMeanwhile("[Pip]: hello you")
+    w.handle(ai_correct.Waiting(other, 101.0, frozenset({"wrapped"}), 0.0))
+    assert w._queue == [] and store.message(other).ai_corrected_at is None
     store.close()

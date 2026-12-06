@@ -497,6 +497,10 @@ class Dedup:
             cut = _folded(_GLUED.sub("", said.text))
             if len(cut.split()) >= 3 and len(text) > len(cut) and text.startswith(cut):
                 return yap
+            # stored with a hole in it (#685), its whole reading seen above newer lines
+            if (said.kind == "message" and _wraps(line) and _wraps(said)
+                    and line.quality >= GOOD and _holed(cut, text)):  # fmt: skip
+                return yap
         return None
 
     def complete(self, line: ChatLine, yap: Yap) -> None:
@@ -526,9 +530,11 @@ class Dedup:
     def _holed_of(self, line: ChatLine, ts: float | None = None,
                   on_screen: AbstractSet[int] = frozenset()) -> "Yap | None":  # fmt: skip
         """A fresh line by a similar name that is this row with a hole in it, or the other way
-        round (#685). Only where the whole one covers two rows: that is where the hole comes
-        from. Never a line this read shows as itself: two rows of one frame are two lines.
-        No time: a row from the opened chat's history, whenever it was said."""
+        round (#685). Only where both cover two rows: the hole is the end of the first row, so
+        the holed reading has its second row too, and a short one-row line typed after a long
+        one ("gg wp everyone thanks") is never taken for it. Never a line this read shows as
+        itself: two rows of one frame are two lines. With a time, only while the line is on
+        screen; without, a row from the opened chat's history, whenever it was said."""
         text = _folded(line.text)
         for yap in reversed(self.recent):
             if yap.id in on_screen:
@@ -536,12 +542,13 @@ class Dedup:
             said = yap.best
             # typed chat only: callouts are fixed texts that start and end alike ("Enemy Roadhog
             # at Low Health!" / "... at Critical Health!")
-            late = ts is not None and ts - yap.first_seen > WRAP_S
+            late = ts is not None and ts - yap.first_seen > FADE_S
             if (line.kind != "message" or said.kind != line.kind or late
+                    or not (_wraps(line) and _wraps(said))
                     or not _same_speaker(said.speaker, line.speaker)):  # fmt: skip
                 continue
             other = _folded(said.text)
-            if (_wraps(line) and _holed(other, text)) or (_wraps(said) and _holed(text, other)):
+            if _holed(other, text) or _holed(text, other):
                 return yap
         return None
 

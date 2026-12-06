@@ -603,3 +603,28 @@ def test_a_name_nobody_could_read_is_its_own_speaker():
 
     assert text_key("?", "gg wp") != text_key(None, "gg wp")
     assert _same_speaker("?", "?") and not _same_speaker("?", "°°")
+
+
+def test_a_short_line_typed_after_a_long_one_is_never_its_holed_reading():
+    """Review of #685: one row sharing the beginning and the end of a wrapped line by the same
+    player was swallowed, or overwrote it."""
+    pairs = [("we need to group up before we push the point ok", "we need to push the point ok"),
+             ("gg wp all that was a really fun match thanks", "gg wp all thanks")]  # fmt: skip
+    for long, short in pairs:
+        for one, two in ((long, short), (short, long)):
+            dedup = Dedup()
+            first, _ = dedup.update(100.0, [typed(one, two=one is long)])
+            second, improved = dedup.update(108.0, [typed(two, two=two is long)])
+            assert (len(first), len(second), improved) == (1, 1, []), (one, two)
+    dedup = Dedup()  # and a holed reading long after the line has faded is a new row
+    dedup.update(100.0, [typed(WHOLE, two=True)])
+    assert len(dedup.update(115.0, [typed(CUT, two=True)])[0]) == 1
+
+
+def test_a_line_stored_with_a_hole_is_completed_also_above_newer_lines():
+    dedup = Dedup()
+    (holed,), _ = dedup.update(100.0, [typed(CUT, two=True)])
+    dedup.update(102.0, [typed("zz top", "Pickle")])
+    assert dedup.whole_of(typed(WHOLE, two=True)) is holed
+    assert dedup.whole_of(typed(WHOLE, two=True, confidence=0.4)) is None  # a weak reading
+    assert dedup.whole_of(typed(WHOLE)) is None  # one row: not the wrapped line
