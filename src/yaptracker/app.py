@@ -390,6 +390,7 @@ def _start_read_again() -> None:
 def _clean_up_once() -> None:
     """The one-time jobs over stored data; then the players they removed are gone (#458)."""
     from yaptracker.cleanups import (
+        apply_fix_list,
         normalise_places_once,
         remove_empty_lines_once,
         remove_input_hints_once,
@@ -407,6 +408,12 @@ def _clean_up_once() -> None:
     normalise_places_once(runtime.store, paths.backup_dir(), config.places_normalised,
                           config.save_places_normalised)  # fmt: skip
     runtime.players.reload()  # players the clean-ups removed are gone for the matcher (#458)
+    try:  # a hand-made list of fixes in the data folder (#685): never stops the start
+        if apply_fix_list(runtime.store, paths.backup_dir(), paths.data_dir(),
+                          runtime.players.link, config.identity().role):  # fmt: skip
+            runtime.players.reload()
+    except Exception:
+        log.exception("applying the fix list failed")
 
 
 def _close_store() -> None:
