@@ -193,6 +193,16 @@ def _holed(short: str, long: str) -> bool:
     return False
 
 
+def outgrows(new: str, ocr: str, stored: str) -> bool:
+    """A reading that goes on where OCR's earlier one stopped, or fills its hole, and says
+    clearly more than what is stored (#696): the whole of a line an AI correction froze while
+    it was still cut. Glued map capitals never make a reading longer."""
+    whole, cut = _folded(_GLUED.sub("", new)), _folded(_GLUED.sub("", ocr))
+    if len(whole) < len(_folded(stored)) + PART_MIN or len(cut) < PART_MIN:
+        return False
+    return (len(whole) > len(cut) and _begins(whole, cut)) or _holed(cut, whole)
+
+
 def _plain(text: str) -> str:
     """The text without its "◇" marks, to compare readings of one line."""
     return " ".join(text.replace(GLYPH, " ").split())

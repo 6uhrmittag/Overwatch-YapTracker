@@ -400,6 +400,9 @@ class Worker:
         self.corrected = 0  # lines whose reading the AI changed this run
         self.refused = 0  # answers (text or name) kept out because they were worse (#685)
         self._asked: set[int] = set()  # each line goes to the AI once a run, whatever comes back
+        self._again: set[int] = set()  # ...and once more when OCR outgrew the correction (#696)
+        self._flying: int | None = None  # the line whose picture is at the AI right now
+        self._held = False  # the reader said "not now" for it meanwhile: its answer is stale
         self._thread: threading.Thread | None = None
 
     @property
@@ -415,6 +418,8 @@ class Worker:
             return
         with self._lock:
             if message_id in self._asked:
+                if not why and message_id == self._flying:
+                    self._held = True  # its picture is no longer the stored reading's (#696)
                 return
             waiting = [w for w in self._queue if w.message_id != message_id]
             if not why and len(waiting) == len(self._queue):
@@ -423,6 +428,14 @@ class Worker:
                 waiting.append(Waiting(message_id, ts, frozenset(why), self._clock()))
             self._queue = waiting[-QUEUE_MAX:]
         self._wake.set()
+
+    def forget(self, message_id: int) -> None:
+        """OCR read a corrected line longer than the reading the AI saw, and it is OCR's line
+        again (#696): it may be sent once more, with the picture of the whole reading."""
+        with self._lock:
+            if message_id not in self._again:
+                self._again.add(message_id)
+                self._asked.discard(message_id)
 
     def start(self) -> None:
         self._thread = threading.Thread(target=self._run, name="ai correct", daemon=True)
@@ -484,7 +497,16 @@ class Worker:
             return
         with self._lock:
             self._asked.add(message.id)
+            self._flying, self._held = message.id, False
         got = self._corrector.correct(png.tobytes())
+        with self._lock:
+            held, self._flying, self._held = self._held, None, False
+            if held:  # the answer is to a picture of an older reading: the reader asks again
+                self._asked.discard(message.id)
+        if held:
+            log.info("correct: line %s read anew while the AI looked: its answer is dropped",
+                     message.id)  # fmt: skip
+            return
         if got.row is None:
             log.info("correct: line %s not corrected (%s)", message.id, got.error)
             return
