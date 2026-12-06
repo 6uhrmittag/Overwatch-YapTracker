@@ -390,6 +390,10 @@ class Dedup:
                     if _stored(whole.best) != before and whole not in improved:
                         improved.append(whole)
                 continue
+            if (twin := self._marks_twin(line, ts, on_screen)) is not None:
+                # known as that line from now on; the name it was stored with stays
+                twin.match_keys.add(match_key(line))
+                continue
             if (holed := self._holed_of(line, ts, on_screen)) is not None:
                 # the same line with a hole in one reading (#685): never a second line
                 longer = len(_folded(line.text)) > len(_folded(holed.best.text))
@@ -524,6 +528,24 @@ class Dedup:
                 continue
             short, long = sorted((_folded(_GLUED.sub("", said.text)), text), key=len)
             if len(short.split()) >= 3 and long.startswith(short + " "):
+                return yap
+        return None
+
+    def _marks_twin(self, line: ChatLine, ts: float,
+                    on_screen: AbstractSet[int]) -> "Yap | None":  # fmt: skip
+        """A fresh line with the same words whose name is the same unreadable name read the
+        other way (#686): a name of tiny marks comes out as "[°]" in one frame and as "[]" in
+        the next, and a short line ("gg wp") was stored once by "°" and once by "?". Only a
+        name without any letter or digit can be it: "gg" by "?" and "gg" by Bo are two lines."""
+        text = _folded(line.text)
+        for yap in reversed(self.recent):
+            said = yap.best
+            if (yap.id in on_screen or said.kind != line.kind or ts - yap.first_seen > FADE_S
+                    or _folded(said.text) != text):  # fmt: skip
+                continue
+            names = (said.speaker, line.speaker)
+            if UNREADABLE in names and names[0] != names[1] and not any(
+                    ch.isalnum() for name in names for ch in name or "x"):  # fmt: skip
                 return yap
         return None
 

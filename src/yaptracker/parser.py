@@ -187,6 +187,10 @@ def _classify(text: str, confidence: float, box: Region) -> ChatLine:
         said = _STRAY_COLON.sub("", m["text"].strip())
         return replace(line, kind="message", speaker=m["name"], text=said)
     if m := _TYPED_UNREAD.match(text):
+        if ":" not in text[: m.start("text")] and _SYSTEM_PHRASE.match(m["text"]):
+            # "[] started playing Overwatch.": a friend notice about such a player (#686)
+            text = _TRAILING_GLYPH.sub("", text)
+            return replace(line, kind="system", channel="system", speaker=UNREADABLE, text=text)
         said = _STRAY_COLON.sub("", m["text"].strip())
         return replace(line, kind="message", speaker=UNREADABLE, text=said)
     if m := _SYSTEM_NAMED.match(text):

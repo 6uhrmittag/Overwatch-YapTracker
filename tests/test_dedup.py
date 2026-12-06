@@ -628,3 +628,20 @@ def test_a_line_stored_with_a_hole_is_completed_also_above_newer_lines():
     assert dedup.whole_of(typed(WHOLE, two=True)) is holed
     assert dedup.whole_of(typed(WHOLE, two=True, confidence=0.4)) is None  # a weak reading
     assert dedup.whole_of(typed(WHOLE)) is None  # one row: not the wrapped line
+
+
+def test_a_name_of_marks_read_with_and_without_them_is_one_line():
+    """#686: "[°]: gg wp" in one frame, "[]: gg wp" in the next: stored twice before."""
+    for first, second in (("°", "?"), ("?", "°")):
+        dedup = Dedup()
+        new, _ = dedup.update(100.0, [yap("gg wp", first)])
+        again, improved = dedup.update(101.0, [yap("gg wp", second)])
+        third, _ = dedup.update(102.0, [yap("gg wp", second)])  # and it stays known
+        assert (len(new), again, improved, third) == (1, [], [], [])
+        assert new[0].best.speaker == first  # the name it was stored with
+    dedup = Dedup()  # a real name is never the unreadable one
+    dedup.update(100.0, [yap("gg", "Bo")])
+    assert len(dedup.update(101.0, [yap("gg", "?")])[0]) == 1
+    dedup = Dedup()  # nor is a line long gone
+    dedup.update(100.0, [yap("gg wp", "°")])
+    assert len(dedup.update(120.0, [yap("gg wp", "?")])[0]) == 1

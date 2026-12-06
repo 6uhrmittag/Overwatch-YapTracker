@@ -165,3 +165,16 @@ def test_a_save_into_a_month_on_its_way_out_is_skipped(tmp_path):
     pictures._deleting.add("2026-10")  # a clean-up is deleting October right now
     assert pictures.save(5, OCT, demo_chat(), Region(15, 290, 300, 24)) is None
     assert not pictures.path(5, OCT).exists()
+
+
+def test_a_line_with_an_unreadable_name_keeps_a_little_more_of_the_picture():
+    """#686: the name's marks hang above and below the brackets."""
+    import numpy as np
+
+    from yaptracker.capture.source import Region
+    from yaptracker.lines import MARKS_PAD, PAD, row
+
+    image = np.zeros((200, 300, 3), np.uint8)
+    box = Region(10, 100, 200, 26)
+    assert row(image, box).shape[0] == 26 + 2 * PAD
+    assert row(image, box, MARKS_PAD).shape[0] == 26 + 2 * MARKS_PAD < 34 + 26 - 12
