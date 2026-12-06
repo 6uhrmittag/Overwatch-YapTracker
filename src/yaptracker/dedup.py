@@ -193,6 +193,12 @@ def _holed(short: str, long: str) -> bool:
     return False
 
 
+def marks_name(speaker: str | None) -> bool:
+    """A name without a letter or digit (#686): tiny marks OCR reads as "°", "." or not at all
+    ("?"), now one way and now the other."""
+    return bool(speaker) and not any(ch.isalnum() for ch in speaker)
+
+
 def _plain(text: str) -> str:
     """The text without its "◇" marks, to compare readings of one line."""
     return " ".join(text.replace(GLYPH, " ").split())
@@ -217,6 +223,7 @@ class Yap:
     last: ChatLine | None = None  # the reading from the newest frame (its box is on that frame)
     cut: str | None = None  # folded text of a cut reading a longer one completed (#587)
     whole: str | None = None  # key() of a reading seen twice later that completes it (#609)
+    name: str | None = None  # a name of marks, as first stored: later "[]"/"[°]" readings keep it
 
     @property
     def best(self) -> ChatLine:
@@ -302,6 +309,8 @@ class Yap:
         return self.best.quality < GOOD
 
     def add(self, line: ChatLine) -> None:
+        if self.name is not None and line.speaker != self.name and marks_name(line.speaker):
+            line = replace(line, speaker=self.name)  # the same name read the other way (#686)
         k = key(line)
         self.readings[k] += 1
         kept, other = self.lines.get(k), line
@@ -391,8 +400,11 @@ class Dedup:
                         improved.append(whole)
                 continue
             if (twin := self._marks_twin(line, ts, on_screen)) is not None:
-                # known as that line from now on; the name it was stored with stays
+                # known as that line from now on; the name it was stored with stays, however
+                # often the other reading comes. This row is it: the next one isn't.
+                twin.name = twin.best.speaker
                 twin.match_keys.add(match_key(line))
+                on_screen.add(twin.id)
                 continue
             if (holed := self._holed_of(line, ts, on_screen)) is not None:
                 # the same line with a hole in one reading (#685): never a second line
@@ -536,16 +548,21 @@ class Dedup:
         """A fresh line with the same words whose name is the same unreadable name read the
         other way (#686): a name of tiny marks comes out as "[°]" in one frame and as "[]" in
         the next, and a short line ("gg wp") was stored once by "°" and once by "?". Only a
-        name without any letter or digit can be it: "gg" by "?" and "gg" by Bo are two lines."""
-        text = _folded(line.text)
+        name without any letter or digit can be it: "gg" by "?" and "gg" by Bo are two lines.
+        The very same words, in the same channel: "<3" and ":3" fold to the same nothing."""
+        text, plain = _folded(line.text), _plain(line.text).lower()
+        if not text or not marks_name(line.speaker):
+            return None
         for yap in reversed(self.recent):
             said = yap.best
-            if (yap.id in on_screen or said.kind != line.kind or ts - yap.first_seen > FADE_S
-                    or _folded(said.text) != text):  # fmt: skip
+            if (yap.id in on_screen or said.kind != line.kind
+                    or ts - yap.first_seen > self._fade_s
+                    or _plain(said.text).lower() != plain
+                    or "unknown" not in (said.channel, line.channel)
+                    and said.channel != line.channel):  # fmt: skip
                 continue
             names = (said.speaker, line.speaker)
-            if UNREADABLE in names and names[0] != names[1] and not any(
-                    ch.isalnum() for name in names for ch in name or "x"):  # fmt: skip
+            if UNREADABLE in names and names[0] != names[1] and marks_name(said.speaker):
                 return yap
         return None
 

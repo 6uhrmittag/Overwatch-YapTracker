@@ -235,5 +235,12 @@ def test_no_sure_wrap_where_tall_scenery_rows_blew_the_row_height_up():
 def test_a_friend_notice_about_an_unreadable_name_is_a_system_line():
     (line,) = parse([_line("[] started playing Overwatch.", 10)])  # (#686)
     assert (line.kind, line.channel, line.speaker) == ("system", "system", "?")
-    (said,) = parse([_line("[]: started playing with fire", 10)])  # with a colon it is said
-    assert (said.kind, said.speaker) == ("message", "?")
+    for row in (
+        "[]: started playing with fire",
+        "[]; started playing with fire",
+        "[]： left the game lol",
+    ):  # with a colon, however OCR reads it, it is said
+        (said,) = parse([_line(row, 10)])
+        assert (said.kind, said.speaker) == ("message", "?")
+    (weak,) = parse([_line("[] started playing Overwatch.", 10, confidence=0.85)])
+    assert weak.kind == "system"  # the only row in the menu, read weakly: still the notice

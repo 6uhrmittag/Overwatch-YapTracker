@@ -685,7 +685,7 @@ def test_a_line_the_ai_corrected_is_still_stored_as_ocr_read_it(store):
 
 def test_the_picture_of_a_line_by_an_unreadable_name_has_room_for_its_marks(store, tmp_path):
     from yaptracker import images
-    from yaptracker.lines import MARKS_PAD, PAD, LinePictures
+    from yaptracker.lines import PAD, LinePictures, marks_pad
 
     frame = np.full((395, 615, 3), 60, np.uint8)
     pictures = LinePictures(tmp_path / "lines")
@@ -694,4 +694,4 @@ def test_the_picture_of_a_line_by_an_unreadable_name_has_room_for_its_marks(stor
     reader.read_frame(1000.0, frame)
     named, unread = store.messages(tracker.match_id)
     heights = [images.read(pictures.path(m.id, m.ts)).shape[0] for m in (named, unread)]
-    assert unread.speaker_raw == "?" and heights == [24 + 2 * PAD, 24 + 2 * MARKS_PAD]  # (#686)
+    assert unread.speaker_raw == "?" and heights == [24 + 2 * PAD, 24 + 2 * marks_pad(24)]

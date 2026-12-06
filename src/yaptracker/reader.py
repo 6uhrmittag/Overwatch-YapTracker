@@ -29,6 +29,7 @@ from yaptracker.dedup import (
     Yap,
     _plain,
     hero_speaker,
+    marks_name,
     match_key,
     stored_as,
     text_key,
@@ -36,9 +37,9 @@ from yaptracker.dedup import (
 from yaptracker.identity import Identity
 from yaptracker.input_row import without_input
 from yaptracker.later import PER_PICTURE_S, Backlog, Kept, LaterFrames
-from yaptracker.lines import MARKS_PAD, row
+from yaptracker.lines import marks_pad, row
 from yaptracker.ocr.engine import OcrLine
-from yaptracker.parser import UNREADABLE, ChatLine, parse
+from yaptracker.parser import ChatLine, parse
 from yaptracker.reading_mode import AFTER, BEST
 from yaptracker.tidy import TidyMatch, differs
 
@@ -686,7 +687,7 @@ class ChatReader:
                     yap.first_seen,
                     kept.image,
                     yap.last.box,
-                    yap.best.speaker == UNREADABLE,
+                    self._marks_pad(yap),
                 )
                 self._doubt(yap, message_id)  # the after-the-match backlog too (#501, #637)
                 tidy.found += 1
@@ -712,7 +713,7 @@ class ChatReader:
         self._store.update_message(message.id, player_id=self._link(yap), **fields)
         if yap.shows_best():  # its picture from this frame, and only then the AI's look (#685)
             self._save_picture(
-                message.id, message.ts, kept.image, yap.last.box, yap.best.speaker == UNREADABLE
+                message.id, message.ts, kept.image, yap.last.box, self._marks_pad(yap)
             )
             self._doubt(yap, message.id)
         else:  # the picture shows an earlier reading: not now
@@ -827,22 +828,30 @@ class ChatReader:
 
     def _keep_picture(self, yap: Yap, image: np.ndarray) -> None:
         if self._save_picture(self._stored[yap.id], yap.first_seen, image, yap.last.box,
-                              yap.best.speaker == UNREADABLE):  # fmt: skip
+                              self._marks_pad(yap)):  # fmt: skip
             self._pictured.pop(yap.id, None)  # the newest last: the oldest are forgotten
             self._pictured[yap.id] = _plain(yap.last.text)
             for old in list(self._pictured)[:-PICTURED_KEPT]:
                 del self._pictured[old]
 
+    @staticmethod
+    def _marks_pad(yap: Yap) -> int | None:
+        """More room in the picture of a line whose name is marks OCR can't read: they hang
+        above and below the brackets (#686). None: the usual picture."""
+        line = yap.last
+        if not marks_name(yap.best.speaker) or line is None:
+            return None
+        return marks_pad((line.head or line.box).height)
+
     def _save_picture(self, message_id: int, ts: float, image: np.ndarray, box,
-                      marks: bool = False) -> bool:  # fmt: skip
+                      pad: int | None = None) -> bool:  # fmt: skip
         """A line without its picture is still a line (#452); Read again says it has none.
-        True when the picture was kept. marks: the name is marks OCR can't read, hanging above
-        and below the brackets: a little more of the picture keeps them (#686)."""
+        True when the picture was kept."""
         if self._pictures is None:
             return False
         try:
-            if marks:
-                return self._pictures.save(message_id, ts, image, box, MARKS_PAD) is not None
+            if pad is not None:
+                return self._pictures.save(message_id, ts, image, box, pad) is not None
             return self._pictures.save(message_id, ts, image, box) is not None
         except Exception as error:
             side_work.failed("saving a line picture", error)

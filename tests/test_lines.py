@@ -172,9 +172,11 @@ def test_a_line_with_an_unreadable_name_keeps_a_little_more_of_the_picture():
     import numpy as np
 
     from yaptracker.capture.source import Region
-    from yaptracker.lines import MARKS_PAD, PAD, row
+    from yaptracker.lines import PAD, marks_pad, row
 
     image = np.zeros((200, 300, 3), np.uint8)
     box = Region(10, 100, 200, 26)
     assert row(image, box).shape[0] == 26 + 2 * PAD
-    assert row(image, box, MARKS_PAD).shape[0] == 26 + 2 * MARKS_PAD < 34 + 26 - 12
+    assert row(image, box, marks_pad(26)).shape[0] == 26 + 2 * 5
+    # at every size less than the 0.3 row heights that lie between two rows' boxes
+    assert all(PAD <= marks_pad(h) < 0.3 * h for h in (14, 19, 26, 39))
