@@ -738,3 +738,46 @@ def test_a_hand_edit_is_never_reopened(store):
     for t in (1001.0, 1002.0):
         reader.read_frame(t, whole)
     assert store.messages(tracker.match_id)[0].text == "hope this road trip"
+
+
+def corrected_while_cut(store, later, players=None):
+    """A reader whose first frame stored "[MoanPabble]: hope this roadtri", the AI's answer on
+    it (the name only), and `later` as what OCR reads from then on."""
+    cut, then = BLACK.copy(), BLACK.copy()
+    reads = {id(cut): [line("[MoanPabble]: hope this roadtri")], id(then): [line(later)]}
+    reader, tracker = reader_for(store, reads, players=players)
+    reader.read_frame(1000.0, cut)
+    (stored,) = store.messages(tracker.match_id)
+    store.ai_correct_message(stored.id, text="hope this roadtri", speaker_raw="MoonPebble",
+                             has_glyphs=False, ts=1000.5)  # fmt: skip
+    for t in (1001.0, 1002.0, 1003.0):
+        reader.read_frame(t, then)
+    return store.messages(tracker.match_id)[0], stored.id
+
+
+def test_a_reopened_line_keeps_the_name_the_ai_corrected_and_loses_the_old_translation(store):
+    """Review of #696: reopening wrote OCR's misread name and its player back."""
+    from yaptracker.players import PlayerMatcher
+
+    players = PlayerMatcher(store)
+    real = players.link("MoonPebble", 900.0)
+    original = store.ai_correct_message
+
+    def with_player_and_translation(message_id, **kw):  # as the worker and Translate do
+        done = original(message_id, **kw)
+        store.set_message_player(message_id, real)
+        store.set_translation(message_id, "hoffe diese", "EN", "DE")
+        return done
+
+    store.ai_correct_message = with_player_and_translation
+    now, _ = corrected_while_cut(store, "[MoanPabble]: hope this roadtripp is gonna be fun",
+                                 players)  # fmt: skip
+    assert now.text == "hope this roadtripp is gonna be fun" and now.translation is None
+    assert (now.speaker_raw, now.player_id) == ("MoonPebble", real)
+
+
+def test_a_reading_with_another_speakers_row_glued_on_reopens_nothing(store):
+    now, _ = corrected_while_cut(
+        store, "[MoanPabble]: hope this roadtrip is fun [Bo]: thanks a lot"
+    )
+    assert now.text == "hope this roadtri" and now.ai_corrected_at is not None

@@ -632,12 +632,14 @@ class Store:
             return cursor.rowcount == 1
 
     def reopen_for_ocr(self, message_id: int) -> bool:
-        """An AI-corrected line becomes a plain OCR line again (#696): its marks go, so the
-        next `update_message` stores OCR's whole reading. Never a line fixed by hand. True
-        when it was reopened."""
+        """The text of an AI-corrected line is OCR's to write again (#696): the AI's mark goes,
+        so the next `update_message` stores OCR's whole reading, and the translation of the
+        cut text with it. A name the AI corrected stays, with its player (`speaker_ocr` keeps
+        `update_message` off both). Never a line fixed by hand. True when it was reopened."""
         return bool(self._write_count(
             "UPDATE chat_messages SET ai_corrected_at = NULL, original_text = NULL, "
-            "speaker_ocr = NULL WHERE id = ? AND ai_corrected_at IS NOT NULL "
+            + ", ".join(f"{column} = NULL" for column in _TRANSLATION_COLUMNS)
+            + " WHERE id = ? AND ai_corrected_at IS NOT NULL "
             "AND edited_at IS NULL AND deleted_at IS NULL", (message_id,)))  # fmt: skip
 
     def edited_speakers(self, since: float) -> set[str]:

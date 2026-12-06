@@ -652,14 +652,29 @@ def test_an_answer_to_a_picture_the_reader_called_stale_meanwhile_is_dropped(tmp
     store, mid = stored(tmp_path, text="helo there", speaker="Pip")
 
     class NotNowMeanwhile(FakeCorrector):
+        again = False
+
         def correct(self, png):  # the reader: the picture shows an older reading now
             w.submit(mid, 100.0, set())
+            if self.again:  # ...and one frame later it is the stored reading's again
+                w.submit(mid, 100.0, {"wrapped"})
             return super().correct(png)
 
     w = worker(tmp_path, store, "[Pip]: hello there")
-    w._corrector = NotNowMeanwhile("[Pip]: hello there")
+    w._corrector = slow = NotNowMeanwhile("[Pip]: hello there")
     w.handle(ai_correct.Waiting(mid, 100.0, frozenset({"wrapped"}), 0.0))
     assert store.message(mid).ai_corrected_at is None and mid not in w._asked and w._queue == []
     w.submit(mid, 100.0, {"wrapped"})  # the reader, once the picture is the stored reading's
     assert [q.message_id for q in w._queue] == [mid]
+    # the usual order: "not now", then "now" while the request is still out: queued by itself
+    w._queue.clear()
+    slow.again = True
+    w.handle(ai_correct.Waiting(mid, 100.0, frozenset({"wrapped"}), 0.0))
+    assert store.message(mid).ai_corrected_at is None
+    assert [(q.message_id, q.why) for q in w._queue] == [(mid, {"wrapped"})]
+    # and never more than SENDS requests for one line, however often it changes
+    for _ in range(5):
+        w._queue.clear()
+        w.handle(ai_correct.Waiting(mid, 100.0, frozenset({"wrapped"}), 0.0))
+    assert slow.sent == ai_correct.SENDS
     store.close()

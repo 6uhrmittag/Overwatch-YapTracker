@@ -21,6 +21,7 @@ from dataclasses import replace
 import numpy as np
 
 from yaptracker import channels, cpu_parts, glyphs, icons, priority, side_work, top_row
+from yaptracker.ai_correct import two_lines
 from yaptracker.cpu_parts import CPU
 from yaptracker.dedup import (
     FADE_S,
@@ -816,8 +817,8 @@ class ChatReader:
         on a cut reading and a good one now goes on where that stopped, the line is OCR's
         again (#696): the caller stores the whole reading, and the AI may look once more.
         Once a line: no back and forth. Never a line fixed by hand."""
-        if message_id in self._reopened or yap.best.quality < GOOD:
-            return False
+        if message_id in self._reopened or yap.best.quality < GOOD or two_lines(yap.best.text):
+            return False  # (another speaker's row glued on is no whole reading)
         message = message or self._store.message(message_id)
         if (message is None or message.ai_corrected_at is None or message.edited_at is not None
                 or message.original_text is None
