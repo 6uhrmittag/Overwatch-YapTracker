@@ -73,6 +73,44 @@
   .yp-dial span:nth-of-type(3) { bottom: 4px; left: 50%; transform: translateX(-50%); }
   .yp-dial span:nth-of-type(4) { left: 6px; top: 50%; transform: translateY(-50%); }
 
+  /* Hello!: bubbles fly out, most fall, a few come back bright */
+  .yp-bubbles { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px 12px; max-width: 44em; }
+  .yp-bubble { position: relative; padding: 6px 14px; border-radius: 16px 16px 16px 4px; background: #fff; color: var(--yt-night); font-weight: 800; font-size: clamp(14px, 1.7vw, 20px); animation: yp-slam .4s calc(.4s + var(--yp-n) * 70ms) both; }
+  .yp-bubble.is-lost { animation: yp-slam .4s calc(.4s + var(--yp-n) * 70ms) both, yp-drop .7s calc(1.4s + var(--yp-n) * 70ms) cubic-bezier(.5, 0, .9, .5) both; }
+  .yp-slide:has(.yp-bubbles) .yp-line { margin-top: 18px; }
+  .yp-bubble.is-back { background: var(--yp-a); color: var(--yp-ink); box-shadow: 0 0 20px var(--yp-a); }
+
+  /* Your hero: everybody else, small, drifting by */
+  .yp-tags { display: flex; gap: 10px; max-width: 100%; overflow: hidden; white-space: nowrap; mask-image: linear-gradient(90deg, transparent, #000 15% 85%, transparent); }
+  .yp-tag { flex: none; padding: 2px 10px; border: 2px solid rgba(255,255,255,.3); border-radius: 999px; font-size: 14px; font-weight: 700; color: rgba(255,255,255,.55); animation: yp-march 40s linear infinite; }
+
+  /* A podium: second, first, third */
+  .yp-podium { display: flex; align-items: flex-end; justify-content: center; gap: 10px; }
+  .yp-step { width: clamp(120px, 19vw, 240px); box-sizing: border-box; padding: 12px 8px; border-radius: 14px 14px 0 0; background: rgba(255,255,255,.14); border: 3px solid rgba(255,255,255,.3); border-bottom: 0; display: flex; flex-direction: column; justify-content: flex-start; gap: 2px; animation: yp-rise-up .6s both; }
+  .yp-step--1 { height: clamp(110px, 20vh, 170px); background: var(--yp-a); border-color: var(--yp-ink); color: var(--yp-ink); animation-delay: 1s; }
+  .yp-step--2 { height: clamp(80px, 14vh, 120px); animation-delay: .7s; }
+  .yp-step--3 { height: clamp(60px, 10vh, 90px); animation-delay: .4s; }
+  .yp-step-name { font-family: var(--yt-display); font-style: italic; font-weight: 800; font-size: clamp(18px, 2.3vw, 28px); line-height: 1; text-transform: uppercase; overflow-wrap: anywhere; }
+  .yp-step-sub { font-size: 14px; font-weight: 800; opacity: .75; }
+
+  /* Chatty against quiet: two bars race, the loser falls over */
+  .yp-race { display: flex; align-items: flex-end; gap: clamp(24px, 6vw, 80px); height: clamp(130px, 24vh, 210px); }
+  .yp-racer { position: relative; width: clamp(90px, 12vw, 150px); height: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; transform-origin: bottom right; }
+  .yp-racer i { width: 100%; height: calc(100% * var(--yp-v)); border-radius: 12px 12px 0 0; background: var(--yp-a); box-shadow: 0 0 24px color-mix(in srgb, var(--yp-a) 60%, transparent); animation: yp-grow .9s .4s cubic-bezier(.2, .9, .3, 1) both; }
+  .yp-racer.is-loser i { background: rgba(255,255,255,.35); box-shadow: none; }
+  .yp-racer.is-loser { animation: yp-fall .6s 1.6s cubic-bezier(.6, 0, .9, .6) both; }
+  .yp-racer-rate { position: absolute; bottom: 8px; font-family: var(--yt-display); font-style: italic; font-weight: 800; font-size: clamp(22px, 3vw, 38px); color: var(--yt-night); }
+  .yp-racer-name { position: absolute; top: 100%; margin-top: 6px; font-weight: 800; text-transform: uppercase; white-space: nowrap; }
+  .yp-slide:has(.yp-race) .yp-line { margin-top: 26px; }
+
+  /* Tug of war: the knot slides to whoever yaps more */
+  .yp-tug { display: flex; align-items: center; gap: 16px; width: min(100%, 46em); }
+  .yp-tug-side { flex: none; display: flex; flex-direction: column; align-items: center; min-width: 5em; }
+  .yp-tug-name { font-weight: 800; text-transform: uppercase; color: rgba(255,255,255,.75); }
+  .yp-tug-n { font-family: var(--yt-display); font-style: italic; font-weight: 800; font-size: clamp(30px, 5vw, 64px); line-height: 1; }
+  .yp-rope { position: relative; flex: 1; height: 10px; border-radius: 10px; background: repeating-linear-gradient(115deg, #d9b98a 0 8px, #b58e58 8px 16px); box-shadow: 0 3px 0 rgba(0,0,0,.4); }
+  .yp-rope i { position: absolute; top: 50%; left: calc(100% * (1 - var(--yp-v))); width: 34px; height: 34px; margin: -17px 0 0 -17px; border-radius: 50%; background: var(--yp-a); border: 4px solid var(--yp-ink); box-shadow: 0 3px 0 rgba(0,0,0,.45); animation: yp-pull 1.6s .5s cubic-bezier(.3, 1.5, .5, 1) both; }
+
   .yp-shake { animation: yp-shake .5s; }
 }
 
@@ -83,6 +121,11 @@
 }
 @keyframes yp-rise { from { transform: translateY(26px); opacity: 0; } to { transform: none; opacity: 1; } }
 @keyframes yp-grow { from { height: 0; opacity: 0; } }
+@keyframes yp-drop { to { translate: 0 18px; rotate: 14deg; opacity: .3; } }
+@keyframes yp-march { to { transform: translateX(-1200px); } }
+@keyframes yp-rise-up { from { transform: translateY(100%); opacity: 0; } }
+@keyframes yp-fall { to { transform: rotate(82deg); opacity: .55; } }
+@keyframes yp-pull { from { left: 50%; } }
 @keyframes yp-fill { from { width: 0; } to { width: 100%; } }
 @keyframes yp-drift { from { transform: translate(0, 0) scale(1); } to { transform: translate(9vmax, -6vmax) scale(1.25); } }
 @keyframes yp-shake {

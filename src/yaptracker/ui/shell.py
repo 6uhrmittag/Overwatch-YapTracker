@@ -163,7 +163,7 @@ def root() -> None:
     show(VIEWS[0].key)
     if demo.ENABLED and "yapped" in page.request.query_params:  # --dev: localhost:8080/?yapped
         year = yapped_demo.year()
-        yapped_show.show(yapped_slides.build(year), yapped_slides.title(year))
+        yapped_show.show(yapped_slides.build(year, yapped_demo.CREW), yapped_slides.title(year))
     watch_after_update()  # What's new once after an update (#412)
 
     # Paused must be visible from any view and from the taskbar (#20).

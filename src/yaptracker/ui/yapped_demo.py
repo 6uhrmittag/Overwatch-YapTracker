@@ -17,6 +17,8 @@ _HOURS = (120, 40, 6, 0, 0, 0, 0, 0, 0, 0, 10, 14) + (
     330,
 )
 
+CREW = "Biscuit"  # the made-up duo partner
+
 
 def year() -> Yapped:
     return Yapped(
