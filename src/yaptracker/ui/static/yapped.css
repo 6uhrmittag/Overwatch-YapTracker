@@ -137,6 +137,16 @@
   .yp-replay-roll { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; animation: yp-roll calc(var(--yp-lines) * .45s) 1s linear both; }
   .yp-two-lines { display: flex; flex-direction: column; align-items: flex-start; gap: 14px; padding: 16px 20px; border-radius: 12px; background: rgba(13,16,22,.7); box-shadow: 0 0 0 3px rgba(255,255,255,.15); }
 
+  /* The personality card: a reel of all ten names, then yours flips in */
+  .yp-card { --yp-ch: clamp(230px, 40vh, 340px); position: relative; width: min(92%, 560px); min-height: var(--yp-ch); box-sizing: border-box; padding: 22px 26px 26px; border: 5px solid var(--yt-night); border-radius: 26px; background: var(--yp-card); color: var(--yt-night); box-shadow: 0 10px 0 rgba(0,0,0,.45), 0 0 70px color-mix(in srgb, var(--yp-card) 55%, transparent); rotate: -2deg; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+  .yp-reel { position: absolute; inset: 0; display: flex; justify-content: center; align-items: flex-start; overflow: hidden; background: var(--yt-night); color: #fff; animation: yp-reel-out .3s 2.5s both; }
+  .yp-reel-roll { display: flex; flex-direction: column; align-items: center; gap: 18px; font-family: var(--yt-display); font-style: italic; font-weight: 800; font-size: clamp(26px, 4vw, 46px); text-transform: uppercase; white-space: nowrap; animation: yp-reel 2.6s cubic-bezier(.15, .6, .25, 1) both; }
+  .yp-card-face { width: 100%; display: flex; flex-direction: column; align-items: center; gap: 6px; animation: yp-flip .7s 2.6s cubic-bezier(.2, 1.4, .4, 1) both; }
+  .yp-card-emoji { font-size: clamp(64px, 12vh, 110px); line-height: 1.05; font-family: "Segoe UI Emoji", "Noto Color Emoji", sans-serif; }
+  .yp-card-name { font-family: var(--yt-display); font-style: italic; font-weight: 800; font-size: clamp(34px, 5.6vw, 64px); line-height: .95; text-transform: uppercase; text-wrap: balance; }
+  .yp-card-roast { font-size: clamp(17px, 2.1vw, 24px); font-weight: 800; opacity: .85; }
+  @media (prefers-reduced-motion: reduce) { .yp-reel { display: none; } }
+
   .yp-shake { animation: yp-shake .5s; }
 }
 
@@ -154,6 +164,10 @@
 @keyframes yp-pull { from { left: 50%; } }
 /* by what sticks out of the box; a short list stays where it is */
 @keyframes yp-roll { to { transform: translateY(min(0px, calc(-100% + var(--yp-rh) - 20px))); } }
+/* ends with its last name (yours) in the middle of the card */
+@keyframes yp-reel { to { transform: translateY(calc(-100% + var(--yp-ch) / 2 + .6em)); } }
+@keyframes yp-reel-out { to { opacity: 0; visibility: hidden; } }
+@keyframes yp-flip { from { transform: rotateY(90deg) scale(.6); opacity: 0; } }
 @keyframes yp-fill { from { width: 0; } to { width: 100%; } }
 @keyframes yp-drift { from { transform: translate(0, 0) scale(1); } to { transform: translate(9vmax, -6vmax) scale(1.25); } }
 @keyframes yp-shake {

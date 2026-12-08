@@ -100,7 +100,7 @@ function ytYapped(stage) {
     if (slide && shown !== state.at) {
       shown = state.at;
       stage.dataset.mood = slide.dataset.mood || "orange";
-      let wait = 0;
+      let wait = calm ? 0 : Number(slide.dataset.delay) || 0;  // a reveal that takes its time
       slide.querySelectorAll(".yp-count").forEach((el) => { wait = Math.max(wait, ytYappedCount(el, calm)); });
       canvas.ytRun = (canvas.ytRun || 0) + 1;  // old confetti stops
       stage.classList.remove("yp-shake");
