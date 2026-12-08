@@ -33,3 +33,14 @@ def _no_yapped_thread(monkeypatch):
     monkeypatch.setattr(
         yapped_entry, "ready", Ready(lambda db, year: (Yapped(year=year), Quotes()))
     )
+
+
+@pytest.fixture(autouse=True)
+def _no_openrouter_for_yapped(monkeypatch):
+    """No test sends a year to OpenRouter (#705): the AI encore's own tests pass a fake sender."""
+    from yaptracker import ai_translate
+
+    def offline(req, timeout):
+        raise OSError("no network in tests")
+
+    monkeypatch.setattr(ai_translate, "_open", offline)

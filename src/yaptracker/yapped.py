@@ -100,6 +100,7 @@ class Yapped:
     my_rank: int = 0  # by typed yaps among them; 0 without a yap
     top_words: tuple[tuple[str, int], ...] = ()  # up to 5 (spelling, times)
     share_word: tuple[str, int] | None = None  # the first of them that is nobody's name
+    nameless_words: tuple[tuple[str, int], ...] = ()  # all of them that are nobody's name
     hours: tuple[int, ...] = (0,) * 24  # my typed yaps per local hour
     latest_clock: str | None = None  # '01:34': the latest yap of a night, else of a day
     my_hellos: int = 0  # the wheel's Hello! by me
@@ -254,14 +255,20 @@ def top_words(texts: list[str], limit: int = 5) -> tuple[tuple[str, int], ...]:
     return tuple((min(spelling[k], key=lambda w: (-spelling[k][w], w)), count[k]) for k in top)
 
 
-def _no_name(conn: sqlite3.Connection, top: tuple[tuple[str, int], ...]) -> tuple[str, int] | None:
-    """The top word for the share picture: the first that isn't a name anybody has here (a
-    speaker of any year, a player, an alias), so no name gets on a picture by being typed a lot."""
-    names = {name.casefold() for (name,) in conn.execute(
+def names(conn: sqlite3.Connection) -> set[str]:
+    """Every name anybody has here, casefolded: a speaker of any year, a player, an alias."""
+    return {name.casefold() for (name,) in conn.execute(
         "SELECT speaker_raw FROM chat_messages WHERE speaker_raw IS NOT NULL "
         "UNION SELECT display_name FROM players UNION SELECT alias FROM player_aliases"
     ) if name}  # fmt: skip
-    return next((found for found in top if found[0].casefold() not in names), None)
+
+
+def _no_name(conn: sqlite3.Connection,
+             top: tuple[tuple[str, int], ...]) -> tuple[tuple[str, int], ...]:  # fmt: skip
+    """The top words that leave the app (the share picture, the AI encore): only those that
+    aren't a name, so no name gets out by being typed a lot."""
+    known = names(conn)
+    return tuple(found for found in top if found[0].casefold() not in known)
 
 
 def is_cute(text: str) -> bool:
@@ -527,24 +534,26 @@ def slides(y: Yapped) -> list[str]:
     return [*show, *_ENDING]
 
 
-def _open(db: Path) -> sqlite3.Connection:
+def open_read_only(db: Path) -> sqlite3.Connection:
     # quoted: a "#" or "?" in the data folder's path would cut the address short
     return sqlite3.connect(f"file:{quote(db.as_posix(), safe='/:')}?mode=ro", uri=True)
 
 
 def compute(db: Path, year: int) -> Yapped:
     """The year's numbers from the database file, read-only."""
-    conn = _open(db)
+    conn = open_read_only(db)
     try:
         q = _Year(conn, year)
         counted, mine = _mine(q)
         top = top_words([text for text, _, _, _ in mine])
+        nameless = _no_name(conn, top)
         return Yapped(
             year=year,
             **_span(q),
             **counted,
             top_words=top,
-            share_word=_no_name(conn, top),
+            share_word=nameless[0] if nameless else None,
+            nameless_words=nameless,
             **_hellos(q),
             **_hero(q),
             **_maps(q),
@@ -585,7 +594,7 @@ def quotes(db: Path, y: Yapped) -> Quotes:
     """The lines a year's slides quote, read-only like the numbers."""
     said = "l.id, l.ts, coalesce(l.speaker_raw, ''), l.text, l.channel"
     ids = y.loudest.line_ids[:QUOTED] if y.loudest else ()
-    conn = _open(db)
+    conn = open_read_only(db)
     try:
         q = _Year(conn, y.year)
         marks = ",".join("?" * len(ids))

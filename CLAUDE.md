@@ -340,6 +340,14 @@ of view, like OBS or the Snipping Tool.
   limit (300 lines) and the shared monthly spend cap. Never a silent overwrite: the OCR reading
   stays in `original_text`, a hand edit always wins. Default `anthropic/claude-haiku-5.5`,
   fallback `anthropic/claude-sonnet-5.5` (the #637 spike). Tests use a fake client.
+  Built exception (#705, Marv 2026-12-08): **YAPPED's AI encore** (`yapped_ai.py`): one request
+  through OpenRouter (same key, routing, monthly cap and spend file) when the user clicks for it
+  in YAPPED, never by itself; the answer is kept for the year (`data/yapped_ai.json`), "roll
+  again" makes one more. What goes out: the year's numbers and name-free top words (picked one by
+  one in `facts`), and, if the user leaves that on, some of their **own typed lines and their
+  crew's**, labelled "you"/"crew". Never a name, never another player's line, and no line with a
+  word that is anybody's name. Without a key or on any error the template finale shows. Tests use
+  a fake sender (`conftest.py` blocks the real one).
   Decided for later: the rest of the **OpenRouter bridge** (#326, parked). The app must work
   identically without it.
 - **The repo is public.** Never commit screenshots or real chat logs — they
