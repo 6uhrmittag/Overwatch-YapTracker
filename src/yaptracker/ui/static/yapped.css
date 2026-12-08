@@ -111,6 +111,32 @@
   .yp-rope { position: relative; flex: 1; height: 10px; border-radius: 10px; background: repeating-linear-gradient(115deg, #d9b98a 0 8px, #b58e58 8px 16px); box-shadow: 0 3px 0 rgba(0,0,0,.4); }
   .yp-rope i { position: absolute; top: 50%; left: calc(100% * (1 - var(--yp-v))); width: 34px; height: 34px; margin: -17px 0 0 -17px; border-radius: 50%; background: var(--yp-a); border: 4px solid var(--yp-ink); box-shadow: 0 3px 0 rgba(0,0,0,.45); animation: yp-pull 1.6s .5s cubic-bezier(.3, 1.5, .5, 1) both; }
 
+  /* The Bestie podium: names with their stickers */
+  .yp-podium--people .yp-step { align-items: center; gap: 6px; }
+  .yp-podium--people .yp-step--1 { height: clamp(130px, 23vh, 190px); }
+  .yp-podium--people .yp-step--2 { height: clamp(105px, 18vh, 150px); }
+  .yp-podium--people .yp-step--3 { height: clamp(90px, 15vh, 125px); }
+
+  /* The Nope wall: red stickers on bricks, names blurred until clicked */
+  .yp-wall { position: relative; display: flex; flex-wrap: wrap; justify-content: center; gap: 16px 20px; max-width: 44em; padding: 26px 30px 40px; border-radius: 16px; cursor: default; background-color: #5a2a26; background-image: linear-gradient(rgba(0,0,0,.35) 3px, transparent 3px), linear-gradient(90deg, rgba(0,0,0,.35) 3px, transparent 3px), linear-gradient(90deg, rgba(0,0,0,.35) 3px, transparent 3px); background-size: 100% 32px, 96px 64px, 96px 64px; background-position: 0 0, 0 0, 48px 32px; box-shadow: inset 0 0 60px rgba(0,0,0,.55), 0 6px 0 rgba(0,0,0,.4); }
+  .yp-nope { padding: 6px 16px; border: 3px solid #2b0508; border-radius: 999px; background: var(--yt-danger); color: #2b0508; font-family: var(--yt-display); font-style: italic; font-weight: 800; font-size: clamp(18px, 2.4vw, 30px); text-transform: uppercase; box-shadow: 0 4px 0 rgba(0,0,0,.5); cursor: pointer; rotate: 4deg; animation: yp-slam .45s calc(.5s + var(--yp-n) * .18s) cubic-bezier(.2, 1.4, .4, 1) both; }
+  .yp-nope:nth-child(even) { rotate: -5deg; }
+  .yp-nope input { position: absolute; opacity: 0; pointer-events: none; }
+  .yp-nope-name { filter: blur(9px); transition: filter .25s; }
+  .yp-nope input:checked + .yp-nope-name { filter: none; }
+  .yp-nope:has(input:focus-visible) { outline: 3px solid #fff; outline-offset: 3px; }
+  .yp-wall-hint { position: absolute; left: 0; right: 0; bottom: 10px; font-size: 14px; font-weight: 700; color: rgba(255,255,255,.6); }
+
+  /* Chat on a slide: the line's picture as it looked in Overwatch, else its text */
+  .yp-chat-picture { display: block; width: auto; max-width: 100%; height: auto; border-radius: 4px; }
+  .yp-chat-line { display: flex; gap: .4em; text-align: left; font-family: var(--yt-chat-font); font-size: clamp(15px, 1.6vw, 20px); font-weight: 700; color: var(--yt-match); text-shadow: 0 1px 2px #000; }
+  .yp-chat-line--team { color: var(--yt-team); }
+  .yp-chat-line--group { color: var(--yt-group); }
+  .yp-chat-who { flex: none; }
+  .yp-replay { width: min(100%, 620px); height: clamp(150px, 30vh, 250px); padding: 10px 14px; box-sizing: border-box; overflow: hidden; border-radius: 12px; background: rgba(13,16,22,.7); box-shadow: 0 0 0 3px rgba(255,255,255,.15); mask-image: linear-gradient(transparent, #000 18% 82%, transparent); }
+  .yp-replay-roll { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; animation: yp-roll calc(var(--yp-lines) * .45s) 1s linear both; }
+  .yp-two-lines { display: flex; flex-direction: column; align-items: flex-start; gap: 14px; padding: 16px 20px; border-radius: 12px; background: rgba(13,16,22,.7); box-shadow: 0 0 0 3px rgba(255,255,255,.15); }
+
   .yp-shake { animation: yp-shake .5s; }
 }
 
@@ -126,6 +152,7 @@
 @keyframes yp-rise-up { from { transform: translateY(100%); opacity: 0; } }
 @keyframes yp-fall { to { transform: rotate(82deg); opacity: .55; } }
 @keyframes yp-pull { from { left: 50%; } }
+@keyframes yp-roll { from { transform: translateY(0); } to { transform: translateY(calc(-100% + 150px)); } }
 @keyframes yp-fill { from { width: 0; } to { width: 100%; } }
 @keyframes yp-drift { from { transform: translate(0, 0) scale(1); } to { transform: translate(9vmax, -6vmax) scale(1.25); } }
 @keyframes yp-shake {

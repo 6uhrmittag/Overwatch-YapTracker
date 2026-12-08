@@ -1,5 +1,6 @@
 """YAPPED in --dev (#705): a made-up year, so every slide can be looked at without real data."""
 
+from yaptracker.ui.yapped_people import Extras, Line
 from yaptracker.yapped import Loudest, Person, Yapped
 
 _HOURS = (120, 40, 6, 0, 0, 0, 0, 0, 0, 0, 10, 14) + (
@@ -47,3 +48,22 @@ def year() -> Yapped:
         foreign_lines=12, languages_heard=7, endorsed=780, endorsements_received=362,
         switches=183, most_left_hero="Ana",
     )  # fmt: skip
+
+
+_CHAT = (
+    ("PixelPanda", "who took my healthpack", "match"), ("TofuTank", "it was the hamster", "match"),
+    ("Marv", "it was me uwu", "match"), ("Biscuit", "he does this every match", "team"),
+    ("MoiraLisa", "LUCIO STOP SPEEDING INTO THEM", "match"), ("Marv", "no :3", "match"),
+    ("TofuTank", "our lucio is yapping again", "match"), ("PixelPanda", "let him cook", "match"),
+    ("SaltShaker", "tank diff", "match"), ("Marv", "tank is doing his best ok", "match"),
+    ("Biscuit", "is anyone on the point", "team"), ("MoiraLisa", "what point", "match"),
+    ("PixelPanda", "there is a point??", "match"), ("Marv", "hehe", "match"),
+    ("TofuTank", "gg we lost to a chat room", "match"), ("Biscuit", "gg", "match"),
+)  # fmt: skip
+
+
+def extras() -> Extras:
+    """The made-up crew and chat: lines as text, since a made-up match has no pictures."""
+    chat = tuple(Line(who, text, channel) for who, text, channel in _CHAT)
+    return Extras(crew=CREW, loudest=chat * 2, first=Line("Marv", "hello is this thing on"),
+                  last=Line("Marv", "ok one more match"))  # fmt: skip

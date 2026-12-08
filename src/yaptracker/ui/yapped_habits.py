@@ -4,6 +4,7 @@ yapping, you against your crew. Texts from docs/yapped.md; each picture is plain
 from nicegui import ui
 
 from yaptracker import game_lists
+from yaptracker.ui.yapped_people import Extras
 from yaptracker.ui.yapped_show import Slide, number
 from yaptracker.yapped import Yapped
 
@@ -14,7 +15,7 @@ CLEAR_POINTS = 3  # win rates this many points apart are a difference
 BOTH_GG = 0.8  # the rarer gg-sayer says it at least this often of the other: both do
 
 
-def _hello_counter(y: Yapped, crew: str) -> Slide:
+def _hello_counter(y: Yapped, x: Extras) -> Slide:
     lonely = y.hello_unanswered * 2 > y.my_hellos
     answered = round(BUBBLES * y.hello_answered / y.my_hellos)
 
@@ -34,7 +35,7 @@ def _hello_counter(y: Yapped, crew: str) -> Slide:
     )  # fmt: skip
 
 
-def _main_hero(y: Yapped, crew: str) -> Slide:
+def _main_hero(y: Yapped, x: Extras) -> Slide:
     share = y.top_hero_lines / y.hero_lines
     others = [h for h in game_lists.lists()["heroes"] if h != y.top_hero]
 
@@ -57,7 +58,7 @@ def win_rate(wins: int, decided: int) -> int:
     return round(100 * wins / decided) if decided else 0
 
 
-def _map_of_yaps(y: Yapped, crew: str) -> Slide:
+def _map_of_yaps(y: Yapped, x: Extras) -> Slide:
     (top, played), rest = y.top_maps[0], y.top_maps[1:]
     line = f"{number(played)} matches. You basically live there."
     if y.cursed_map and y.cursed_map[1] / y.cursed_map[2] < CURSED_BELOW:
@@ -82,7 +83,7 @@ def _map_of_yaps(y: Yapped, crew: str) -> Slide:
                  mood="green", confetti=True, extra=podium if rest else None)  # fmt: skip
 
 
-def _win_vs_yap(y: Yapped, crew: str) -> Slide:
+def _win_vs_yap(y: Yapped, x: Extras) -> Slide:
     chatty, quiet = win_rate(y.chatty[1], y.chatty[0]), win_rate(y.quiet[1], y.quiet[0])
     diff = 100 * (y.chatty[1] / y.chatty[0] - y.quiet[1] / y.quiet[0])
 
@@ -108,7 +109,8 @@ def _win_vs_yap(y: Yapped, crew: str) -> Slide:
                  extra=race)  # fmt: skip
 
 
-def _crew_chemistry(y: Yapped, crew: str) -> Slide:
+def _crew_chemistry(y: Yapped, x: Extras) -> Slide:
+    crew = x.crew
     name = crew[:1].upper() + crew[1:]
     if not (y.my_gg or y.crew_gg):
         line = "Nobody here says gg. Savages. \U0001f480"
