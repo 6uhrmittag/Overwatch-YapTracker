@@ -68,6 +68,19 @@ def _slide(slide: Slide) -> None:
             ui.label(slide.small).classes("yp-small")
 
 
+# Starts the show. The script is added here, as an element: a <script> tag put into a page that
+# is already open (the banner's "Watch it") never runs. It and the stage may still be on their
+# way to the page, so this waits for both.
+_START = (
+    "(() => { if (typeof ytYapped !== 'function' && !window.ytYappedLoading) { "
+    "window.ytYappedLoading = true; const t = document.createElement('script'); "
+    "t.src = 'SRC'; document.head.appendChild(t); } "
+    "(function go(tries) { const s = getHtmlElement(ID); "
+    "if (s && typeof ytYapped === 'function') ytYapped(s); "
+    "else if (tries > 0) setTimeout(() => go(tries - 1), 50); })(200); })()"
+)
+
+
 def show(slides: Sequence[Slide], title: str, on_close: Callable[[], None] | None = None):
     """Open the show over the whole window. Close (the button or Esc) removes it again."""
     client = ui.context.client
@@ -112,14 +125,5 @@ def show(slides: Sequence[Slide], title: str, on_close: Callable[[], None] | Non
         ui.label("Click or press Space for the next one. Left side or ← goes back.").classes(
             "yp-hint"
         )
-    # The script is added here, as an element: a <script> tag put into a page that is already
-    # open (the banner's "Watch it") never runs. It and the stage may still be on their way.
-    ui.run_javascript(
-        "if (typeof ytYapped !== 'function' && !window.ytYappedLoading) { "
-        "window.ytYappedLoading = true; const t = document.createElement('script'); "
-        f"t.src = '{STATIC_URL}/yapped.js'; document.head.appendChild(t); }} "
-        f"(function go(tries) {{ const s = getHtmlElement({stage.id}); "
-        "if (s && typeof ytYapped === 'function') ytYapped(s); "
-        "else if (tries > 0) setTimeout(() => go(tries - 1), 50); })(200)"
-    )
+    ui.run_javascript(_START.replace("SRC", f"{STATIC_URL}/yapped.js").replace("ID", str(stage.id)))
     return stage
