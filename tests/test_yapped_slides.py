@@ -6,7 +6,7 @@ from dataclasses import replace
 import pytest
 from nicegui.testing import User, user_simulation
 
-from yaptracker import yapped, yapped_cards
+from yaptracker import yapped, yapped_cards, yapped_share
 from yaptracker.ui import yapped_demo, yapped_reveal, yapped_show, yapped_slides
 from yaptracker.ui.yapped_people import Extras, Line
 
@@ -179,10 +179,10 @@ async def test_the_habit_slides_draw():
 
 def test_every_slide_of_the_show_is_built_now():
     built = [s.key for s in yapped_slides.build(YEAR, EXTRAS)]
-    assert built == [k for k in yapped.slides(YEAR) if k != "share_card"]
+    assert built == list(yapped.slides(YEAR))
     thin = replace(YEAR, speakers=3, top_words=(), hero_lines=0, matches_with_map=0,
                    crew_typed=0, nopes=(), returners=0, my_hellos=0)  # fmt: skip
-    reserves = [s.key for s in yapped_slides.build(thin, EXTRAS)][-5:-1]
+    reserves = [s.key for s in yapped_slides.build(thin, EXTRAS)][-6:-2]
     assert reserves == ["endorse_ledger", "switch_aholics", "languages", "first_and_last"]
 
 
@@ -327,3 +327,68 @@ async def test_the_card_is_on_the_page_as_text_behind_the_reel():
         assert len(names) == 31 and names[-1] == "The Night Yapper"  # the reel stops on yours
         (shown,) = user.find(marker="yapped-personality").elements
         assert shown.props["data-delay"] == str(yapped_reveal.SPIN_MS)
+
+
+# Slide 16: the share picture ----------------------------------------------------------------
+
+
+def test_the_share_picture_has_the_five_numbers_and_no_name():
+    assert yapped_share.numbers(YEAR) == [
+        (f"{YEAR.my_typed:,}", "yaps"),
+        (YEAR.share_word[0], f"word of the year \u00d7{YEAR.share_word[1]:,}"),
+        (f"{YEAR.yappers_met:,}", "yappers met"),
+        (f"{YEAR.evenings:,}", "evenings"),
+        (f"{YEAR.peak_hour}:00", "peak yap hour"),
+    ]
+    quiet = replace(YEAR, my_typed=0, share_word=None)
+    assert [label for _, label in yapped_share.numbers(quiet)] == [
+        "yaps", "yappers met", "evenings"]  # fmt: skip
+    words = " ".join(f"{a} {b}" for a, b in yapped_share.numbers(YEAR))
+    words += yapped_share.subtitle(YEAR, None)
+    for person in (*YEAR.podium, *YEAR.nopes):
+        assert person.name not in words
+    assert yapped_demo.CREW not in words
+
+
+def test_the_crew_is_only_named_when_asked():
+    assert yapped_share.subtitle(YEAR, None) == f"all {YEAR.days_tracked} days of it"
+    assert yapped_share.subtitle(YEAR, "Biscuit").endswith("\u00b7 with Biscuit")
+    assert yapped_share.subtitle(replace(YEAR, days_tracked=340), None) == "all 12 months of it"
+    assert yapped_share.subtitle(replace(YEAR, days_tracked=1), None) == "the one day of it"
+    hidden, named = yapped_share.render(YEAR), yapped_share.render(YEAR, "Biscuit")
+    assert hidden.size == named.size == (1080, 1350)
+    assert hidden.tobytes() != named.tobytes()
+
+
+def test_every_card_draws_with_its_own_picture(tmp_path):
+    for card in yapped_cards.CARDS.values():
+        assert (yapped_share._EMOJI / f"{ord(card.emoji[0]):x}.png").exists(), card.key
+    long = replace(YEAR, share_word=("Stra\u00dfenbahnhaltestellen\u0151", 12))
+    path = yapped_share.save(yapped_share.render(long), tmp_path / "pics", 2026, now=0)
+    assert path.name.startswith("yapped-2026-") and path.stat().st_size > 20_000
+
+
+async def test_the_share_slide_hides_names_until_asked(monkeypatch, tmp_path):
+    drawn = []
+    real = yapped_share.render
+    monkeypatch.setattr(yapped_share, "render", lambda y, crew=None: drawn.append(crew) or real(y))
+    monkeypatch.setattr("yaptracker.paths.pictures_dir", lambda: tmp_path)
+    monkeypatch.setattr("yaptracker.logs.folder_opens", lambda: False)
+
+    def page():
+        yapped_show.show(yapped_slides.build(YEAR, EXTRAS), yapped_slides.title(YEAR))
+
+    async with user_simulation(root=page) as user:
+        await user.open("/")
+        assert drawn == [None]  # Hide names is on
+        user.find(marker="yapped-share-hide").click()
+        assert drawn == [None, yapped_demo.CREW]
+        user.find(marker="yapped-share-save").click()
+        await user.should_see("Saved to")
+        assert len(list(tmp_path.glob("yapped-2026-*.png"))) == 1
+
+
+def test_without_a_crew_there_is_no_name_to_hide():
+    alone = slide("share_card", crew_typed=0)
+    assert alone.line.startswith("Or keep it.")
+    assert slide("share_card").line == f"Or just {yapped_demo.CREW}. \U0001f4f8"

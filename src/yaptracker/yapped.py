@@ -99,6 +99,7 @@ class Yapped:
     speakers: int = 0  # everybody who typed, me included
     my_rank: int = 0  # by typed yaps among them; 0 without a yap
     top_words: tuple[tuple[str, int], ...] = ()  # up to 5 (spelling, times)
+    share_word: tuple[str, int] | None = None  # the first of them that is nobody's name
     hours: tuple[int, ...] = (0,) * 24  # my typed yaps per local hour
     latest_clock: str | None = None  # '01:34': the latest yap of a night, else of a day
     my_hellos: int = 0  # the wheel's Hello! by me
@@ -251,6 +252,16 @@ def top_words(texts: list[str], limit: int = 5) -> tuple[tuple[str, int], ...]:
         lines.update(keys)
     top = sorted(count, key=lambda k: (-count[k], -lines[k], k))[:limit]
     return tuple((min(spelling[k], key=lambda w: (-spelling[k][w], w)), count[k]) for k in top)
+
+
+def _no_name(conn: sqlite3.Connection, top: tuple[tuple[str, int], ...]) -> tuple[str, int] | None:
+    """The top word for the share picture: the first that isn't a name anybody has here (a
+    speaker of any year, a player, an alias), so no name gets on a picture by being typed a lot."""
+    names = {name.casefold() for (name,) in conn.execute(
+        "SELECT speaker_raw FROM chat_messages WHERE speaker_raw IS NOT NULL "
+        "UNION SELECT display_name FROM players UNION SELECT alias FROM player_aliases"
+    ) if name}  # fmt: skip
+    return next((found for found in top if found[0].casefold() not in names), None)
 
 
 def is_cute(text: str) -> bool:
@@ -523,11 +534,13 @@ def compute(db: Path, year: int) -> Yapped:
     try:
         q = _Year(conn, year)
         counted, mine = _mine(q)
+        top = top_words([text for text, _, _, _ in mine])
         return Yapped(
             year=year,
             **_span(q),
             **counted,
-            top_words=top_words([text for text, _, _, _ in mine]),
+            top_words=top,
+            share_word=_no_name(conn, top),
             **_hellos(q),
             **_hero(q),
             **_maps(q),
