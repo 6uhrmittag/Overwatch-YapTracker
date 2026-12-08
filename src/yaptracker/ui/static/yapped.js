@@ -2,7 +2,7 @@
 // click / space / arrows, a progress bar on top, count-ups, confetti, a shake on big reveals.
 // With "reduce motion" on, numbers just stand there and nothing flies.
 
-const YP_AUTO_MS = 7000;  // a slide's time on auto-play
+var YP_AUTO_MS = 7000;  // a slide's time on auto-play
 
 // The rules, without the page, so they can be tested (tests/test_yapped_show.py).
 // state: { at, count, auto }. Returns the next state; `close` asks to leave the show.
@@ -123,8 +123,11 @@ function ytYapped(stage) {
 
   const onKey = (e) => {
     if (!stage.isConnected) { leave(); return; }
+    if (e.ctrlKey || e.metaKey || e.altKey) return;  // Ctrl+A, Alt+Left: not ours
     const type = ytYappedKey(e.key);
     if (!type || e.target.closest("input, textarea")) return;
+    // Enter or Space on one of the show's own buttons presses that button
+    if ((e.key === "Enter" || e.key === " ") && e.target.closest("button, a")) return;
     e.preventDefault();
     send({ type });
   };

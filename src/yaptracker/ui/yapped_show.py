@@ -69,8 +69,11 @@ def _slide(slide: Slide) -> None:
 
 def show(slides: Sequence[Slide], title: str, on_close: Callable[[], None] | None = None):
     """Open the show over the whole window. Close (the button or Esc) removes it again."""
-    ui.add_head_html(f'<link rel="stylesheet" href="{STATIC_URL}/yapped.css">')
-    ui.add_head_html(f'<script src="{STATIC_URL}/yapped.js"></script>')
+    client = ui.context.client
+    if not getattr(client, "yt_yapped_loaded", False):  # once per page, however often it opens
+        client.yt_yapped_loaded = True
+        ui.add_head_html(f'<link rel="stylesheet" href="{STATIC_URL}/yapped.css">')
+        ui.add_head_html(f'<script src="{STATIC_URL}/yapped.js"></script>')
 
     def close() -> None:
         stage.delete()
@@ -106,10 +109,11 @@ def show(slides: Sequence[Slide], title: str, on_close: Callable[[], None] | Non
         ui.label("Click or press Space for the next one. Left side or ← goes back.").classes(
             "yp-hint"
         )
-    # The script tag may still be loading on the first show of a page: wait for it.
+    # The script and the stage itself may still be on their way to the page: wait for both.
     ui.run_javascript(
-        f"(function go() {{ const s = getHtmlElement({stage.id}); if (!s) return; "
-        "if (typeof ytYapped === 'function') ytYapped(s); else setTimeout(go, 50); })()"
+        f"(function go(tries) {{ const s = getHtmlElement({stage.id}); "
+        "if (s && typeof ytYapped === 'function') ytYapped(s); "
+        "else if (tries > 0) setTimeout(() => go(tries - 1), 50); })(200)"
     )
     return stage
 
