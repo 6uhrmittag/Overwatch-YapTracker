@@ -315,7 +315,8 @@ def test_nothing_stands_out_is_a_card_too():
 ])  # fmt: skip
 def test_every_card_can_be_won(numbers, card, score):
     y = year(**numbers)
-    assert (yapped.card(y), yapped.card_scores(y)[card]) == (card, score)
+    assert yapped.card(y) == card
+    assert yapped.card_scores(y)[card] == pytest.approx(score, abs=0.005)
 
 
 def test_guards_and_ties():
@@ -326,6 +327,11 @@ def test_guards_and_ties():
     # equal scores: the earlier card
     assert yapped.card(year(cute_lines=200, caps_lines=200)) == "uwu"
     assert yapped.card(year(caps_lines=200, cute_lines=199)) == "caps"
+
+
+def test_just_under_the_bar_is_under_the_bar():
+    assert yapped.card(year(played_matches=200, my_typed=201)) == yapped.CERTIFIED  # 0.995
+    assert yapped.card(year(cute_lines=200, caps_lines=201)) == "caps"  # 2.00 against 2.01
 
 
 def test_a_tiny_database_is_a_fresh_spawn_with_the_short_show():

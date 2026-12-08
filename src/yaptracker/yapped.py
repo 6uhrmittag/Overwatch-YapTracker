@@ -457,7 +457,8 @@ def card_scores(y: Yapped) -> dict[str, float]:
         "silent": ((_share(y.played_matches, y.my_typed) if y.my_typed else MAX_SCORE)
                    if y.played_matches >= 20 else 0.0),
     }  # fmt: skip
-    return {card: round(min(MAX_SCORE, scores[card]), 2) for card in CARDS}
+    # not rounded: 0.996 is under the bar, and the higher of two close scores wins
+    return {card: min(MAX_SCORE, scores[card]) for card in CARDS}
 
 
 def is_fresh(y: Yapped) -> bool:
