@@ -4,6 +4,9 @@ What changed in YapTracker, newest first, in plain words. Every merge is a pre-r
 
 ## v1.2: on the way to v1.2.0
 
+### 2026-12-08 · YAPPED 2026: the personality card (#705)
+- Behind the scenes: YAPPED 2026 ends with your yapper card. All 10 names spin by like a slot machine, then yours flips in with confetti. Not in the app yet.
+
 ### 2026-12-08 · YAPPED 2026: the people slides (#705)
 - Behind the scenes: YAPPED 2026 has its people slides. Your Bestie podium, reunions, the Nope wall with blurred names, your loudest match scrolling by. Not in the app yet.
 
