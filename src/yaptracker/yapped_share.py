@@ -84,12 +84,16 @@ def _ground(colour: str) -> Image.Image:
     return Image.blend(Image.new("RGB", (WIDTH, HEIGHT), NIGHT), glow, 0.55)
 
 
+WORD = "word of the year"  # its cell is drawn in the accent colour
+
+
 def numbers(y: Yapped) -> list[tuple[str, str]]:
-    """The five headline numbers as (number, what it is). One without data is left out."""
+    """The five headline numbers as (number, what it is). One without data is left out; the
+    word is the most written one that is nobody's name."""
     found = [(f"{y.my_typed:,}", "yaps")]
-    if y.top_words:
-        word, times = y.top_words[0]
-        found.append((word, f"word of the year ×{times:,}"))
+    if y.share_word:
+        word, times = y.share_word
+        found.append((word, f"{WORD} \u00d7{times:,}"))
     found.append((f"{y.yappers_met:,}", "yappers met"))
     found.append((f"{y.evenings:,}", "evenings"))
     if y.my_typed:
@@ -98,8 +102,10 @@ def numbers(y: Yapped) -> list[tuple[str, str]]:
 
 
 def subtitle(y: Yapped, crew: str | None) -> str:
-    span = "all 12 months of it" if y.days_tracked >= FULL_YEAR_DAYS else (
-        f"all {y.days_tracked} days of it")  # fmt: skip
+    if y.days_tracked >= FULL_YEAR_DAYS:
+        span = "all 12 months of it"
+    else:
+        span = "the one day of it" if y.days_tracked == 1 else f"all {y.days_tracked} days of it"
     return f"{span} · with {crew}" if crew else span
 
 
@@ -135,7 +141,7 @@ def render(y: Yapped, crew: str | None = None) -> Image.Image:
             centre = round(WIDTH * (n + 0.5) / len(cells)) if cells else 0
             room = WIDTH // len(cells) - 40
             _centred(draw, 880 + row * 190, big, "display", _fit(big, "display", 88, room),
-                     ACCENT if row == 0 and n == 1 else TEXT, centre)  # fmt: skip
+                     ACCENT if label.startswith(WORD) else TEXT, centre)  # fmt: skip
             _centred(draw, 980 + row * 190, label, "body", _fit(label, "body", 26, room), SOFT,
                      centre)  # fmt: skip
     _centred(draw, HEIGHT - 62, "YAPTRACKER", "display", 30, "#6f788c")

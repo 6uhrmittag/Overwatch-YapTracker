@@ -335,12 +335,12 @@ async def test_the_card_is_on_the_page_as_text_behind_the_reel():
 def test_the_share_picture_has_the_five_numbers_and_no_name():
     assert yapped_share.numbers(YEAR) == [
         (f"{YEAR.my_typed:,}", "yaps"),
-        (YEAR.top_words[0][0], f"word of the year \u00d7{YEAR.top_words[0][1]:,}"),
+        (YEAR.share_word[0], f"word of the year \u00d7{YEAR.share_word[1]:,}"),
         (f"{YEAR.yappers_met:,}", "yappers met"),
         (f"{YEAR.evenings:,}", "evenings"),
         (f"{YEAR.peak_hour}:00", "peak yap hour"),
     ]
-    quiet = replace(YEAR, my_typed=0, top_words=())
+    quiet = replace(YEAR, my_typed=0, share_word=None)
     assert [label for _, label in yapped_share.numbers(quiet)] == [
         "yaps", "yappers met", "evenings"]  # fmt: skip
     words = " ".join(f"{a} {b}" for a, b in yapped_share.numbers(YEAR))
@@ -354,6 +354,7 @@ def test_the_crew_is_only_named_when_asked():
     assert yapped_share.subtitle(YEAR, None) == f"all {YEAR.days_tracked} days of it"
     assert yapped_share.subtitle(YEAR, "Biscuit").endswith("\u00b7 with Biscuit")
     assert yapped_share.subtitle(replace(YEAR, days_tracked=340), None) == "all 12 months of it"
+    assert yapped_share.subtitle(replace(YEAR, days_tracked=1), None) == "the one day of it"
     hidden, named = yapped_share.render(YEAR), yapped_share.render(YEAR, "Biscuit")
     assert hidden.size == named.size == (1080, 1350)
     assert hidden.tobytes() != named.tobytes()
@@ -362,7 +363,7 @@ def test_the_crew_is_only_named_when_asked():
 def test_every_card_draws_with_its_own_picture(tmp_path):
     for card in yapped_cards.CARDS.values():
         assert (yapped_share._EMOJI / f"{ord(card.emoji[0]):x}.png").exists(), card.key
-    long = replace(YEAR, top_words=(("Stra\u00dfenbahnhaltestellen\u0151", 12),))
+    long = replace(YEAR, share_word=("Stra\u00dfenbahnhaltestellen\u0151", 12))
     path = yapped_share.save(yapped_share.render(long), tmp_path / "pics", 2026, now=0)
     assert path.name.startswith("yapped-2026-") and path.stat().st_size > 20_000
 

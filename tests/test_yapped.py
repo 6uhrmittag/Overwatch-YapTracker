@@ -83,6 +83,19 @@ def test_my_rank_among_everybody_who_typed(db):
     assert (y.speakers, y.my_rank, y.my_top_percent) == (10, 2, 20.0)
 
 
+def test_the_share_word_is_nobodys_name(db):
+    """A name typed a lot must not get on the share picture as the top word."""
+    friend = db.add_player("Biscuit", 0)
+    for n in range(6):
+        say(db, EVENING + n, "biscuit biscuit SaltShaker hehe")
+    say(db, EVENING + 50, "hi", role=None, who="saltshaker", player=friend)
+    y = yapped.compute(db.path, 2026)
+    assert [word for word, _ in y.top_words][:2] == ["biscuit", "hehe"]
+    assert y.share_word == ("hehe", 6)
+    db.add_alias(friend, "Hehe")
+    assert yapped.compute(db.path, 2026).share_word is None
+
+
 def test_top_percent_never_shows_zero():
     assert yapped.Yapped(2026, my_rank=1, speakers=5000).my_top_percent == 0.1
 

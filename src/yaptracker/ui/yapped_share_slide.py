@@ -55,7 +55,11 @@ def _share_card(y: Yapped, x: Extras) -> Slide:
                           else "Couldn't copy here, but Save picture works.")  # fmt: skip
 
         def keep() -> None:
-            path = yapped_share.save(state["image"], paths.pictures_dir(), y.year)
+            try:
+                path = yapped_share.save(state["image"], paths.pictures_dir(), y.year)
+            except OSError as error:  # folder gone, disk full: say it
+                said.set_text(f"Couldn't save the picture: {error}")
+                return
             said.set_text(f"Saved to {path}")
             if logs.folder_opens():
                 logs.open_folder(path.parent)
