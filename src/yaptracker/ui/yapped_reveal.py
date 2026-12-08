@@ -25,7 +25,7 @@ def _personality(y: Yapped, x: Extras) -> Slide:
         ):
             with ui.element("div").classes("yp-reel").props('aria-hidden="true"'):
                 with ui.element("div").classes("yp-reel-roll"):
-                    for name in names * SPINS:
+                    for name in [*names * SPINS, mine.name]:  # it stops on yours
                         ui.label(name)
             with ui.element("div").classes("yp-card-face"):
                 ui.label(mine.emoji).classes("yp-card-emoji")

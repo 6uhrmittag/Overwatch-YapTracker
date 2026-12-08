@@ -323,6 +323,7 @@ async def test_the_card_is_on_the_page_as_text_behind_the_reel():
         await user.should_see("Peak performance after bedtime.")
         (card,) = user.find(marker="yapped-card").elements
         reel = next(iter(card.default_slot.children))
-        assert len(list(next(iter(reel.default_slot.children)).default_slot.children)) == 30
+        names = [n.text for n in next(iter(reel.default_slot.children)).default_slot.children]
+        assert len(names) == 31 and names[-1] == "The Night Yapper"  # the reel stops on yours
         (shown,) = user.find(marker="yapped-personality").elements
         assert shown.props["data-delay"] == str(yapped_reveal.SPIN_MS)
