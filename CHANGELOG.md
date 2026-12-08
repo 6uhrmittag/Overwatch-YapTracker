@@ -4,6 +4,9 @@ What changed in YapTracker, newest first, in plain words. Every merge is a pre-r
 
 ## v1.2: on the way to v1.2.0
 
+### 2026-12-08 · YAPPED 2026: the people numbers (#705)
+- Behind the scenes: YAPPED 2026 can count the people of your year. Your crew, your Bestie podium, reunions, the Nope wall, your loudest match. Nothing to see yet.
+
 ### 2026-12-08 · YAPPED 2026: the first numbers (#705)
 - Behind the scenes: YAPPED 2026 can count your year. Your yaps, your word of the year, your yap clock, your hero, your maps. Nothing to see yet.
 
