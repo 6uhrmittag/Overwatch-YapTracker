@@ -4,6 +4,9 @@ What changed in YapTracker, newest first, in plain words. Every merge is a pre-r
 
 ## v1.2: on the way to v1.2.0
 
+### 2026-12-08 · YAPPED 2026: the plan (#705)
+- Behind the scenes: the design for YAPPED 2026, your year in yaps, is written down (docs/yapped.md). The show itself comes next.
+
 ### 2026-12-06 · Three tests no longer fail on a busy machine (#689)
 - Behind the scenes: the restart, menu-pace and umlaut-check tests leave room for a loaded machine and still fail when the thing they guard is really slow.
 
