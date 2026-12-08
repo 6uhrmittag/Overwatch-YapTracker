@@ -527,10 +527,14 @@ def slides(y: Yapped) -> list[str]:
     return [*show, *_ENDING]
 
 
+def _open(db: Path) -> sqlite3.Connection:
+    # quoted: a "#" or "?" in the data folder's path would cut the address short
+    return sqlite3.connect(f"file:{quote(db.as_posix(), safe='/:')}?mode=ro", uri=True)
+
+
 def compute(db: Path, year: int) -> Yapped:
     """The year's numbers from the database file, read-only."""
-    # quoted: a "#" or "?" in the data folder's path would cut the address short
-    conn = sqlite3.connect(f"file:{quote(db.as_posix(), safe='/:')}?mode=ro", uri=True)
+    conn = _open(db)
     try:
         q = _Year(conn, year)
         counted, mine = _mine(q)
@@ -552,3 +556,49 @@ def compute(db: Path, year: int) -> Yapped:
         )
     finally:
         conn.close()
+
+
+@dataclass(frozen=True)
+class Said:
+    """A chat line as a slide quotes it."""
+
+    id: int
+    ts: float
+    who: str
+    text: str
+    channel: str
+
+
+@dataclass(frozen=True)
+class Quotes:
+    """The lines the slides show: the loudest match's typed lines, my first and last yap."""
+
+    loudest: tuple[Said, ...] = ()
+    first: Said | None = None
+    last: Said | None = None
+
+
+QUOTED = 60  # lines of the loudest match that scroll by: enough for the slide's time
+
+
+def quotes(db: Path, y: Yapped) -> Quotes:
+    """The lines a year's slides quote, read-only like the numbers."""
+    said = "l.id, l.ts, coalesce(l.speaker_raw, ''), l.text, l.channel"
+    ids = y.loudest.line_ids[:QUOTED] if y.loudest else ()
+    conn = _open(db)
+    try:
+        q = _Year(conn, y.year)
+        marks = ",".join("?" * len(ids))
+        lines = {row[0]: Said(*row) for row in q(
+            f"SELECT {said} FROM live_messages l WHERE l.id IN ({marks})", *ids)}  # fmt: skip
+        mine = (f"SELECT {said} FROM live_messages l "
+                "WHERE {lines} AND {typed} AND l.role = 'me' ")  # fmt: skip
+        first = q(mine + "ORDER BY l.ts, l.id LIMIT 1")
+        last = q(mine + "ORDER BY l.ts DESC, l.id DESC LIMIT 1")
+    finally:
+        conn.close()
+    return Quotes(
+        loudest=tuple(lines[i] for i in ids if i in lines),
+        first=Said(*first[0]) if first else None,
+        last=Said(*last[0]) if last and last != first else None,
+    )

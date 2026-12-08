@@ -478,6 +478,10 @@ html, body { background: var(--yt-night); }
 
   /* A newer YapTracker is out (#46): calm, not the orange heads-up. */
   .yt-banner--calm { background: var(--yt-panel-raised); border-color: var(--yt-line-strong); }
+  /* "Your YAPPED 2026 is ready!" (#705): the one loud banner */
+  .yt-yapped-ready { background: linear-gradient(100deg, #4a2408, #5a1840 55%, #2d1c5c); border: 2px solid var(--yt-accent); box-shadow: 0 4px 0 rgba(0,0,0,.4); }
+  .yt-yapped-ready-title { font-family: var(--yt-display); font-style: italic; font-weight: 800; font-size: 26px; line-height: 1; text-transform: uppercase; letter-spacing: .5px; color: #fff; animation: yt-yapped-wiggle 2.4s ease-in-out infinite; transform-origin: left center; }
+  .yt-yapped-ready .yt-hint { color: rgba(255,255,255,.75); }
   .yt-whats-new { width: min(640px, calc(100vw - 32px)); }
   .yt-whats-new .yt-btn { white-space: nowrap; flex-shrink: 0; }
   .yt-release-notes { margin: 4px 0; padding-left: 20px; list-style: disc; max-height: min(55vh, 520px); overflow-y: auto; display: flex; flex-direction: column; gap: 8px; color: var(--yt-text-soft); font-size: 15px; }
@@ -496,6 +500,7 @@ html, body { background: var(--yt-night); }
 
 .yt-calm .yt-card { animation: none; }  /* back to a tab's main view from its rail icon (#404) */
 
+@keyframes yt-yapped-wiggle { 0%, 80%, 100% { rotate: 0deg; } 85% { rotate: -2deg; } 92% { rotate: 1.5deg; } }
 @keyframes yt-pop {
   0% { transform: translateY(12px) scale(.96); opacity: 0; }
   60% { transform: translateY(-3px) scale(1.01); opacity: 1; }
