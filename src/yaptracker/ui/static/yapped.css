@@ -155,6 +155,24 @@
   .yp-slide:has(.yp-share) { gap: clamp(8px, 1.6vh, 18px); }
   .yp-slide:has(.yp-share) .yp-big { font-size: clamp(36px, 6.5vw, 96px); }
 
+  /* The encore: a roast and a haiku on the left, three awards on the right, the asking below */
+  .yp-encore-all { display: flex; flex-direction: column; align-items: center; gap: clamp(10px, 2vh, 20px); width: 100%; }
+  .yp-encore { display: grid; grid-template-columns: 1.15fr 1fr; gap: 16px 28px; width: min(100%, 980px); text-align: left; align-items: start; }
+  .yp-encore-by { font-family: var(--yt-display); font-style: italic; font-weight: 800; font-size: 15px; letter-spacing: 1px; text-transform: uppercase; color: var(--yp-a); }
+  .yp-encore-roast { font-size: clamp(16px, 1.9vw, 23px); font-weight: 800; line-height: 1.35; min-height: 4.05em; }
+  .yp-encore-haiku { margin-top: 12px; padding-left: 14px; border-left: 4px solid var(--yp-a); font-size: clamp(14px, 1.5vw, 18px); font-style: italic; font-weight: 700; color: rgba(255,255,255,.85); }
+  .yp-encore-awards { display: flex; flex-direction: column; gap: 10px; }
+  .yp-award { display: flex; align-items: center; gap: 12px; padding: 10px 14px; border-radius: 14px; background: rgba(13,16,22,.55); box-shadow: 0 0 0 2px rgba(255,255,255,.14); animation: yp-slam .5s calc(.4s + var(--yp-n) * .25s) cubic-bezier(.2, 1.4, .4, 1) both; }
+  .yp-award-cup { font-size: 30px; font-family: "Segoe UI Emoji", "Noto Color Emoji", sans-serif; }
+  .yp-award-title { font-family: var(--yt-display); font-style: italic; font-weight: 800; font-size: clamp(17px, 1.9vw, 23px); line-height: 1.05; text-transform: uppercase; }
+  .yp-award-line { font-size: clamp(13px, 1.3vw, 16px); font-weight: 700; color: rgba(255,255,255,.8); }
+  .yp-encore-ask { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 10px 20px; width: min(100%, 980px); cursor: default; }
+  .yp-encore-sent { display: flex; flex-direction: column; gap: 2px; max-width: 520px; text-align: left; font-size: 14px; font-weight: 700; color: rgba(255,255,255,.85); }
+  .yp-encore-said { font-size: 14px; font-weight: 700; color: rgba(255,255,255,.8); }
+  .yp-slide:has(.yp-encore) { gap: clamp(8px, 1.6vh, 16px); }
+  .yp-slide:has(.yp-encore) .yp-big { font-size: clamp(30px, 4.6vw, 64px); }
+  @media (max-width: 760px) { .yp-encore { grid-template-columns: 1fr; } }
+
   .yp-shake { animation: yp-shake .5s; }
 }
 

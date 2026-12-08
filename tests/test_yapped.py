@@ -350,12 +350,12 @@ def test_just_under_the_bar_is_under_the_bar():
 def test_a_tiny_database_is_a_fresh_spawn_with_the_short_show():
     for tiny in (yapped.Yapped(2026), year(played_matches=4), year(my_typed=20, my_wheel=9)):
         assert yapped.card(tiny) == yapped.FRESH
-        assert yapped.slides(tiny) == ["opener", "personality", "share_card"]
+        assert yapped.slides(tiny) == ["opener", "personality", "encore", "share_card"]
 
 
 def test_thin_slides_are_skipped_and_reserves_fill_up():
     assert yapped.slides(year()) == ["opener", "total_yaps", "yap_clock", "first_and_last",
-                                     "personality", "share_card"]  # fmt: skip
+                                     "personality", "encore", "share_card"]  # fmt: skip
     person = yapped.Person(1, "PixelPanda", "friend", 3, 9)
     full = year(
         speakers=50, my_rank=1, top_words=(("uwu", 40),), my_hellos=30, hero_lines=80,
@@ -364,16 +364,18 @@ def test_thin_slides_are_skipped_and_reserves_fill_up():
         loudest=yapped.Loudest(1, 94, 9, 13.0, "defeat", None, ()), endorsed=99, switches=99,
         languages_heard=5,
     )  # fmt: skip
-    assert len(yapped.slides(full)) == 16 and "endorse_ledger" not in yapped.slides(full)
-    # three slides too thin: 13 are left, still no reserve
+    assert len(yapped.slides(full)) == 17 and "endorse_ledger" not in yapped.slides(full)
+    # three slides too thin: 14 are left, still no reserve
     thinner = replace(full, nopes=(), returners=0, my_hellos=0)
-    assert len(yapped.slides(thinner)) == 13
-    # five more gone: reserves fill up to 12, in their order, before the card
+    assert len(yapped.slides(thinner)) == 14
+    # five more gone: reserves fill up to 13, in their order, before the card
     thin = replace(thinner, speakers=3, top_words=(), hero_lines=0, matches_with_map=0,
                    crew_typed=0)  # fmt: skip
-    assert yapped.slides(thin)[-6:] == ["endorse_ledger", "switch_aholics", "languages",
-                                        "first_and_last", "personality", "share_card"]  # fmt: skip
-    assert len(yapped.slides(thin)) == 12
+    assert yapped.slides(thin)[-7:] == [
+        "endorse_ledger", "switch_aholics", "languages", "first_and_last",
+        "personality", "encore", "share_card",
+    ]  # fmt: skip
+    assert len(yapped.slides(thin)) == 13
 
 
 def test_win_rate_slide_needs_both_buckets():

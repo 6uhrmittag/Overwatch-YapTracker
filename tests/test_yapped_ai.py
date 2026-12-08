@@ -219,7 +219,7 @@ def test_the_template_has_the_same_shape_without_an_ai():
 def test_a_year_without_a_typed_yap_gets_no_busiest_hour():
     quiet = yapped.Yapped(year=2026)
     assert yapped_ai.facts(quiet)["busiest_hour"] is None
-    assert yapped_ai.template(quiet).awards[2][0] == "The Silent Treatment Trophy"
+    assert yapped_ai.template(quiet).awards[0][0] == "The Silent Treatment Trophy"
     y = yapped_demo.year()
     assert yapped_ai.facts(y)["when_chatty"] == {"matches": y.chatty[0], "wins": y.chatty[1]}
     assert yapped_ai.facts(y)["most_typed_words"][0] == ["uwu", 401]
@@ -227,3 +227,69 @@ def test_a_year_without_a_typed_yap_gets_no_busiest_hour():
 
 def test_tests_never_reach_openrouter(spend):
     assert yapped_ai.ask("sk-test", {}, [], 1.0, spend) == ai_translate.OFFLINE
+
+
+# The whole click ----------------------------------------------------------------------------
+
+
+def test_the_click_sends_lines_only_when_wanted_and_keeps_the_answer(db, spend, tmp_path):
+    store, path = db
+    fill(store)
+    y = yapped.compute(path, 2026)
+    cache, sent = Cache(tmp_path / "yapped_ai.json"), []
+
+    def send(req, timeout):
+        sent.append(req.data.decode("utf-8"))
+        return answered()
+
+    args = (path, y, "sk-test", ME, CREW, 1.0, spend, cache)
+    assert isinstance(yapped_ai.write(*args, False, send), Encore)
+    assert isinstance(yapped_ai.write(*args, True, send), Encore)
+    assert "this lobby is so cute uwu" not in sent[0] and "this lobby is so cute uwu" in sent[1]
+    assert cache.get(2026).tagline == "Certified loud since October"
+
+
+def test_a_tagline_with_your_or_your_crews_name_is_swapped_the_rest_stays(db, spend, tmp_path):
+    store, path = db
+    fill(store)
+    y = yapped.compute(path, 2026)
+    cache = Cache(tmp_path / "yapped_ai.json")
+    named = json.dumps({**ANSWER, "tagline": "Biscuit's favourite yapper",
+                        "roast": "124 hellos into the void, with a biscuit."})  # fmt: skip
+    got = yapped_ai.write(path, y, "sk", ME, CREW, 1.0, spend, cache, False,
+                          lambda r, t: answered(named))  # fmt: skip
+    assert got.tagline == yapped_ai.template(y).tagline  # the picture's line: no name
+    assert got.roast.startswith("124 hellos") and cache.get(2026) == got  # paid for: kept
+
+
+def test_a_year_without_yaps_gets_the_quiet_house_version():
+    quiet = yapped_ai.template(yapped.Yapped(year=2026, played_matches=4))
+    assert "found none" in quiet.roast and quiet.tagline == "Says nothing. Still made the show."
+
+
+def test_a_second_click_gets_the_first_ones_answer_not_a_second_request(db, spend, tmp_path):
+    import threading
+
+    store, path = db
+    y = yapped.compute(path, 2026)
+    cache, calls, second = Cache(tmp_path / "yapped_ai.json"), [], []
+    started, go = threading.Event(), threading.Event()
+
+    def send(req, timeout):
+        calls.append(1)
+        started.set()
+        assert go.wait(10)
+        return answered()
+
+    args = (path, y, "sk", ME, CREW, 1.0, spend, cache, False, send)
+    first = threading.Thread(target=lambda: yapped_ai.write(*args))
+    first.start()
+    assert started.wait(10)
+    other = threading.Thread(target=lambda: second.append(yapped_ai.write(*args)))
+    other.start()
+    go.set()
+    first.join(10)
+    other.join(10)
+    assert (
+        len(calls) == 1 and isinstance(second[0], Encore) and spend.used() == pytest.approx(0.012)
+    )

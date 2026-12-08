@@ -21,7 +21,7 @@ def slide(key: str, extras: Extras = EXTRAS, **numbers) -> yapped_show.Slide:
 
 
 def test_the_demo_year_has_every_slide_and_a_card():
-    assert len(yapped.slides(YEAR)) == 16
+    assert len(yapped.slides(YEAR)) == 17
     assert yapped.card(YEAR) in yapped.CARDS
     built = [s.key for s in yapped_slides.build(YEAR)]
     assert built == [k for k in yapped.slides(YEAR) if k in built]  # in show order
@@ -183,7 +183,7 @@ def test_every_slide_of_the_show_is_built_now():
     assert built == list(yapped.slides(YEAR))
     thin = replace(YEAR, speakers=3, top_words=(), hero_lines=0, matches_with_map=0,
                    crew_typed=0, nopes=(), returners=0, my_hellos=0)  # fmt: skip
-    reserves = [s.key for s in yapped_slides.build(thin, EXTRAS)][-6:-2]
+    reserves = [s.key for s in yapped_slides.build(thin, EXTRAS)][-7:-3]
     assert reserves == ["endorse_ledger", "switch_aholics", "languages", "first_and_last"]
 
 
@@ -375,7 +375,9 @@ def test_every_card_draws_with_its_own_picture(tmp_path):
 async def test_the_share_slide_hides_names_until_asked(monkeypatch, tmp_path):
     drawn = []
     real = yapped_share.render
-    monkeypatch.setattr(yapped_share, "render", lambda y, crew=None: drawn.append(crew) or real(y))
+    monkeypatch.setattr(
+        yapped_share, "render", lambda y, crew=None, tagline=None: drawn.append(crew) or real(y)
+    )
     monkeypatch.setattr("yaptracker.paths.pictures_dir", lambda: tmp_path)
     monkeypatch.setattr("yaptracker.logs.folder_opens", lambda: False)
 

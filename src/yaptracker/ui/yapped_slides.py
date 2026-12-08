@@ -10,7 +10,13 @@ from collections.abc import Callable
 from nicegui import ui
 
 from yaptracker import days, yapped
-from yaptracker.ui import yapped_habits, yapped_people, yapped_reveal, yapped_share_slide
+from yaptracker.ui import (
+    yapped_encore,
+    yapped_habits,
+    yapped_people,
+    yapped_reveal,
+    yapped_share_slide,
+)
 from yaptracker.ui.yapped_people import Extras
 from yaptracker.ui.yapped_show import Slide, number
 from yaptracker.yapped import Yapped
@@ -110,6 +116,7 @@ _BUILDERS: dict[str, Callable[[Yapped, Extras], Slide | None]] = {
     **yapped_habits.BUILDERS,
     **yapped_people.BUILDERS,
     **yapped_reveal.BUILDERS,
+    **yapped_encore.BUILDERS,
     **yapped_share_slide.BUILDERS,
 }
 

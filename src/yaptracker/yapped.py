@@ -534,8 +534,8 @@ _RESERVES: tuple[tuple[str, Callable[[Yapped], bool]], ...] = (
     ("languages", lambda y: y.languages_heard >= 3),
     ("first_and_last", lambda y: y.my_typed >= 2),
 )
-_ENDING = ("personality", "share_card")
-MIN_SLIDES = 12
+_ENDING = ("personality", "encore", "share_card")
+MIN_SLIDES = 13  # with the card, the encore and the share picture
 
 
 def slides(y: Yapped) -> list[str]:

@@ -6,11 +6,12 @@ from datetime import date
 
 from nicegui import ui
 
-from yaptracker import config, demo, paths, runtime
+from yaptracker import ai_translate, config, demo, paths, runtime, yapped_ai
 from yaptracker.ui import yapped_demo, yapped_show, yapped_slides
 from yaptracker.ui.components import button
 from yaptracker.ui.yapped_people import Extras, Line
 from yaptracker.yapped import Quotes, Said, Yapped
+from yaptracker.yapped_ai import Encore, Finale
 from yaptracker.yapped_ready import Ready, banner_days, year_of
 
 ready = Ready()  # the app's one; tests put their own here
@@ -29,7 +30,29 @@ def _line(said: Said | None) -> Line | None:
     return Line(said.who, said.text, said.channel, picture)
 
 
-def extras(quotes: Quotes) -> Extras:
+AI_SPEND = "ai_spend.json"  # the month's AI spend, shared with translation (app.py)
+AI_KEPT = "yapped_ai.json"  # the AI's finale, kept for the year
+
+
+def finale(year: Yapped) -> Finale:
+    """The encore: the AI's kept answer, else the house version; with an OpenRouter key also
+    the way to ask (only a click does)."""
+    cache = yapped_ai.Cache(paths.data_dir() / AI_KEPT)
+    db = paths.db_file()
+
+    def ask(with_lines: bool) -> Encore | str:
+        if _in_match():  # reading a year of lines is for outside a match, like the numbers
+            return yapped_ai.IN_MATCH
+        who = config.identity()  # read before the network wait
+        spend = runtime.ai_spend or ai_translate.Spend(paths.data_dir() / AI_SPEND)
+        return yapped_ai.write(db, year, config.openrouter_key(), who.me, who.crew,
+                               config.ai_cap(), spend, cache, with_lines)  # fmt: skip
+
+    kept = cache.get(year.year) or yapped_ai.template(year)
+    return Finale(kept, ask if config.openrouter_key().strip() else None)
+
+
+def extras(quotes: Quotes, year: Yapped | None = None) -> Extras:
     """The names and lines for the slides: the crew as Settings knows it, lines with their
     pictures (#120) where those still exist."""
     crew = config.identity().crew
@@ -38,6 +61,7 @@ def extras(quotes: Quotes) -> Extras:
         loudest=tuple(line for line in map(_line, quotes.loudest) if line is not None),
         first=_line(quotes.first),
         last=_line(quotes.last),
+        finale=finale(year) if year is not None else None,
     )
 
 
@@ -64,7 +88,7 @@ def watch() -> bool:
     what, year, quotes = state()
     if what != "ready" or year is None:
         return False
-    x = yapped_demo.extras() if quotes is None else extras(quotes)
+    x = yapped_demo.extras() if quotes is None else extras(quotes, year)
     yapped_show.show(yapped_slides.build(year, x), yapped_slides.title(year))
     if not demo.ENABLED:
         config.save_yapped_seen(year.year)  # its banner is done; Settings keeps the link

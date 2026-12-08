@@ -14,10 +14,12 @@ import json
 import logging
 import os
 import re
+import sqlite3
+import threading
 import urllib.error
 import urllib.request
 from collections.abc import Callable
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 
 from yaptracker import ai_translate, identity, yapped, yapped_cards
@@ -33,9 +35,10 @@ UNKNOWN_COST = 0.05  # US dollars: a lost answer, generously
 MY_LINES, CREW_LINES = 60, 24  # how many lines go along at level 2
 MIN_WORDS = 3  # shorter ones ("gg", "ty") say nothing about a year
 
-FAILED = "The AI didn't come up with anything usable. Here's the house version."
-NO_PROVIDER = "No provider that keeps nothing has the AI right now. Here's the house version."
-SENT_NUMBERS = "Your year's numbers and top words go to the AI. No names, no chat lines."
+HOUSE = " Here's the house version."
+FAILED = "The AI didn't come up with anything usable." + HOUSE
+NO_PROVIDER = "No provider that keeps nothing has the AI right now." + HOUSE
+SENT_NUMBERS = "Your year's numbers and top words go to the AI. No names."
 SENT_LINES = "Some of your own lines and your crew's go along. Lines with a name I know stay here."
 
 
@@ -221,12 +224,12 @@ def parse(content: str) -> Encore:
 
 def template(y: Yapped) -> Encore:
     """The finale without an AI: the same shape, from the numbers."""
+    if not y.my_typed:
+        return _QUIET
     word = clean(y.share_word[0], 30) if y.share_word else ""
     word = word or "gg"
-    third = ("The Silent Treatment Trophy", "Not one typed yap. The chat misses you.")
-    if y.my_typed:
-        third = ("The Night Shift Medal",
-                 f"Busiest at {y.peak_hour}:00. The team thanks you, probably.")  # fmt: skip
+    third = ("The Night Shift Medal",
+             f"Busiest at {y.peak_hour}:00. The team thanks you, probably.")  # fmt: skip
     return Encore(
         roast=(f"The jury read all {y.my_typed:,} of your yaps. It needs a lie-down. "
                "The verdict: guilty of yapping, sentenced to another year of it."),
@@ -240,6 +243,17 @@ def template(y: Yapped) -> Encore:
                "The point stands empty"),
         tagline="Certified loud. Peer-reviewed by nobody.",
     )  # fmt: skip
+
+
+_QUIET = Encore(
+    roast=("The jury looked for your yaps and found none. Either you are very wise, or your "
+           "keyboard is broken. Both are respected."),
+    awards=(("The Silent Treatment Trophy", "Not one typed yap. The chat misses you."),
+            ("Best Supporting Silence", "You let everyone else finish. Every time."),
+            ("Most Mysterious Teammate", "Nobody knows what you think. Powerful.")),
+    haiku=("The chat box is still", "Somewhere a teammate types gg", "You just nod and play"),
+    tagline="Says nothing. Still made the show.",
+)  # fmt: skip
 
 
 class Cache:
@@ -308,3 +322,47 @@ def ask(
     except (ValueError, KeyError, IndexError, TypeError, AttributeError) as error:
         log.info("yapped: odd answer from the AI (%s)", type(error).__name__)
         return FAILED
+
+
+BUSY = "The AI is already writing. One moment."
+IN_MATCH = "Ask again after this match: I leave the database alone while you play."
+_asking = threading.Lock()  # one request at a time, so two clicks can't both slip under the cap
+
+
+@dataclass
+class Finale:
+    """What the encore slide and the share picture show, and how to ask for a new one."""
+
+    encore: Encore  # the kept AI answer, else the template
+    ask: Callable[[bool], "Encore | str"] | None = None  # (own lines too?) -> blocks; None: no key
+    changed: list[Callable[[], None]] = field(default_factory=list)  # told after a new answer
+
+
+def write(db: Path, y: Yapped, key: str, me: tuple[str, ...], crew: tuple[str, ...], cap: float,
+          spend: ai_translate.Spend, cache: Cache, with_lines: bool,
+          send: Callable[..., dict] | None = None) -> Encore | str:  # fmt: skip
+    """The whole click: the lines (if wanted), one request, the answer kept. Blocks. An answer
+    that names you or your crew is no answer: it would end up on the share picture."""
+    if not _asking.acquire(blocking=False):
+        # another click (maybe from a show closed meanwhile) is being answered: its answer is
+        # this one's too, not a second request
+        if not _asking.acquire(timeout=TIMEOUT_S + 10):
+            return BUSY
+        _asking.release()
+        return cache.get(y.year) or BUSY
+    try:
+        level2 = lines(db, y, me, crew) if with_lines else []
+        answer = ask(key, facts(y), level2, cap, spend, send)
+        if isinstance(answer, Encore):
+            # the tagline goes on the share picture: never with your or your crew's name on it
+            own = {yapped.name_key(name) for name in (*me, *crew)} - {""}
+            said = {yapped.name_key(word) for word in answer.tagline.split()}
+            if own & (said | {word[:-1] for word in said if word.endswith("s")}):
+                answer = replace(answer, tagline=template(y).tagline)
+            cache.put(y.year, answer)
+        return answer
+    except sqlite3.Error as error:  # the lines couldn't be read: nothing was sent
+        log.info("yapped: no finale, the database couldn't be read (%s)", type(error).__name__)
+        return FAILED
+    finally:
+        _asking.release()
