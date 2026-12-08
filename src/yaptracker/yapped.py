@@ -34,7 +34,7 @@ _WORD = re.compile(r"[^\W\d_]+")
 _REPEATS = re.compile(r"(.)\1+")
 _GG = re.compile(r"(?i)(?<![^\W\d_])g+g+(s|wp|ez)?(?![^\W\d_])")  # gg, ggs, GGWP, ggez as a word
 _CUTE = re.compile(r"uwu|owo|nya|(he){2,}|rawr")  # a whole word key; plus :3 and >w<
-_CUTE_FACE = re.compile(r":3(?!\d)|>w<", re.IGNORECASE)  # not the ":3" of "3:30 left"
+_CUTE_FACE = re.compile(r"(?<!\d):3(?!\d)|>w<", re.IGNORECASE)  # no clock, no score
 _LETTER = re.compile(r"[^\W\d_]")
 SAME_SWITCH_S = 20  # one switch read twice (the system line and inside a yap) counts once
 _GREETINGS = frozenset(re.findall(r"\w+", "hi hey helo halo yo hola moin sup heya hai"))  # keys
@@ -259,7 +259,11 @@ def is_cute(text: str) -> bool:
 
 
 def is_caps(text: str) -> bool:
-    return len(_LETTER.findall(text)) >= 4 and text == text.upper()
+    """4 letters or more and none of them small. Icons aren't letters, "ß" has no capital,
+    and letters without a case (Chinese, Arabic) are not shouting."""
+    letters = _LETTER.findall(_ICON.sub(" ", text))
+    return (len(letters) >= 4 and any(c.isupper() for c in letters)
+            and not any(c.islower() and c != "ß" for c in letters))  # fmt: skip
 
 
 def _hellos(q: _Year) -> dict:
@@ -365,7 +369,7 @@ def _people(q: _Year) -> dict:
     return {
         "yappers_met": len(people),
         "returners": sum(1 for p, _, _ in people if p.together >= 2),
-        "met_once": sum(1 for p, _, _ in people if p.together == 1),
+        "met_once": sum(1 for p, _, _ in people if p.together <= 1),  # 0: only outside a match
         "reunions": sum(max(0, p.together - 1) for p, _, _ in people),
         "verdicts": tuple(sorted(Counter(p.verdict for p, _, _ in people if p.verdict).items())),
         "podium": tuple((besties if len(besties) >= 3 else besties + ranked("fun"))[:3]),

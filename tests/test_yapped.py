@@ -181,9 +181,11 @@ def test_gg_cute_and_capitals():
     for text in ("egg", "ggplot", "bigger", "g g"):
         assert not yapped._GG.search(text), text
     assert all(yapped.is_cute(t) for t in ("uwu", "UwUuu hi", "ok :3", ">w<", "hehehe"))
-    assert not any(yapped.is_cute(t) for t in ("he", "nyan cat", "3:30 left"))
-    assert yapped.is_caps("PUSH THE CART") and yapped.is_caps("NOOO!!")
-    assert not any(yapped.is_caps(t) for t in ("GG", "Push", "???", "OK 123"))
+    assert not any(yapped.is_cute(t) for t in ("he", "nyan cat", "3:30 left", "lost 2:3"))
+    for text in ("PUSH THE CART", "NOOO!!", "SCHEIßE", "NICE [icon:heart]"):
+        assert yapped.is_caps(text), text
+    for text in ("GG", "Push", "???", "OK 123", "GG [icon:heart]", "你好朋友们"):
+        assert not yapped.is_caps(text), text
 
 
 def test_me_and_the_crew(db):
@@ -224,8 +226,10 @@ def test_strangers_reunions_podium_and_the_nope_wall(db):
     void = stranger(db, "Void", "friend", [])  # the crew is a player too, but no stranger
     say(db, EVENING, "gg", m[0], role="crew", who="Void", player=void)
     stranger(db, "LastYear", "friend", [], seen=EVENING - 400 * DAY)
+    lobby = stranger(db, "LobbyOnly", None, [])
+    say(db, EVENING, "anyone for a group?", None, role=None, who="LobbyOnly", player=lobby)
     y = yapped.compute(db.path, 2026)
-    assert (y.yappers_met, y.returners, y.met_once, y.reunions) == (7, 3, 4, 2 + 2 + 3)
+    assert (y.yappers_met, y.returners, y.met_once, y.reunions) == (8, 3, 5, 2 + 2 + 3)
     assert y.verdicts == (("avoid", 2), ("friend", 2), ("fun", 2))
     assert [p.player_id for p in y.podium] == [tofu, panda, moira]  # 2 Besties: Fun fills up
     assert (y.podium[0].name, y.podium[0].together, y.podium[0].yaps) == ("TofuTank", 3, 6)
