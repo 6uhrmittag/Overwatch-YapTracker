@@ -18,7 +18,7 @@ COUNT = "{n}"  # where a slide's counted number stands in its headline
 @dataclass(frozen=True)
 class Slide:
     key: str
-    big: str  # the headline; "{n}" is where the number counts up
+    big: str  # the headline; "{n}" is where the number counts up (or in the line)
     line: str = ""  # the silly line under it
     kicker: str = ""  # a few words above
     small: str = ""  # small print
@@ -34,18 +34,17 @@ def number(n: int) -> str:
     return f"{n:,}"
 
 
-def _headline(slide: Slide) -> None:
-    with ui.element("div").classes("yp-big"):
-        if slide.count is None or COUNT not in slide.big:
-            ui.label(slide.big)
+def _counted(text: str, count: int | None, classes: str) -> None:
+    """A text of the slide; "{n}" in it is the number that counts up. The number stands there
+    as text: without the script (or with "reduce motion") it is simply shown."""
+    with ui.element("div").classes(classes):
+        if count is None or COUNT not in text:
+            ui.label(text)
             return
-        before, after = slide.big.split(COUNT, 1)
-        # The number stands there as text: without the script (or with "reduce motion") it is
-        # simply shown; the script counts up to it.
+        before, after = text.split(COUNT, 1)
         if before:
             ui.label(before)
-        count = ui.label(number(slide.count)).classes("yp-count").mark("yapped-count")
-        count.props(f'data-to="{slide.count}"')
+        ui.label(number(count)).classes("yp-count").mark("yapped-count").props(f'data-to="{count}"')
         if after:
             ui.label(after)
 
@@ -57,12 +56,12 @@ def _slide(slide: Slide) -> None:
     with ui.element("section").classes("yp-slide").props(props).mark(f"yapped-{slide.key}"):
         if slide.kicker:
             ui.label(slide.kicker).classes("yp-kicker")
-        _headline(slide)
+        _counted(slide.big, slide.count, "yp-big")
         if slide.extra is not None:
             with ui.element("div").classes("yp-extra"):
                 slide.extra()
-        if slide.line:
-            ui.label(slide.line).classes("yp-line")
+        if slide.line:  # the number counts in the headline, else in the line
+            _counted(slide.line, None if COUNT in slide.big else slide.count, "yp-line")
         if slide.small:
             ui.label(slide.small).classes("yp-small")
 
@@ -116,21 +115,3 @@ def show(slides: Sequence[Slide], title: str, on_close: Callable[[], None] | Non
         "else if (tries > 0) setTimeout(() => go(tries - 1), 50); })(200)"
     )
     return stage
-
-
-def demo_slides() -> list[Slide]:
-    """A few made-up slides to look at the stage in --dev, until the real ones are built."""
-    return [
-        Slide("opener", "YAPPED 2026", "Your year in yaps. All 67 days of it. \U0001f389",
-              small="YapTracker was born on Oct 1. Before that, your yaps were lost to science.",
-              confetti=True),
-        Slide("total", "You yapped {n} times.", "That's 10,287 words. A novel has 80,000. "
-              "You wrote the blurb. \U0001f4d6", count=3499, mood="purple", shake=True),
-        Slide("word", "UwU", "You wrote it 401 times. Nobody asked. \U0001f485",
-              kicker="Your word of the year", mood="pink", confetti=True),
-        Slide("clock", "Peak yap hour: {n}:00", "Latest one: 01:34. Go to bed.", count=21,
-              mood="indigo"),
-        Slide("win", "You win {n} % more when you shut up. \U0001f910",
-              "Chatty: 47 %. Quiet: 58 %. Science has spoken.", count=12, mood="green",
-              shake=True),
-    ]  # fmt: skip
