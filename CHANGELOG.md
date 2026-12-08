@@ -4,6 +4,9 @@ What changed in YapTracker, newest first, in plain words. Every merge is a pre-r
 
 ## v1.2: on the way to v1.2.0
 
+### 2026-12-08 · YAPPED 2026: the AI encore, behind the scenes (#705)
+- Behind the scenes: YAPPED can ask an AI for a finale (a roast, three awards, a haiku) with your own OpenRouter key. Only numbers and your own and your crew's lines go out, never a name. Not in the app yet.
+
 ### 2026-12-08 · YAPPED 2026: your year in yaps (#705)
 - **Your YAPPED 2026 is ready!** From December to 15 January, Live says so: your whole year of chat as a loud little show. 16 slides, your yapper card at the end, and a picture to share.
 - It stays in Settings → Your data → Watch YAPPED 2026. Everything is worked out on your PC, once a day, never during a match.
