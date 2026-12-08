@@ -133,7 +133,7 @@
   .yp-chat-line--team { color: var(--yt-team); }
   .yp-chat-line--group { color: var(--yt-group); }
   .yp-chat-who { flex: none; }
-  .yp-replay { width: min(100%, 620px); height: clamp(150px, 30vh, 250px); padding: 10px 14px; box-sizing: border-box; overflow: hidden; border-radius: 12px; background: rgba(13,16,22,.7); box-shadow: 0 0 0 3px rgba(255,255,255,.15); mask-image: linear-gradient(transparent, #000 18% 82%, transparent); }
+  .yp-replay { --yp-rh: clamp(150px, 30vh, 250px); width: min(100%, 620px); height: var(--yp-rh); padding: 10px 14px; box-sizing: border-box; overflow: hidden; border-radius: 12px; background: rgba(13,16,22,.7); box-shadow: 0 0 0 3px rgba(255,255,255,.15); mask-image: linear-gradient(transparent, #000 18% 82%, transparent); }
   .yp-replay-roll { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; animation: yp-roll calc(var(--yp-lines) * .45s) 1s linear both; }
   .yp-two-lines { display: flex; flex-direction: column; align-items: flex-start; gap: 14px; padding: 16px 20px; border-radius: 12px; background: rgba(13,16,22,.7); box-shadow: 0 0 0 3px rgba(255,255,255,.15); }
 
@@ -152,7 +152,8 @@
 @keyframes yp-rise-up { from { transform: translateY(100%); opacity: 0; } }
 @keyframes yp-fall { to { transform: rotate(82deg); opacity: .55; } }
 @keyframes yp-pull { from { left: 50%; } }
-@keyframes yp-roll { from { transform: translateY(0); } to { transform: translateY(calc(-100% + 150px)); } }
+/* by what sticks out of the box; a short list stays where it is */
+@keyframes yp-roll { to { transform: translateY(min(0px, calc(-100% + var(--yp-rh) - 20px))); } }
 @keyframes yp-fill { from { width: 0; } to { width: 100%; } }
 @keyframes yp-drift { from { transform: translate(0, 0) scale(1); } to { transform: translate(9vmax, -6vmax) scale(1.25); } }
 @keyframes yp-shake {

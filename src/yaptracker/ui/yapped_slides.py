@@ -101,7 +101,7 @@ def _yap_clock(y: Yapped, x: Extras) -> Slide:
     )  # fmt: skip
 
 
-_BUILDERS: dict[str, Callable[[Yapped, Extras], Slide]] = {
+_BUILDERS: dict[str, Callable[[Yapped, Extras], Slide | None]] = {
     "opener": _opener,
     "total_yaps": _total_yaps,
     "top_percent": _top_percent,
@@ -116,4 +116,5 @@ def build(y: Yapped, extras: Extras | None = None) -> list[Slide]:
     """The year's slides in show order: those it has the data for and that are built.
     `extras`: the crew's name and the chat lines some slides show."""
     x = extras or Extras()
-    return [_BUILDERS[key](y, x) for key in yapped.slides(y) if key in _BUILDERS]
+    built = (_BUILDERS[key](y, x) for key in yapped.slides(y) if key in _BUILDERS)
+    return [slide for slide in built if slide is not None]  # None: its lines are missing

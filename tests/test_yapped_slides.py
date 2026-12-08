@@ -235,6 +235,11 @@ def test_the_loudest_match_and_how_it_ended(outcome, ending):
     assert loud.kicker == "Your loudest match · King's Row"
 
 
+def test_one_minute_is_one_minute():
+    quick = slide("chattiest_match", loudest=replace(YEAR.loudest, minutes=1.2))
+    assert quick.big == "{n} yaps in 1 minute. \U0001f525"
+
+
 def test_the_loudest_match_without_an_end_a_map_or_lines():
     bare = replace(YEAR.loudest, minutes=None, map=None)
     loud = slide("chattiest_match", Extras(), loudest=bare)
@@ -250,7 +255,10 @@ def test_the_reserves_say_their_numbers():
     assert slide("languages", **thin).count == 7
     last = slide("first_and_last", **thin)
     assert (last.big, last.line) == ("It began with this.", "And this is where 2026 left you.")
-    assert slide("first_and_last", Extras(), **thin).extra is None  # no lines looked up
+    keys = [s.key for s in yapped_slides.build(replace(YEAR, **thin), Extras())]
+    assert "first_and_last" not in keys and "languages" in keys  # no lines looked up: no slide
+    only_first = slide("first_and_last", replace(EXTRAS, last=None), **thin)
+    assert (only_first.big, only_first.line) == ("It began with this.", "")
 
 
 async def test_the_people_slides_draw_names_as_text_and_pictures_when_there_are(tmp_path):

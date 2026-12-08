@@ -131,7 +131,7 @@ def _chattiest_match(y: Yapped, x: Extras) -> Slide:
     minutes = round(loud.minutes) if loud.minutes else 0
     return Slide(
         "chattiest_match",
-        "{n} yaps in " + f"{minutes} minutes. \U0001f525" if minutes
+        "{n} yaps in " + f"{minutes} {_plural(minutes, 'minute', 'minutes')}. \U0001f525" if minutes
         else "{n} yaps in one match. \U0001f525",
         f"{loud.yappers} people. Nobody touched the objective."
         + _AFTER.get(loud.outcome or "", ""),
@@ -161,17 +161,20 @@ def _languages(y: Yapped, x: Extras) -> Slide:
                  count=y.languages_heard, mood="cyan")  # fmt: skip
 
 
-def _first_and_last(y: Yapped, x: Extras) -> Slide:
+def _first_and_last(y: Yapped, x: Extras) -> Slide | None:
+    if x.first is None:  # the line wasn't looked up (or is gone): nothing to begin with
+        return None
+    first, last = x.first, x.last
+
     def both() -> None:
         with ui.element("div").classes("yp-two-lines").mark("yapped-first-last"):
-            for line in (x.first, x.last):
-                if line is not None:
-                    _line(line)
+            _line(first)
+            if last is not None:
+                _line(last)
 
     return Slide("first_and_last", "It began with this.",
-                 f"And this is where {y.year} left you." if x.last else "",
-                 kicker="Your first yap", mood="indigo",
-                 extra=both if x.first or x.last else None)  # fmt: skip
+                 f"And this is where {y.year} left you." if last else "",
+                 kicker="Your first yap", mood="indigo", extra=both)  # fmt: skip
 
 
 BUILDERS = {
