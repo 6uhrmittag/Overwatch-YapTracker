@@ -4,6 +4,10 @@ What changed in YapTracker, newest first, in plain words. Every merge is a pre-r
 
 ## v1.2: on the way to v1.2.0
 
+### 2026-12-08 · YAPPED 2026: the encore (#705)
+- YAPPED has an encore before the share picture: a roast of your year, three awards and a haiku. Its best line is on the share picture too.
+- With an OpenRouter key, **Ask the AI** writes it for you. The slide says what is sent first: numbers and top words, and your own and your crew's lines if you leave that on. Never a name. Without a key you get the house version.
+
 ### 2026-12-08 · YAPPED 2026: the AI encore, behind the scenes (#705)
 - Behind the scenes: YAPPED can ask an AI for a finale (a roast, three awards, a haiku) with your own OpenRouter key. Only numbers and your own and your crew's lines go out, never a name. Not in the app yet.
 
