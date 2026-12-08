@@ -290,3 +290,23 @@ field is limited to `YEAR`. A field a slide needs is `None` when its source is e
 | `scores` | dict[str, float] | every card's score, for tests and the debug log |
 | `card` | str | the card id from section 5 |
 | `slides` | list[str] | the slide ids to show after the skip rules, in order |
+
+## 8. The AI encore (added 2026-12-08, Marv)
+
+A finale after the yapper card, written by an AI through OpenRouter with the user's own key:
+a **roast** (2-3 sentences), **three mock awards**, a **haiku** and a **tagline** (also on the
+share picture). One request (`anthropic/claude-sonnet-5.5`, a little thinking), only after
+a click, kept for the year in `data/yapped_ai.json`; "roll again" makes one more.
+
+- **Level 1, always:** the numbers and words YAPPED shows anyway, picked one by one in
+  `yapped_ai.facts` (never the whole year: it has the podium's and the Nope wall's names). Top
+  words only when they are nobody's name.
+- **Level 2, a switch (on):** up to 60 of the user's own typed lines and 24 of their crew's,
+  spread evenly over the year, labelled "you" and "crew". Lines shorter than 3 words stay here,
+  and so does every line with a known name in it, however it is written (a speaker, a player,
+  an alias, a name from the game's own rows). Own and crew: only speakers that are exactly a
+  name in Settings. A nickname nobody ever had as a name can't be known.
+- **Never:** a name, another player's line, a picture, an id.
+- Without a key, over the monthly cap, offline or with an odd answer: the **template** finale,
+  the same shape from the numbers. YAPPED never depends on the AI.
+- The answer is made drawable for the share picture: plain Latin text, no emoji, cut to length.
