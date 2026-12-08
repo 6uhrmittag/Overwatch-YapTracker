@@ -4,6 +4,11 @@ What changed in YapTracker, newest first, in plain words. Every merge is a pre-r
 
 ## v1.2: on the way to v1.2.0
 
+### 2026-12-08 · Names that can't be read: three loose ends (#686)
+- A short line by such a player is no longer stored twice when the name is read once as a mark and once as nothing.
+- "[] started playing Overwatch." is a friend notice again, not something they said.
+- The picture kept for a "?" line shows a little more above and below, so the name's tiny marks are in it.
+
 ### 2026-12-08 · YAPPED 2026: the encore (#705)
 - YAPPED has an encore before the share picture: a roast of your year, three awards and a haiku. Its best line is on the share picture too.
 - With an OpenRouter key, **Ask the AI** writes it for you. The slide says what is sent first: numbers and top words, and your own and your crew's lines if you leave that on. Never a name. Without a key you get the house version.
