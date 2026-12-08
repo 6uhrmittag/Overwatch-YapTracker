@@ -6,8 +6,8 @@ from dataclasses import replace
 import pytest
 from nicegui.testing import User, user_simulation
 
-from yaptracker import yapped
-from yaptracker.ui import yapped_demo, yapped_show, yapped_slides
+from yaptracker import yapped, yapped_cards
+from yaptracker.ui import yapped_demo, yapped_reveal, yapped_show, yapped_slides
 from yaptracker.ui.yapped_people import Extras, Line
 
 YEAR = yapped_demo.year()
@@ -179,10 +179,10 @@ async def test_the_habit_slides_draw():
 
 def test_every_slide_of_the_show_is_built_now():
     built = [s.key for s in yapped_slides.build(YEAR, EXTRAS)]
-    assert built == [k for k in yapped.slides(YEAR) if k not in ("personality", "share_card")]
+    assert built == [k for k in yapped.slides(YEAR) if k != "share_card"]
     thin = replace(YEAR, speakers=3, top_words=(), hero_lines=0, matches_with_map=0,
                    crew_typed=0, nopes=(), returners=0, my_hellos=0)  # fmt: skip
-    reserves = [s.key for s in yapped_slides.build(thin, EXTRAS)][-4:]
+    reserves = [s.key for s in yapped_slides.build(thin, EXTRAS)][-5:-1]
     assert reserves == ["endorse_ledger", "switch_aholics", "languages", "first_and_last"]
 
 
@@ -287,3 +287,42 @@ async def test_the_people_slides_draw_names_as_text_and_pictures_when_there_are(
         assert kinds == ["Element", "Image", "Element"]  # text, picture, text again
         await user.should_see("<b>gg</b>")
         await user.should_see("its picture was tidied away")
+
+
+# Slide 15: the personality card -------------------------------------------------------------
+
+
+def test_every_card_has_its_words_and_a_colour_of_the_stage():
+    assert set(yapped_cards.CARDS) == {*yapped.CARDS, yapped.CERTIFIED, yapped.FRESH}
+    assert len(yapped_cards.CARDS) == 10
+    for card in yapped_cards.CARDS.values():
+        assert card.mood in yapped_show.MOODS and card.emoji and card.says(YEAR)
+        assert "{" not in card.says(YEAR)
+    assert yapped_cards.CARDS["translator"].says(YEAR) == "Has been confused in 7 languages."
+    assert yapped_cards.CARDS[yapped.FRESH].says(replace(YEAR, played_matches=3)).startswith(
+        "3 matches.")  # fmt: skip
+
+
+def test_the_reveal_waits_for_the_reel_before_the_confetti():
+    reveal = slide("personality")
+    assert (reveal.big, reveal.confetti, reveal.shake) == ("You are\u2026", True, True)
+    assert reveal.delay_ms == yapped_reveal.SPIN_MS > 2000
+    assert reveal.mood == yapped_cards.of(YEAR).mood
+
+
+async def test_the_card_is_on_the_page_as_text_behind_the_reel():
+    night = replace(YEAR, hours=(900,) + (0,) * 22 + (900,), cute_lines=0, my_typed=1800)
+
+    def page():
+        yapped_show.show(yapped_slides.build(night, EXTRAS), yapped_slides.title(night))
+
+    async with user_simulation(root=page) as user:
+        await user.open("/")
+        (name,) = user.find(marker="yapped-card-name").elements
+        assert name.text == "The Night Yapper"  # there without the script: calm shows it at once
+        await user.should_see("Peak performance after bedtime.")
+        (card,) = user.find(marker="yapped-card").elements
+        reel = next(iter(card.default_slot.children))
+        assert len(list(next(iter(reel.default_slot.children)).default_slot.children)) == 30
+        (shown,) = user.find(marker="yapped-personality").elements
+        assert shown.props["data-delay"] == str(yapped_reveal.SPIN_MS)

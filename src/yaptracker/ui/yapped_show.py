@@ -26,6 +26,7 @@ class Slide:
     mood: str = "orange"  # the slide's colours, one of MOODS
     confetti: bool = False
     shake: bool = False  # the stage shakes once the number has landed
+    delay_ms: int = 0  # confetti and the shake wait this long (a reveal that takes its time)
     extra: Callable[[], None] | None = None  # the slide's own picture, between headline and line
 
 
@@ -53,6 +54,7 @@ def _slide(slide: Slide) -> None:
     props = f'data-mood="{slide.mood if slide.mood in MOODS else MOODS[0]}"'
     props += ' data-confetti="1"' if slide.confetti else ""
     props += ' data-shake="1"' if slide.shake else ""
+    props += f' data-delay="{slide.delay_ms}"' if slide.delay_ms else ""
     with ui.element("section").classes("yp-slide").props(props).mark(f"yapped-{slide.key}"):
         if slide.kicker:
             ui.label(slide.kicker).classes("yp-kicker")
