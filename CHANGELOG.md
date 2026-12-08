@@ -4,6 +4,12 @@ What changed in YapTracker, newest first, in plain words. Every merge is a pre-r
 
 ## v1.2: on the way to v1.2.0
 
+### 2026-12-08 · A timing test that failed on busy days (#711)
+- Behind the scenes: one automatic check measured time too tightly and failed when the build machine was busy. It has room now.
+
+### 2026-12-08 · YAPPED 2026: the first five slides (#705)
+- Behind the scenes: YAPPED 2026 has its first slides. The opener, your yap count, your top %, your word of the year, your yap clock. Not in the app yet.
+
 ### 2026-12-08 · YAPPED 2026: the personality cards (#705)
 - Behind the scenes: YAPPED 2026 knows which of its 10 yapper cards is yours, and which slides your year has enough data for. Nothing to see yet.
 
