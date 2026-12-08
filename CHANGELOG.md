@@ -4,6 +4,12 @@ What changed in YapTracker, newest first, in plain words. Every merge is a pre-r
 
 ## v1.2: on the way to v1.2.0
 
+### 2026-12-08 · YAPPED 2026: the personality cards (#705)
+- Behind the scenes: YAPPED 2026 knows which of its 10 yapper cards is yours, and which slides your year has enough data for. Nothing to see yet.
+
+### 2026-12-08 · YAPPED 2026: the stage (#705)
+- Behind the scenes: YAPPED 2026 has its stage. A full-window show with a progress bar, count-ups, confetti and a calm version for "reduce motion". Not in the app yet.
+
 ### 2026-12-08 · YAPPED 2026: the people numbers (#705)
 - Behind the scenes: YAPPED 2026 can count the people of your year. Your crew, your Bestie podium, reunions, the Nope wall, your loudest match. Nothing to see yet.
 
