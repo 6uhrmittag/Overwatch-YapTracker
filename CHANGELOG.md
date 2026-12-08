@@ -4,6 +4,9 @@ What changed in YapTracker, newest first, in plain words. Every merge is a pre-r
 
 ## v1.2: on the way to v1.2.0
 
+### 2026-12-08 · YAPPED 2026: the share picture (#705)
+- Behind the scenes: YAPPED 2026 ends with a picture to share: your yapper card and five numbers, with Save picture, Copy and Hide names (on). Not in the app yet.
+
 ### 2026-12-08 · YAPPED 2026: the personality card (#705)
 - Behind the scenes: YAPPED 2026 ends with your yapper card. All 10 names spin by like a slot machine, then yours flips in with confetti. Not in the app yet.
 
