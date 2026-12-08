@@ -20,7 +20,7 @@ from yaptracker.matches import AFTER_END_GAP_S
 from yaptracker.reader import FAIL_LIMIT
 from yaptracker.snaps import MAX_LINES
 from yaptracker.store.backups import last_backup
-from yaptracker.ui import backlog, timing
+from yaptracker.ui import backlog, timing, yapped_entry
 from yaptracker.ui.calibrate import calibrate
 from yaptracker.ui.chat_colours import chat_colours_card
 from yaptracker.ui.components import (
@@ -428,6 +428,7 @@ def _live() -> None:
         size_text = ui.label().classes("yt-grow")
         button("Got it", lambda: size_checked(), "quiet").mark("size-ok")
     update_refresh = update_banner()  # a newer YapTracker is out (#46)
+    yapped_refresh = yapped_entry.banner()  # "Your YAPPED 2026 is ready!" (#705)
     timing.lap("header and banners")  # parts for the "ui: live took" line (#562)
     if config.setup_state() == "skipped":  # once, after skipping setup (#76)
         with ui.element("div").classes("yt-banner").mark("setup-hint") as setup_hint:
@@ -589,6 +590,7 @@ def _live() -> None:
         error = watcher.last_error if watcher is not None else None
         check_size = _show_banners(w, health_words(covered, broken, gap, error), capturing)
         update_refresh()
+        yapped_refresh()
         _show_preview(w, watcher, state, check_size)
 
     ui.timer(1.0, refresh)
@@ -944,6 +946,7 @@ def settings() -> None:  # noqa: C901 - a page builder: its handlers need the pa
                             f"{count(stats.matches, 'match', 'matches')}, "
                             f"{count(stats.players, 'yapper', 'yappers')}, {size:.1f} MB"
                         ).classes("yt-meta").mark("data-stats")
+                    yapped_entry.settings_row()  # the year in review, any time (#705)
                     with ui.element("div").classes("yt-row"):
                         backup_info = (
                             ui.label(_backup_text()).classes("yt-meta").mark("backup-info")

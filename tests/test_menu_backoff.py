@@ -53,7 +53,9 @@ def test_a_menu_without_chat_is_read_every_6_s_until_chat_shows_up(store, caplog
 
 
 def test_the_reader_waits_the_menu_gap_between_reads(store, monkeypatch):
-    monkeypatch.setattr(reader_module, "MENU_GAP_S", 0.3)
+    # A second, not 0.3 s (#689): a loaded machine once took longer than the old 0.2 s bound
+    # between two chat-paced reads. A late read only makes a gap longer, never shorter.
+    monkeypatch.setattr(reader_module, "MENU_GAP_S", 1.0)
     image = np.zeros((40, 40, 3), np.uint8)
     times, done = [], threading.Event()
 
@@ -72,5 +74,5 @@ def test_the_reader_waits_the_menu_gap_between_reads(store, monkeypatch):
     finally:
         reader.stop()
     gaps = np.diff(times)
-    assert max(gaps[: NO_CHAT_READS - 1]) < 0.2  # chat-paced until then
-    assert min(gaps[NO_CHAT_READS:]) >= 0.29  # then the menu gap
+    assert max(gaps[: NO_CHAT_READS - 1]) < 0.8  # chat-paced until then
+    assert min(gaps[NO_CHAT_READS:]) >= 0.99  # then the menu gap

@@ -4,6 +4,67 @@ What changed in YapTracker, newest first, in plain words. Every merge is a pre-r
 
 ## v1.2: on the way to v1.2.0
 
+### 2026-12-08 · YAPPED 2026: the encore (#705)
+- YAPPED has an encore before the share picture: a roast of your year, three awards and a haiku. Its best line is on the share picture too.
+- With an OpenRouter key, **Ask the AI** writes it for you. The slide says what is sent first: numbers and top words, and your own and your crew's lines if you leave that on. Never a name. Without a key you get the house version.
+
+### 2026-12-08 · YAPPED 2026: the AI encore, behind the scenes (#705)
+- Behind the scenes: YAPPED can ask an AI for a finale (a roast, three awards, a haiku) with your own OpenRouter key. Only numbers and your own and your crew's lines go out, never a name. Not in the app yet.
+
+### 2026-12-08 · YAPPED 2026: your year in yaps (#705)
+- **Your YAPPED 2026 is ready!** From December to 15 January, Live says so: your whole year of chat as a loud little show. 16 slides, your yapper card at the end, and a picture to share.
+- It stays in Settings → Your data → Watch YAPPED 2026. Everything is worked out on your PC, once a day, never during a match.
+
+### 2026-12-08 · YAPPED 2026: the share picture (#705)
+- Behind the scenes: YAPPED 2026 ends with a picture to share: your yapper card and five numbers, with Save picture, Copy and Hide names (on). Not in the app yet.
+
+### 2026-12-08 · YAPPED 2026: the personality card (#705)
+- Behind the scenes: YAPPED 2026 ends with your yapper card. All 10 names spin by like a slot machine, then yours flips in with confetti. Not in the app yet.
+
+### 2026-12-08 · YAPPED 2026: the people slides (#705)
+- Behind the scenes: YAPPED 2026 has its people slides. Your Bestie podium, reunions, the Nope wall with blurred names, your loudest match scrolling by. Not in the app yet.
+
+### 2026-12-08 · YAPPED 2026: five more slides (#705)
+- Behind the scenes: YAPPED 2026 has 5 more slides. Your Hello! counter, your hero, your maps, winning against yapping, you against your crew. Not in the app yet.
+
+### 2026-12-08 · A timing test that failed on busy days (#711)
+- Behind the scenes: one automatic check measured time too tightly and failed when the build machine was busy. It has room now.
+
+### 2026-12-08 · YAPPED 2026: the first five slides (#705)
+- Behind the scenes: YAPPED 2026 has its first slides. The opener, your yap count, your top %, your word of the year, your yap clock. Not in the app yet.
+
+### 2026-12-08 · YAPPED 2026: the personality cards (#705)
+- Behind the scenes: YAPPED 2026 knows which of its 10 yapper cards is yours, and which slides your year has enough data for. Nothing to see yet.
+
+### 2026-12-08 · YAPPED 2026: the stage (#705)
+- Behind the scenes: YAPPED 2026 has its stage. A full-window show with a progress bar, count-ups, confetti and a calm version for "reduce motion". Not in the app yet.
+
+### 2026-12-08 · YAPPED 2026: the people numbers (#705)
+- Behind the scenes: YAPPED 2026 can count the people of your year. Your crew, your Bestie podium, reunions, the Nope wall, your loudest match. Nothing to see yet.
+
+### 2026-12-08 · YAPPED 2026: the first numbers (#705)
+- Behind the scenes: YAPPED 2026 can count your year. Your yaps, your word of the year, your yap clock, your hero, your maps. Nothing to see yet.
+
+### 2026-12-08 · YAPPED 2026: the plan (#705)
+- Behind the scenes: the design for YAPPED 2026, your year in yaps, is written down (docs/yapped.md). The show itself comes next.
+
+### 2026-12-06 · Three tests no longer fail on a busy machine (#689)
+- Behind the scenes: the restart, menu-pace and umlaut-check tests leave room for a loaded machine and still fail when the thing they guard is really slow.
+
+### 2026-12-06 · A list of fixes for stored lines can be applied at start (#685)
+- Behind the scenes: a hand-checked list of fixes in the data folder (lines an AI correction made worse, repeats, players only a wrong name made) is applied once at start, with a backup first and a report next to it.
+
+### 2026-12-06 · Two stray test pictures out of the repo (#685)
+- Behind the scenes: two blank test pictures that slipped into the last change are removed.
+
+### 2026-12-06 · AI correction and wrapped lines: fixes from a second look (#685)
+- A short line typed after a long one by the same player is never taken for a broken reading of it.
+- A line you deleted is not sent to the AI.
+- A system line is corrected whole or not at all, so its name and its text always agree.
+
+### 2026-12-06 · Wrapped lines and stored ◇: two small safeguards (#676)
+- Behind the scenes: where scenery read as tall rows distorts a frame, two close messages are told apart by their icon again; the one-time ◇ check leaves lines the AI read alone.
+
 ### 2026-12-06 · Fewer made-up ◇ after a line (#622)
 - A bright patch of the map right behind the end of a line is no longer taken for an icon. Lines already stored with such a ◇ are checked once more at the next start.
 
