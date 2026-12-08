@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import quote
 
-from yaptracker import days, game_lists
+from yaptracker import days, game_lists, hero_switches
 
 TYPED = "hero IS NULL AND channel != 'system'"  # chat somebody wrote (repo.player_messages)
 WHEEL = "hero IS NOT NULL"  # a comms-wheel line ("Hello!")
@@ -32,6 +32,11 @@ STOP_WORDS = frozenset(_STOP.split())
 _ICON = re.compile(r"\[icon:[^\]]*\]")
 _WORD = re.compile(r"[^\W\d_]+")
 _REPEATS = re.compile(r"(.)\1+")
+_GG = re.compile(r"(?i)(?<![^\W\d_])g+g+(s|wp|ez)?(?![^\W\d_])")  # gg, ggs, GGWP, ggez as a word
+_CUTE = re.compile(r"uwu|owo|nya|(he){2,}|rawr")  # a whole word key; plus :3 and >w<
+_CUTE_FACE = re.compile(r":3(?!\d)|>w<", re.IGNORECASE)  # not the ":3" of "3:30 left"
+_LETTER = re.compile(r"[^\W\d_]")
+SAME_SWITCH_S = 20  # one switch read twice (the system line and inside a yap) counts once
 _GREETINGS = frozenset(re.findall(r"\w+", "hi hey helo halo yo hola moin sup heya hai"))  # keys
 
 
@@ -48,6 +53,30 @@ def word_key(word: str) -> str:
 def _day(column: str = "ts") -> str:
     """SQL: the day of a moment as days.day_of sees it (an evening ends at 05:00)."""
     return f"date({column}, 'unixepoch', 'localtime', '-{days.CUT_H} hours')"
+
+
+@dataclass(frozen=True)
+class Person:
+    """A stranger on a slide."""
+
+    player_id: int
+    name: str
+    verdict: str | None
+    together: int  # matches with a line of theirs
+    yaps: int  # typed
+
+
+@dataclass(frozen=True)
+class Loudest:
+    """The match with the most typed yaps."""
+
+    match_id: int
+    yaps: int
+    yappers: int
+    minutes: float | None  # None while it has no end
+    outcome: str | None
+    map: str | None
+    line_ids: tuple[int, ...]  # its typed lines in order, for their pictures
 
 
 @dataclass(frozen=True)
@@ -83,6 +112,30 @@ class Yapped:
     yap_median: float = 0.0  # my typed yaps in a decided match, the median
     chatty: tuple[int, int] = (0, 0)  # (matches, wins) where I yapped more than that
     quiet: tuple[int, int] = (0, 0)  # the rest
+    crew_typed: int = 0
+    my_gg: int = 0  # typed yaps with a gg
+    crew_gg: int = 0
+    my_gg_matches: int = 0  # matches with a typed gg of mine
+    cute_lines: int = 0  # my yaps with uwu, :3, hehe...
+    caps_lines: int = 0  # MY YAPS IN CAPITALS (4 letters or more)
+    first_yap_id: int | None = None
+    last_yap_id: int | None = None
+    # Strangers: players with a line this year who are neither me nor crew.
+    yappers_met: int = 0
+    returners: int = 0  # met in 2 matches or more
+    met_once: int = 0
+    reunions: int = 0  # every match with somebody after the first one
+    verdicts: tuple[tuple[str, int], ...] = ()  # (verdict, strangers), by verdict
+    podium: tuple[Person, ...] = ()  # up to 3: Besties first, by matches together
+    nopes: tuple[Person, ...] = ()  # verdict avoid, the newest first
+    spicy_lines: int = 0  # Overwatch offered its Report link
+    loudest: Loudest | None = None
+    foreign_lines: int = 0  # translated from another language
+    languages_heard: int = 0
+    endorsed: int = 0
+    endorsements_received: int = 0
+    switches: int = 0  # hero switches seen
+    most_left_hero: str | None = None
 
     @property
     def my_top_percent(self) -> float:
@@ -145,9 +198,10 @@ def _span(q: _Year) -> dict:
 
 
 def _mine(q: _Year) -> tuple[dict, list[tuple]]:
-    """My typed yaps as (text, 'HH:MM', match) in order, and what is counted straight off them."""
+    """My typed yaps as (text, 'HH:MM', match, id) in order, and what is counted straight off
+    them."""
     mine = q(
-        "SELECT l.text, strftime('%H:%M', l.ts, 'unixepoch', 'localtime'), l.match_id "
+        "SELECT l.text, strftime('%H:%M', l.ts, 'unixepoch', 'localtime'), l.match_id, l.id "
         "FROM live_messages l WHERE {lines} AND {typed} AND l.role = 'me' ORDER BY l.ts, l.id"
     )
     wheel = q("SELECT count(*) FROM live_messages l WHERE {lines} AND {wheel} AND l.role = 'me'")
@@ -156,18 +210,24 @@ def _mine(q: _Year) -> tuple[dict, list[tuple]]:
         "FROM live_messages l WHERE {lines} AND {typed} GROUP BY 1"
     )
     hours = [0] * 24
-    for _, clock, _ in mine:
+    for _, clock, _, _ in mine:
         hours[int(clock[:2])] += 1
-    night = [clock for _, clock, _ in mine if clock < f"{days.CUT_H:02d}:00"]
+    night = [clock for _, clock, _, _ in mine if clock < f"{days.CUT_H:02d}:00"]
     return {
         "my_typed": len(mine),
-        "my_words": sum(text.count(" ") + 1 for text, _, _ in mine),
+        "my_words": sum(text.count(" ") + 1 for text, _, _, _ in mine),
         "my_wheel": wheel[0][0],
-        "my_typed_matches": len({match for _, _, match in mine if match}),
+        "my_typed_matches": len({match for _, _, match, _ in mine if match}),
         "speakers": len(speakers),
         "my_rank": 1 + sum(1 for _, n in speakers if n > len(mine)) if mine else 0,
         "hours": tuple(hours),
-        "latest_clock": max(night or [clock for _, clock, _ in mine], default=None),
+        "latest_clock": max(night or [clock for _, clock, _, _ in mine], default=None),
+        "my_gg": sum(1 for text, _, _, _ in mine if _GG.search(text)),
+        "my_gg_matches": len({m for text, _, m, _ in mine if m and _GG.search(text)}),
+        "cute_lines": sum(1 for text, _, _, _ in mine if is_cute(text)),
+        "caps_lines": sum(1 for text, _, _, _ in mine if is_caps(text)),
+        "first_yap_id": mine[0][3] if mine else None,
+        "last_yap_id": mine[-1][3] if mine else None,
     }, mine
 
 
@@ -190,6 +250,16 @@ def top_words(texts: list[str], limit: int = 5) -> tuple[tuple[str, int], ...]:
         lines.update(keys)
     top = sorted(count, key=lambda k: (-count[k], -lines[k], k))[:limit]
     return tuple((min(spelling[k], key=lambda w: (-spelling[k][w], w)), count[k]) for k in top)
+
+
+def is_cute(text: str) -> bool:
+    if _CUTE_FACE.search(text):
+        return True
+    return any(_CUTE.fullmatch(word_key(w)) for w in words(text))
+
+
+def is_caps(text: str) -> bool:
+    return len(_LETTER.findall(text)) >= 4 and text == text.upper()
 
 
 def _hellos(q: _Year) -> dict:
@@ -266,6 +336,94 @@ def _win_vs_yap(q: _Year) -> dict:
             "quiet": (len(quiet), sum(quiet))}  # fmt: skip
 
 
+def _crew(q: _Year) -> dict:
+    texts = [t for (t,) in q("SELECT l.text FROM live_messages l "
+                             "WHERE {lines} AND {typed} AND l.role = 'crew'")]  # fmt: skip
+    return {"crew_typed": len(texts), "crew_gg": sum(1 for t in texts if _GG.search(t))}
+
+
+def _people(q: _Year) -> dict:
+    """Strangers: who came back, the verdicts, the podium and the Nope wall. `together` counts
+    the matches with a line of theirs, wheel lines too."""
+    rows = q(
+        "SELECT p.id, p.display_name, p.verdict, count(DISTINCT l.match_id), "
+        "sum({typed}), p.first_seen, p.last_seen FROM live_messages l "
+        "JOIN players p ON p.id = l.player_id WHERE {lines} AND l.player_id NOT IN "
+        "(SELECT r.player_id FROM live_messages r WHERE r.role IS NOT NULL "
+        "AND r.player_id IS NOT NULL) GROUP BY p.id"
+    )
+    people = [(Person(*row[:5]), row[5] or 0.0, row[6] or 0.0) for row in rows]
+
+    def ranked(verdict: str) -> list[Person]:
+        of = [(p, first) for p, first, _ in people if p.verdict == verdict]
+        return [p for p, _ in sorted(of, key=lambda x: (-x[0].together, -x[0].yaps, x[1],
+                                                        x[0].player_id))]  # fmt: skip
+
+    besties = ranked("friend")
+    nopes = sorted((x for x in people if x[0].verdict == "avoid"),
+                   key=lambda x: (-x[2], x[0].player_id))  # fmt: skip
+    return {
+        "yappers_met": len(people),
+        "returners": sum(1 for p, _, _ in people if p.together >= 2),
+        "met_once": sum(1 for p, _, _ in people if p.together == 1),
+        "reunions": sum(max(0, p.together - 1) for p, _, _ in people),
+        "verdicts": tuple(sorted(Counter(p.verdict for p, _, _ in people if p.verdict).items())),
+        "podium": tuple((besties if len(besties) >= 3 else besties + ranked("fun"))[:3]),
+        "nopes": tuple(p for p, _, _ in nopes),
+    }
+
+
+def _loudest(q: _Year) -> Loudest | None:
+    top = q(
+        "SELECT m.id, count(*), count(DISTINCT coalesce(l.role, 'p' || l.player_id, "
+        "'s' || l.speaker_raw)), (m.ended_at - m.started_at) / 60.0, m.outcome, m.map "
+        "FROM live_messages l JOIN matches m ON m.id = l.match_id "
+        "WHERE {matches} AND {typed} GROUP BY m.id ORDER BY 2 DESC, m.started_at, m.id LIMIT 1"
+    )
+    if not top:
+        return None
+    match_id, yaps, yappers, minutes, outcome, map_name = top[0]
+    ids = q("SELECT l.id FROM live_messages l WHERE l.match_id = ? AND {typed} "
+            "ORDER BY l.ts, l.id", match_id)  # fmt: skip
+    return Loudest(match_id, yaps, yappers, minutes, outcome,
+                   game_lists.display(map_name) if map_name else None,
+                   tuple(i for (i,) in ids))  # fmt: skip
+
+
+def _odds(q: _Year) -> dict:
+    """Spicy lines, languages, endorsements, hero switches."""
+    spicy, foreign, languages, endorsed, received = q(
+        "SELECT coalesce(sum(l.flagged = 'overwatch'), 0), "
+        "coalesce(sum(l.translation IS NOT NULL AND l.translation_from != l.translation_to), 0), "
+        "count(DISTINCT CASE WHEN l.translation IS NOT NULL "
+        "AND l.translation_from != l.translation_to THEN l.translation_from END), "
+        "coalesce(sum(l.channel = 'system' AND l.text LIKE 'You endorsed %'), 0), "
+        "coalesce(sum(l.channel = 'system' AND l.text LIKE 'Endorsement Received%'), 0) "
+        "FROM live_messages l WHERE {lines}"
+    )[0]
+    like = "LIKE '%switched to %(was %'"  # as repo.switch_lines
+    left: Counter[str] = Counter()
+    last: dict[tuple, float] = {}
+    for match, ts, text in q(
+        f"SELECT l.match_id, l.ts, CASE WHEN l.text {like} THEN l.text ELSE l.original_text END "
+        f"FROM live_messages l WHERE {{lines}} AND (l.text {like} OR l.original_text {like}) "
+        "ORDER BY l.ts, l.id"
+    ):
+        switch = hero_switches.find(text)
+        if switch is None:
+            continue
+        key = (match, switch.name.lower(), switch.to, switch.was)
+        if ts - last.get(key, float("-inf")) > SAME_SWITCH_S:
+            left[switch.was] += 1
+        last[key] = ts
+    return {
+        "spicy_lines": spicy, "foreign_lines": foreign, "languages_heard": languages,
+        "endorsed": endorsed, "endorsements_received": received,
+        "switches": sum(left.values()),
+        "most_left_hero": min(left, key=lambda h: (-left[h], h), default=None),
+    }  # fmt: skip
+
+
 def compute(db: Path, year: int) -> Yapped:
     """The year's numbers from the database file, read-only."""
     # quoted: a "#" or "?" in the data folder's path would cut the address short
@@ -277,11 +435,15 @@ def compute(db: Path, year: int) -> Yapped:
             year=year,
             **_span(q),
             **counted,
-            top_words=top_words([text for text, _, _ in mine]),
+            top_words=top_words([text for text, _, _, _ in mine]),
             **_hellos(q),
             **_hero(q),
             **_maps(q),
             **_win_vs_yap(q),
+            **_crew(q),
+            **_people(q),
+            loudest=_loudest(q),
+            **_odds(q),
         )
     finally:
         conn.close()

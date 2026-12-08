@@ -173,3 +173,113 @@ def test_a_data_folder_with_odd_letters_in_its_name(tmp_path):
     say(store, EVENING, "hello")
     store.close()
     assert yapped.compute(folder / "yaptracker.db", 2026).my_typed == 1
+
+
+def test_gg_cute_and_capitals():
+    for text in ("gg", "GG WP", "ggs all", "ggwp", "nice ggez"):
+        assert yapped._GG.search(text), text
+    for text in ("egg", "ggplot", "bigger", "g g"):
+        assert not yapped._GG.search(text), text
+    assert all(yapped.is_cute(t) for t in ("uwu", "UwUuu hi", "ok :3", ">w<", "hehehe"))
+    assert not any(yapped.is_cute(t) for t in ("he", "nyan cat", "3:30 left"))
+    assert yapped.is_caps("PUSH THE CART") and yapped.is_caps("NOOO!!")
+    assert not any(yapped.is_caps(t) for t in ("GG", "Push", "???", "OK 123"))
+
+
+def test_me_and_the_crew(db):
+    played = match(db, EVENING)
+    for n, text in enumerate(["first one", "gg", "GG uwu", "WHY ARE WE HERE", "last one :3"]):
+        say(db, EVENING + n, text, played)
+    say(db, EVENING + 9, "gg outside a match")
+    for n in range(4):
+        say(db, EVENING + 20 + n, "ggs" if n else "hi", played, role="crew", who="Void")
+    say(db, EVENING + 30, "Good game! gg", played, role="crew", who="Void", hero="Ana")  # wheel
+    y = yapped.compute(db.path, 2026)
+    assert (y.my_gg, y.my_gg_matches, y.crew_typed, y.crew_gg) == (3, 1, 4, 3)
+    assert (y.cute_lines, y.caps_lines) == (2, 1)
+    ids = [i for (i,) in db._read("SELECT id FROM chat_messages WHERE role = 'me' ORDER BY ts")]
+    assert (y.first_yap_id, y.last_yap_id) == (ids[0], ids[-1])
+
+
+def stranger(db, name, verdict, matches, yaps=1, seen=EVENING):
+    """A player with `yaps` typed lines in each of the given matches."""
+    player = db.add_player(name, seen)
+    db.set_verdict(player, verdict)
+    for match_id in matches:
+        for n in range(yaps):
+            say(db, seen + n, "hi", match_id, role=None, who=name, player=player)
+    return player
+
+
+def test_strangers_reunions_podium_and_the_nope_wall(db):
+    m = [match(db, EVENING + 1000 * n) for n in range(4)]
+    panda = stranger(db, "PixelPanda", "friend", m[:3])
+    tofu = stranger(db, "TofuTank", "friend", m[:3], yaps=2)  # as often, but yaps more
+    moira = stranger(db, "MoiraLisa", "fun", m)  # met most, but Besties come first
+    stranger(db, "Wallflower", None, m[:1])
+    wheel = stranger(db, "WheelOnly", "fun", [])
+    say(db, EVENING, "Hello!", m[0], role=None, who="WheelOnly", hero="Mei", player=wheel)
+    old = stranger(db, "OldNope", "avoid", m[:1], seen=EVENING - 50)
+    new = stranger(db, "NewNope", "avoid", m[:1], seen=EVENING + 50)
+    void = stranger(db, "Void", "friend", [])  # the crew is a player too, but no stranger
+    say(db, EVENING, "gg", m[0], role="crew", who="Void", player=void)
+    stranger(db, "LastYear", "friend", [], seen=EVENING - 400 * DAY)
+    y = yapped.compute(db.path, 2026)
+    assert (y.yappers_met, y.returners, y.met_once, y.reunions) == (7, 3, 4, 2 + 2 + 3)
+    assert y.verdicts == (("avoid", 2), ("friend", 2), ("fun", 2))
+    assert [p.player_id for p in y.podium] == [tofu, panda, moira]  # 2 Besties: Fun fills up
+    assert (y.podium[0].name, y.podium[0].together, y.podium[0].yaps) == ("TofuTank", 3, 6)
+    assert [p.player_id for p in y.nopes] == [new, old]
+
+
+def test_three_besties_fill_the_podium_alone(db):
+    m = [match(db, EVENING + 1000 * n) for n in range(3)]
+    stranger(db, "FunOne", "fun", m)
+    for n, name in enumerate(["PixelPanda", "TofuTank", "MoiraLisa"]):
+        stranger(db, name, "friend", m[:1], seen=EVENING + n)
+    y = yapped.compute(db.path, 2026)
+    assert [p.name for p in y.podium] == ["PixelPanda", "TofuTank", "MoiraLisa"]  # met first
+
+
+def test_the_loudest_match(db):
+    assert yapped.compute(db.path, 2026).loudest is None
+    quiet = match(db, EVENING, "victory", "ILIOS", mine=2)
+    loud = match(db, EVENING + 1000, "defeat", "KING'S ROW", mine=3)
+    say(db, EVENING + 1100, "noise", loud, role=None, who="TofuTank")
+    say(db, EVENING + 1101, "Hello!", loud, role=None, who="Wheely", hero="Mei")  # no yap
+    say(db, EVENING + 1102, "You endorsed TofuTank!", loud, role=None, channel="system")
+    for n in range(3):
+        say(db, EVENING + 100 + n, "more", quiet, role=None, who="TofuTank")  # 5 now: the top
+    y = yapped.compute(db.path, 2026).loudest
+    assert (y.match_id, y.yaps, y.yappers, y.minutes, y.outcome, y.map) == (
+        quiet, 5, 2, 10.0, "victory", "Ilios")  # fmt: skip
+    assert len(y.line_ids) == 5
+    open_one = match(db, EVENING + 5000, mine=9, ended=False)
+    y = yapped.compute(db.path, 2026).loudest
+    assert (y.match_id, y.minutes, y.map) == (open_one, None, None)
+
+
+def test_spicy_languages_endorsements_and_switches(db):
+    played = match(db, EVENING)
+    db.add_message(ts=EVENING, channel="match", text="ez", match_id=played, flagged="overwatch")
+    heard = [
+        ("hola", "ES", "EN"),
+        ("salut", "FR", "EN"),
+        ("que", "ES", "EN"),
+        ("ahlie", "EN", "EN"),
+    ]
+    for n, (text, source, target) in enumerate(heard):
+        line = say(db, EVENING + n, text, played, role=None, who="TofuTank")
+        db.set_translation(line, "meaning", source, target)
+    for text in ("You endorsed TofuTank!", "You endorsed PixelPanda!", "Endorsement Received!"):
+        say(db, EVENING + 9, text, played, role=None, who=None, channel="system")
+    for ts, text in ((10, "TofuTank switched to Mei (was Ana)."),
+                     (15, "TofuTank switched to Mei (was Ana)."),  # read twice: once
+                     (90, "PixelPanda switched to Lúcio (was Ana)."),
+                     (95, "TofuTank switched to Ana (was Mei)."),
+                     (99, "i switched to tank (was bored)")):  # fmt: skip
+        say(db, EVENING + ts, text, played, role=None, who=None, channel="system")
+    y = yapped.compute(db.path, 2026)
+    assert (y.spicy_lines, y.foreign_lines, y.languages_heard) == (1, 3, 2)
+    assert (y.endorsed, y.endorsements_received) == (2, 1)
+    assert (y.switches, y.most_left_hero) == (3, "Ana")
