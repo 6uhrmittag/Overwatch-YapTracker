@@ -22,12 +22,21 @@ from yaptracker.sizes import FolderSizes
 
 CAP_BYTES = 2_000_000_000
 PAD = 2  # px above and below the line's box, so outlines stay whole
+# A name OCR can't read is tiny marks above and below the brackets (#686): a little more of
+# the picture keeps them in it, for telling such names apart later (#699). A fifth of the row's
+# height, so the rows around stay out at every resolution: rows are 1.3 heights and more apart
+# from middle to middle (#676), which leaves 0.3 between two boxes.
+MARKS_PAD = 0.2
 
 
-def row(image: np.ndarray, box: Region) -> np.ndarray:
+def marks_pad(row_height: int) -> int:
+    return max(PAD, round(MARKS_PAD * row_height))
+
+
+def row(image: np.ndarray, box: Region, pad: int = PAD) -> np.ndarray:
     """A line's picture: the whole row across the chat box (#259). One OCR box can stop short
     of the channel icon, the first letters of a name or a trailing icon the text marks."""
-    y0, y1 = max(0, box.y - PAD), min(image.shape[0], box.y + box.height + PAD)
+    y0, y1 = max(0, box.y - pad), min(image.shape[0], box.y + box.height + pad)
     return image[y0:y1, :]
 
 
@@ -64,11 +73,12 @@ class LinePictures:
     def path(self, message_id: int, ts: float) -> Path:
         return self._folder / time.strftime("%Y-%m", time.localtime(ts)) / f"{message_id}.webp"
 
-    def save(self, message_id: int, ts: float, image: np.ndarray, box: Region) -> Path | None:
+    def save(self, message_id: int, ts: float, image: np.ndarray, box: Region,
+             pad: int = PAD) -> Path | None:  # fmt: skip
         """The line's picture; a better reading later saves over it."""
         if not self._enabled():
             return None
-        crop = row(image, box)
+        crop = row(image, box, pad)
         if crop.size == 0:
             return None
         target = self.path(message_id, ts)

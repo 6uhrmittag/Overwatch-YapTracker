@@ -628,3 +628,30 @@ def test_a_line_stored_with_a_hole_is_completed_also_above_newer_lines():
     assert dedup.whole_of(typed(WHOLE, two=True)) is holed
     assert dedup.whole_of(typed(WHOLE, two=True, confidence=0.4)) is None  # a weak reading
     assert dedup.whole_of(typed(WHOLE)) is None  # one row: not the wrapped line
+
+
+def test_a_name_of_marks_read_with_and_without_them_is_one_line():
+    """#686: "[°]: gg wp" in one frame, "[]: gg wp" in the next: stored twice before."""
+    for first, second in (("°", "?"), ("?", "°")):
+        dedup = Dedup()
+        new, _ = dedup.update(100.0, [yap("gg wp", first)])
+        for t in range(1, 8):  # the other reading, however often: no new line, no new name
+            assert dedup.update(100.0 + t, [yap("gg wp", second)]) == ([], [])
+        assert new[0].best.speaker == first  # the name it was stored with
+    dedup = Dedup()  # a real name is never the unreadable one
+    dedup.update(100.0, [yap("gg", "Bo")])
+    assert len(dedup.update(101.0, [yap("gg", "?")])[0]) == 1
+    dedup = Dedup()  # nor is a line long gone
+    dedup.update(100.0, [yap("gg wp", "°")])
+    assert len(dedup.update(120.0, [yap("gg wp", "?")])[0]) == 1
+
+
+def test_another_short_line_by_an_unreadable_name_is_its_own_line():
+    """Punctuation folds away: "?" and "^^", "<3" and ":3" are not the same words."""
+    for first, second in (("?", "^^"), ("<3", ":3")):
+        dedup = Dedup()
+        dedup.update(100.0, [yap(first, "°")])
+        assert texts(dedup.update(103.0, [yap(second, "?")])[0]) == [second]
+    dedup = Dedup()  # two rows of one frame are two lines: only one is the stored one
+    dedup.update(100.0, [yap("gg", "°")])
+    assert len(dedup.update(101.0, [yap("gg", "?"), yap("gg", "?")])[0]) == 1

@@ -681,3 +681,17 @@ def test_a_line_the_ai_corrected_is_still_stored_as_ocr_read_it(store):
     row = ChatLine("message", "match", "dont leave the ddddnoı6", 0.99, Region(64, 10, 400, 24),
                    speaker="Bo")  # fmt: skip
     assert reader._really_unstored(1010.0, [row], tracker.match_id) == []
+
+
+def test_the_picture_of_a_line_by_an_unreadable_name_has_room_for_its_marks(store, tmp_path):
+    from yaptracker import images
+    from yaptracker.lines import PAD, LinePictures, marks_pad
+
+    frame = np.full((395, 615, 3), 60, np.uint8)
+    pictures = LinePictures(tmp_path / "lines")
+    rows = [line("[Pip]: hi all", y=100), line("[]: she looks like a cartoon", y=140)]
+    reader, tracker = reader_for(store, {id(frame): rows}, pictures=pictures)
+    reader.read_frame(1000.0, frame)
+    named, unread = store.messages(tracker.match_id)
+    heights = [images.read(pictures.path(m.id, m.ts)).shape[0] for m in (named, unread)]
+    assert unread.speaker_raw == "?" and heights == [24 + 2 * PAD, 24 + 2 * marks_pad(24)]

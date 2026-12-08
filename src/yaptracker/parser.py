@@ -187,6 +187,10 @@ def _classify(text: str, confidence: float, box: Region) -> ChatLine:
         said = _STRAY_COLON.sub("", m["text"].strip())
         return replace(line, kind="message", speaker=m["name"], text=said)
     if m := _TYPED_UNREAD.match(text):
+        if not re.search(r"[:：;]", text[: m.start("text")]) and _SYSTEM_PHRASE.match(m["text"]):
+            # "[] started playing Overwatch.": a friend notice about such a player (#686)
+            text = _TRAILING_GLYPH.sub("", text)
+            return replace(line, kind="system", channel="system", speaker=UNREADABLE, text=text)
         said = _STRAY_COLON.sub("", m["text"].strip())
         return replace(line, kind="message", speaker=UNREADABLE, text=said)
     if m := _SYSTEM_NAMED.match(text):
@@ -216,6 +220,13 @@ def _middle(box: Region) -> float:
     return box.y + box.height / 2
 
 
+def _cut_name(text: str) -> bool:
+    """A top row "[]: ...": more likely a name cut in half than one nobody can read. Not a
+    friend notice ("[] started playing Overwatch."): that is often the only row there is."""
+    m = _TYPED_UNREAD.match(text)
+    return m is not None and not _SYSTEM_PHRASE.match(m["text"])
+
+
 def _union(a: Region, b: Region) -> Region:
     x0, y0 = min(a.x, b.x), min(a.y, b.y)
     x1, y1 = max(a.x + a.width, b.x + b.width), max(a.y + a.height, b.y + b.height)
@@ -242,7 +253,7 @@ def parse(
     # A name cut in half reads as "[]:" too: a weak top row with it is a cut row, not a line
     # by somebody whose name can't be read (#686).
     top_is_cut = first.confidence < 0.9 and (
-        not _starts_line(first.text) or bool(_TYPED_UNREAD.match(first.text))
+        not _starts_line(first.text) or _cut_name(first.text)
         or clipped(first.box, [line.box for line in ocr_lines[1:]])
     )  # fmt: skip
     groups: list[list[OcrLine]] = []
