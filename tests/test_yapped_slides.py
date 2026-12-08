@@ -4,6 +4,7 @@ says depends on the numbers; no line is said without its number."""
 from dataclasses import replace
 
 import pytest
+from nicegui import ui
 from nicegui.testing import User, user_simulation
 
 from yaptracker import yapped, yapped_cards, yapped_share
@@ -285,6 +286,9 @@ async def test_the_people_slides_draw_names_as_text_and_pictures_when_there_are(
         (roll,) = next(iter(user.find(marker="yapped-replay").elements)).default_slot.children
         kinds = [type(c).__name__ for c in roll.default_slot.children]
         assert kinds == ["Element", "Image", "Element"]  # text, picture, text again
+        (shown,) = [e for e in user.find(kind=ui.image).elements if "yp-chat-picture" in e.classes]
+        # a size of its own: without one a picture has no width in the rolling column
+        assert shown.style["width"] == "min(100%, 150px)" and shown.props["ratio"] == "15.0000"
         await user.should_see("<b>gg</b>")
         await user.should_see("its picture was tidied away")
 

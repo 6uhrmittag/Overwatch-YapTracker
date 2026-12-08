@@ -68,25 +68,40 @@ def _slide(slide: Slide) -> None:
             ui.label(slide.small).classes("yp-small")
 
 
+# Starts the show. The script is added here, as an element: a <script> tag put into a page that
+# is already open (the banner's "Watch it") never runs. It and the stage may still be on their
+# way to the page, so this waits for both.
+_START = (
+    "(() => { if (typeof ytYapped !== 'function' && !window.ytYappedLoading) { "
+    "window.ytYappedLoading = true; const t = document.createElement('script'); "
+    "t.src = 'SRC'; document.head.appendChild(t); } "
+    "(function go(tries) { const s = getHtmlElement(ID); "
+    "if (s && typeof ytYapped === 'function') ytYapped(s); "
+    "else if (tries > 0) setTimeout(() => go(tries - 1), 50); })(200); })()"
+)
+
+
 def show(slides: Sequence[Slide], title: str, on_close: Callable[[], None] | None = None):
     """Open the show over the whole window. Close (the button or Esc) removes it again."""
     client = ui.context.client
     if not getattr(client, "yt_yapped_loaded", False):  # once per page, however often it opens
         client.yt_yapped_loaded = True
         ui.add_head_html(f'<link rel="stylesheet" href="{STATIC_URL}/yapped.css">')
-        ui.add_head_html(f'<script src="{STATIC_URL}/yapped.js"></script>')
 
     def close() -> None:
         stage.delete()
         if on_close is not None:
             on_close()
 
-    stage = (
-        ui.element("div")
-        .classes("yp-stage")
-        .props(f'tabindex="-1" role="dialog" aria-label="{title}"')
-        .mark("yapped-stage")
-    )
+    # at the page's top, not inside whatever was clicked: a banner that hides after "Watch it"
+    # would take the show with it
+    with client.layout:
+        stage = (
+            ui.element("div")
+            .classes("yp-stage")
+            .props(f'tabindex="-1" role="dialog" aria-label="{title}"')
+            .mark("yapped-stage")
+        )
     with stage:
         with ui.element("div").classes("yp-bars"):
             for n, _ in enumerate(slides, start=1):
@@ -110,10 +125,5 @@ def show(slides: Sequence[Slide], title: str, on_close: Callable[[], None] | Non
         ui.label("Click or press Space for the next one. Left side or ← goes back.").classes(
             "yp-hint"
         )
-    # The script and the stage itself may still be on their way to the page: wait for both.
-    ui.run_javascript(
-        f"(function go(tries) {{ const s = getHtmlElement({stage.id}); "
-        "if (s && typeof ytYapped === 'function') ytYapped(s); "
-        "else if (tries > 0) setTimeout(() => go(tries - 1), 50); })(200)"
-    )
+    ui.run_javascript(_START.replace("SRC", f"{STATIC_URL}/yapped.js").replace("ID", str(stage.id)))
     return stage
