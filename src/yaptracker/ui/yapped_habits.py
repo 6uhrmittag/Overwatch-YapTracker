@@ -110,7 +110,9 @@ def _win_vs_yap(y: Yapped, crew: str) -> Slide:
 
 def _crew_chemistry(y: Yapped, crew: str) -> Slide:
     name = crew[:1].upper() + crew[1:]
-    if min(y.my_gg, y.crew_gg) >= BOTH_GG * max(y.my_gg, y.crew_gg) and y.my_gg:
+    if not (y.my_gg or y.crew_gg):
+        line = "Nobody here says gg. Savages. \U0001f480"
+    elif min(y.my_gg, y.crew_gg) >= BOTH_GG * max(y.my_gg, y.crew_gg):
         line = "You both say gg. Disgustingly wholesome. \U0001f91d"
     elif y.my_gg < y.crew_gg:
         line = (f"{name} said gg {number(y.crew_gg)} times. You: {number(y.my_gg)}. "

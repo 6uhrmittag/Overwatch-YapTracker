@@ -148,7 +148,7 @@ def test_who_says_gg():
         crew_line(my_gg=300, crew_gg=20) == "You said gg 300 times. Biscuit: 20. Somebody has to."
     )
     assert crew_line(my_gg=90, crew_gg=100).startswith("You both say gg.")
-    assert crew_line(my_gg=0, crew_gg=0).startswith("You said gg 0 times.")  # nobody: no praise
+    assert crew_line(my_gg=0, crew_gg=0).startswith("Nobody here says gg. Savages.")
     assert crew_line("your crew").startswith("Your crew said gg 384 times.")
 
 
