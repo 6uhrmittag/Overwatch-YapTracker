@@ -83,3 +83,7 @@ async def test_the_slides_draw_with_dial_and_runner_up_stickers():
         assert len(bars) == 24
         assert [n for n, b in enumerate(bars) if "is-peak" in b.classes] == [21]
         assert len(user.find(marker="yapped-count").elements) == 4  # one number a slide
+
+
+def test_no_latest_yap_no_bedtime_line():
+    assert slide("yap_clock", latest_clock=None).line == "24% of your yaps happen then."

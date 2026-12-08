@@ -92,8 +92,9 @@ def _yap_clock(y: Yapped) -> Slide:
 
     return Slide(
         "yap_clock", "Peak yap hour: {n}:00 \U0001f558",
-        f"{y.peak_share:.0%} of your yaps happen then. Latest one: {latest}. "
-        + ("Go to bed." if late else "Very responsible."),
+        f"{y.peak_share:.0%} of your yaps happen then."
+        + (f" Latest one: {latest}. " + ("Go to bed." if late else "Very responsible.")
+           if latest else ""),
         count=y.peak_hour, mood="indigo", extra=dial,
     )  # fmt: skip
 
