@@ -92,10 +92,10 @@ line in `lm`. A speaker of `?` is an unreadable name (#686) and never a player.
 | 32 | Busiest evening | dropped | folded into the yap clock's small print |
 | 33 | An AI-written summary | dropped | new data leaving the PC, parked by the issue |
 
-## 4. The show: 16 slides
+## 4. The show: 16 slides, plus the encore (17)
 
 Arc: opener (1) → big numbers (2-5) → habits (6-9) → people (10-13) → the weird one (14) →
-reveal (15) → share (16). A slide whose skip rule fires is left out. While fewer than 12 slides
+reveal (15) → encore (16, section 8) → share (17). A slide whose skip rule fires is left out. While fewer than 13 slides
 remain, the reserves at the end of this section fill in, in their order, right before slide 15. Every slide shows its number as
 plain text first, so the calm version (reduced motion) loses nothing.
 

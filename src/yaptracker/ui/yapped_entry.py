@@ -41,6 +41,8 @@ def finale(year: Yapped) -> Finale:
     db = paths.db_file()
 
     def ask(with_lines: bool) -> Encore | str:
+        if _in_match():  # reading a year of lines is for outside a match, like the numbers
+            return yapped_ai.IN_MATCH
         who = config.identity()  # read before the network wait
         spend = runtime.ai_spend or ai_translate.Spend(paths.data_dir() / AI_SPEND)
         return yapped_ai.write(db, year, config.openrouter_key(), who.me, who.crew,

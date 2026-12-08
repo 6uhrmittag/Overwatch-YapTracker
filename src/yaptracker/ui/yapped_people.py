@@ -162,7 +162,7 @@ def _chattiest_match(y: Yapped, x: Extras) -> Slide:
     )  # fmt: skip
 
 
-# Reserves: only shown while the year has fewer than 12 slides.
+# Reserves: only shown while the year has fewer than 13 slides.
 
 
 def _endorse_ledger(y: Yapped, x: Extras) -> Slide:

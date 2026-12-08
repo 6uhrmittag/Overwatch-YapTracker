@@ -72,3 +72,33 @@ def test_the_real_finale_asks_only_with_a_key_and_shows_the_kept_answer(tmp_path
 def test_the_tagline_is_on_the_share_picture():
     plain, with_line = yapped_share.render(YEAR), yapped_share.render(YEAR, None, "Loud and proud")
     assert plain.size == with_line.size and plain.tobytes() != with_line.tobytes()
+
+
+async def test_a_request_that_breaks_says_so_and_the_button_works_again():
+    def broken(with_lines):
+        raise RuntimeError("database is locked")
+
+    kept = Finale(AI, broken)
+    async with user_simulation(root=page(kept)) as user:
+        await user.open("/")
+        await user.should_see("Roll again")
+        user.find(marker="yapped-encore-ask").click()
+        await user.should_see("The last one stays.", retries=100)  # no house version announced
+        await user.should_see("By an AI")
+        (again,) = user.find(marker="yapped-encore-ask").elements
+        assert "disabled" not in again.props
+
+
+async def test_a_kept_answer_without_a_key_offers_to_roll_again():
+    async with user_simulation(root=page(Finale(AI))) as user:
+        await user.open("/")
+        await user.should_see("With an OpenRouter key in Settings you can roll again.")
+
+
+def test_nothing_is_read_or_sent_during_a_match(monkeypatch):
+    class Running:
+        running = True
+
+    config.save_openrouter_key("sk-test")
+    monkeypatch.setattr("yaptracker.runtime.matches", Running())
+    assert yapped_entry.finale(YEAR).ask(True) == yapped_ai.IN_MATCH
