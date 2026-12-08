@@ -1,0 +1,74 @@
+/* YAPPED (#705): party mode. The app's colours and fonts, turned up. Loaded with the show only. */
+
+@layer components {
+  .yp-stage {
+    --yp-a: #ff9c2a; --yp-b: #ff5c66; --yp-ink: #1c0f00;
+    position: fixed; inset: 0; z-index: 5000; overflow: hidden; outline: none; cursor: pointer; user-select: none;
+    color: var(--yt-text); font-family: var(--yt-body), "Segoe UI Emoji", "Noto Color Emoji";
+    background:
+      radial-gradient(60vmax 60vmax at 12% 8%, color-mix(in srgb, var(--yp-a) 62%, transparent), transparent 70%),
+      radial-gradient(70vmax 70vmax at 92% 96%, color-mix(in srgb, var(--yp-b) 55%, transparent), transparent 70%),
+      var(--yt-night);
+  }
+  .yp-stage[data-mood="pink"] { --yp-a: #ff8fc7; --yp-b: #b98cff; --yp-ink: #3a0b24; }
+  .yp-stage[data-mood="purple"] { --yp-a: #b98cff; --yp-b: #6f7bff; --yp-ink: #1d0b3a; }
+  .yp-stage[data-mood="cyan"] { --yp-a: #00c1ff; --yp-b: #3dd6c3; --yp-ink: #00222e; }
+  .yp-stage[data-mood="green"] { --yp-a: #7ce38b; --yp-b: #00c1ff; --yp-ink: #06250c; }
+  .yp-stage[data-mood="yellow"] { --yp-a: #ffc83d; --yp-b: #ff9c2a; --yp-ink: #2a1d00; }
+  .yp-stage[data-mood="red"] { --yp-a: #ff5c66; --yp-b: #ff9c2a; --yp-ink: #2b0508; }
+  .yp-stage[data-mood="indigo"] { --yp-a: #6f7bff; --yp-b: #b98cff; --yp-ink: #0b0f3a; }
+  .yp-stage[data-mood="grey"] { --yp-a: #7d8699; --yp-b: #343c4d; --yp-ink: #12151c; }
+
+  /* Big blurry blobs that drift: the ground is never still */
+  .yp-stage::before, .yp-stage::after { content: ""; position: absolute; width: 46vmax; height: 46vmax; border-radius: 50%; filter: blur(70px); opacity: .4; pointer-events: none; animation: yp-drift 16s ease-in-out infinite alternate; }
+  .yp-stage::before { left: -12vmax; bottom: -16vmax; background: var(--yp-a); }
+  .yp-stage::after { right: -14vmax; top: -18vmax; background: var(--yp-b); animation-delay: -8s; }
+
+  /* Stories bar */
+  .yp-bars { position: absolute; z-index: 3; top: 14px; left: 18px; right: 18px; display: flex; gap: 5px; }
+  .yp-bar { flex: 1; height: 14px; padding: 5px 0; border: 0; border-radius: 4px; background: rgba(255,255,255,.25) content-box; cursor: pointer; }
+  .yp-bar > i { display: block; width: 0; height: 100%; border-radius: 4px; background: #fff; }
+  .yp-bar.is-done > i { width: 100%; }
+  .yp-bar.is-running > i { animation: yp-fill 7s linear forwards; }
+  .yp-bar:focus-visible { outline: 2px solid #fff; outline-offset: 1px; }
+
+  /* Controls: quiet, in the corners */
+  .yp-top { position: absolute; z-index: 3; top: 34px; left: 20px; right: 20px; display: flex; align-items: center; gap: 10px; }
+  .yp-brand { flex: 1; font-family: var(--yt-display); font-style: italic; font-weight: 800; font-size: 22px; letter-spacing: 1px; text-transform: uppercase; opacity: .9; }
+  .yp-ctl { height: 36px; min-width: 36px; padding: 0 12px; border: 2px solid rgba(255,255,255,.35); border-radius: 999px; background: rgba(13,16,22,.45); color: #fff; font: 800 14px var(--yt-body); text-transform: uppercase; cursor: pointer; }
+  .yp-ctl:hover { background: rgba(13,16,22,.75); border-color: #fff; }
+  .yp-ctl:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+  .yp-ctl[aria-pressed="true"] { background: #fff; color: var(--yt-night); border-color: #fff; }
+  .yp-hint { position: absolute; z-index: 3; bottom: 16px; left: 0; right: 0; text-align: center; font-size: 14px; font-weight: 700; color: rgba(255,255,255,.55); pointer-events: none; }
+  .yp-stage.is-last .yp-hint { visibility: hidden; }
+  .yp-confetti { position: absolute; inset: 0; z-index: 2; width: 100%; height: 100%; pointer-events: none; }
+
+  /* A slide: one big thing, one silly line */
+  .yp-slide { position: absolute; inset: 0; z-index: 1; box-sizing: border-box; padding: 96px 6vw 64px; display: none; flex-direction: column; align-items: center; justify-content: center; gap: clamp(10px, 2.4vh, 26px); text-align: center; }
+  .yp-slide.is-on { display: flex; }
+  .yp-kicker { font-family: var(--yt-display); font-style: italic; font-weight: 800; font-size: clamp(20px, 3vw, 34px); letter-spacing: 2px; text-transform: uppercase; color: var(--yp-a); animation: yp-rise .5s both; }
+  .yp-big { max-width: 100%; font-family: var(--yt-display), "Segoe UI Emoji", "Noto Color Emoji"; font-style: italic; font-weight: 800; font-size: clamp(44px, 9.5vw, 150px); line-height: .95; letter-spacing: 1px; text-transform: uppercase; text-wrap: balance; overflow-wrap: anywhere; text-shadow: 0 6px 0 rgba(0,0,0,.35); animation: yp-slam .7s cubic-bezier(.2, 1.4, .4, 1) both; }
+  .yp-big > div { display: inline; white-space: pre-wrap; }
+  .yp-big > .yp-count { display: inline-block; padding: 0 .18em; border-radius: .16em; background: var(--yp-a); color: var(--yp-ink); text-shadow: none; transform: rotate(-3deg); box-shadow: 0 .07em 0 rgba(0,0,0,.45); font-variant-numeric: tabular-nums; }
+  .yp-line { max-width: 34em; font-size: clamp(18px, 2.5vw, 32px); font-weight: 800; line-height: 1.3; text-wrap: balance; animation: yp-rise .6s .55s both; }
+  .yp-small { max-width: 40em; font-size: clamp(15px, 1.5vw, 19px); font-weight: 700; color: rgba(255,255,255,.7); animation: yp-rise .6s .9s both; }
+  .yp-extra { width: 100%; display: flex; justify-content: center; animation: yp-rise .6s .35s both; }
+
+  .yp-shake { animation: yp-shake .5s; }
+}
+
+@keyframes yp-slam {
+  0% { transform: scale(2.6) rotate(-8deg); opacity: 0; }
+  55% { transform: scale(.94) rotate(1.5deg); opacity: 1; }
+  100% { transform: none; }
+}
+@keyframes yp-rise { from { transform: translateY(26px); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes yp-fill { from { width: 0; } to { width: 100%; } }
+@keyframes yp-drift { from { transform: translate(0, 0) scale(1); } to { transform: translate(9vmax, -6vmax) scale(1.25); } }
+@keyframes yp-shake {
+  10%, 90% { transform: translate(-3px, 2px); }
+  20%, 80% { transform: translate(6px, -4px); }
+  30%, 50%, 70% { transform: translate(-10px, 5px); }
+  40%, 60% { transform: translate(10px, -3px); }
+}
+/* "Reduce motion": theme.css stops every animation; the show's own script skips the rest. */
