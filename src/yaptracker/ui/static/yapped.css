@@ -147,6 +147,14 @@
   .yp-card-roast { font-size: clamp(17px, 2.1vw, 24px); font-weight: 800; opacity: .85; }
   @media (prefers-reduced-motion: reduce) { .yp-reel { display: none; } }
 
+  /* The share picture: the PNG itself, with its buttons next to it */
+  .yp-share { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 18px 28px; cursor: default; }
+  .yp-share-preview { width: clamp(180px, 34vh, 300px); aspect-ratio: 4 / 5; border-radius: 14px; box-shadow: 0 8px 0 rgba(0,0,0,.45), 0 0 0 3px rgba(255,255,255,.2); rotate: -2deg; animation: yp-slam .6s .3s cubic-bezier(.2, 1.4, .4, 1) both; }
+  .yp-share-side { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; max-width: 300px; text-align: left; }
+  .yp-share-said { min-height: 1.4em; font-size: 14px; font-weight: 700; color: rgba(255,255,255,.8); overflow-wrap: anywhere; }
+  .yp-slide:has(.yp-share) { gap: clamp(8px, 1.6vh, 18px); }
+  .yp-slide:has(.yp-share) .yp-big { font-size: clamp(36px, 6.5vw, 96px); }
+
   .yp-shake { animation: yp-shake .5s; }
 }
 
