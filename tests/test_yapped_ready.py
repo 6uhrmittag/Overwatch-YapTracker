@@ -63,6 +63,19 @@ def test_one_thread_works_never_in_a_match_and_once_a_day(tmp_path):
     assert ready.get(date(2027, 12, 1)) is None  # another year's show: not this result
 
 
+def test_an_empty_year_is_looked_at_again_after_a_while(tmp_path):
+    now, years = [0.0], [Yapped(year=2026), Yapped(year=2026, my_typed=5, played_matches=1)]
+    ready = Ready(lambda db, year: (years.pop(0), Quotes()), clock=lambda: now[0])
+    assert ready.poke(tmp_path, DEC, False)
+    wait_for(lambda: ready.get(DEC) is not None)
+    assert ready.get(DEC).empty and not ready.poke(tmp_path, DEC, False)
+    now[0] = 601.0
+    assert not ready.poke(tmp_path, DEC, True) and ready.poke(tmp_path, DEC, False)
+    wait_for(lambda: not ready.working)
+    now[0] = 5000.0
+    assert not ready.get(DEC).empty and not ready.poke(tmp_path, DEC, False)  # today's stays
+
+
 def test_a_failed_try_waits_before_the_next(tmp_path):
     now, calls = [0.0], []
 
@@ -152,6 +165,9 @@ async def test_the_banner_shows_once_the_year_is_ready_and_goes_after_watching(e
         user.find(marker="yapped-watch").click()
         await user.should_see(marker="yapped-stage")
         assert hidden(user, "yapped") and config.yapped_seen() == 2026
+        (stage,) = user.find(marker="yapped-stage").elements
+        (box,) = user.find(marker="yapped").elements
+        assert box not in stage.ancestors()  # the hidden banner doesn't take the show with it
         refresh[0]()
         assert hidden(user, "yapped")  # watched: Settings keeps the link
 
@@ -192,7 +208,7 @@ async def test_later_hides_the_banner_without_marking_it_watched(entry):
         assert hidden(user, "yapped") and config.yapped_seen() is None
 
 
-async def test_settings_says_why_there_is_no_show_yet(entry, monkeypatch):
+async def test_settings_says_why_there_is_no_show_yet(entry, monkeypatch, tmp_path):
     class Running:
         running = True
 
@@ -204,10 +220,40 @@ async def test_settings_says_why_there_is_no_show_yet(entry, monkeypatch):
         (open_it,) = user.find(marker="yapped-open").elements
         assert "disabled" in open_it.props and entry.get(DEC) is None  # no work in a match
         monkeypatch.setattr(runtime, "matches", None)
-        await user.should_see("Worked out on this PC")  # its timer picked it up
+        entry.poke(tmp_path, DEC, False)
+        wait_for(lambda: entry.get(DEC) is not None)
+        await user.should_see("Worked out on this PC", retries=100)  # its timer picked it up
         assert "disabled" not in open_it.props
         user.find(marker="yapped-open").click()
         await user.should_see(marker="yapped-stage")
+
+
+async def test_later_holds_when_live_is_built_again(entry):
+    refresh = []
+
+    async with user_simulation(root=lambda: refresh.append(yapped_entry.banner())) as user:
+        await user.open("/")
+        refresh[0]()
+        wait_for(lambda: entry.get(DEC) is not None)
+        refresh[0]()
+        user.find(marker="yapped-later").click()
+        with user.client.layout:  # coming back to Live builds the banner again
+            again = yapped_entry.banner()
+        again()
+        assert all("yt-hidden" in box.classes for box in user.find(marker="yapped").elements)
+        assert len(user.find(marker="yapped").elements) == 2
+
+
+async def test_settings_says_when_reading_failed(entry, monkeypatch):
+    def broken(db, year):
+        raise OSError("busy")
+
+    failing = Ready(broken)
+    monkeypatch.setattr(yapped_entry, "ready", failing)
+    async with user_simulation(root=yapped_entry.settings_row) as user:
+        await user.open("/")
+        wait_for(lambda: failing.failed)
+        await user.should_see("Couldn't read the database just now.", retries=100)
 
 
 async def test_settings_keeps_the_link_all_year(entry, monkeypatch):

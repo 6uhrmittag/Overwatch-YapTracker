@@ -11,7 +11,9 @@ from yaptracker.ui import yapped_demo, yapped_show, yapped_slides
 from yaptracker.ui.components import button
 from yaptracker.ui.yapped_people import Extras, Line
 from yaptracker.yapped import Quotes, Said, Yapped
-from yaptracker.yapped_ready import banner_days, ready, year_of
+from yaptracker.yapped_ready import Ready, banner_days, year_of
+
+ready = Ready()  # the app's one; tests put their own here
 
 today: Callable[[], date] = date.today  # tests set the day
 
@@ -41,7 +43,8 @@ def extras(quotes: Quotes) -> Extras:
 
 def state() -> tuple[str, Yapped | None, Quotes | None]:
     """("ready", year, quotes), or why there is no show: "empty" (nothing in that year),
-    "match" (worked out after the match), "working", "off" (no database here)."""
+    "match" (worked out after the match), "working", "failed" (the next try waits), "off"
+    (no database here)."""
     if demo.ENABLED:  # --dev: the made-up year
         return "ready", yapped_demo.year(), None
     if runtime.store is None:
@@ -50,7 +53,9 @@ def state() -> tuple[str, Yapped | None, Quotes | None]:
     ready.poke(paths.db_file(), day, _in_match())
     result = ready.get(day)
     if result is None:
-        return ("match" if _in_match() and not ready.working else "working"), None, None
+        if ready.working:
+            return "working", None, None
+        return ("match" if _in_match() else "failed" if ready.failed else "working"), None, None
     return ("empty" if result.empty else "ready"), result.year, result.quotes
 
 
@@ -69,7 +74,8 @@ def watch() -> bool:
 def banner() -> Callable[[], None]:
     """Live's "Your YAPPED 2026 is ready!"; returns its refresh. Gone once watched; "Later"
     hides it until the app is opened again."""
-    later = {"on": False}
+    client = ui.context.client  # "Later" holds for this window, whichever view is open
+    seen = None if demo.ENABLED else config.yapped_seen()
     with ui.element("div").classes("yt-banner yt-yapped-ready yt-hidden").mark("yapped") as box:
         with ui.element("div").classes("yt-grow"):
             text = ui.label().classes("yt-yapped-ready-title").mark("yapped-ready-title")
@@ -78,21 +84,23 @@ def banner() -> Callable[[], None]:
         button("Watch it", lambda: open_it(), "primary").mark("yapped-watch")
 
     def hide() -> None:
-        later["on"] = True
+        client.yt_yapped_later = True
         box.classes(add="yt-hidden")
 
     def open_it() -> None:
+        nonlocal seen
         if watch():
-            box.classes(add="yt-hidden")
+            seen = None if demo.ENABLED else config.yapped_seen()
+            refresh()
 
     def refresh() -> None:
         day = today()
-        if later["on"] or not banner_days(day):
+        done = seen == year_of(day)  # watched: nothing to work out for a banner
+        if getattr(client, "yt_yapped_later", False) or not banner_days(day) or done:
             box.classes(add="yt-hidden")
             return
         what, year, _ = state()
-        seen = None if demo.ENABLED else config.yapped_seen()
-        if what == "ready" and year is not None and seen != year.year:
+        if what == "ready" and year is not None:
             text.set_text(f"Your YAPPED {year.year} is ready!")
             box.classes(remove="yt-hidden")
         else:
@@ -106,18 +114,26 @@ _WHY = {
     "match": "It gets ready right after this match.",
     "working": "Getting it ready…",
     "off": "Needs the database, which isn't open here.",
+    "failed": "Couldn't read the database just now. Trying again in a few minutes.",
 }
 
 
 def settings_row() -> None:
     """Settings -> Your data: the link that stays, with its state in words."""
-    year = yapped_demo.year().year if demo.ENABLED else year_of(today())
     with ui.element("div").classes("yt-row yt-wrap").mark("yapped-settings"):
-        open_it = button(f"Watch YAPPED {year}", lambda: watch(), "secondary").mark("yapped-open")
+        open_it = button("Watch YAPPED", lambda: open_show(), "secondary").mark("yapped-open")
+        label = next(iter(open_it.default_slot.children))
         hint = ui.label().classes("yt-hint").mark("yapped-state")
 
+    def open_show() -> None:
+        if not watch():  # no longer ready (a new day's year): say the state again
+            timer.activate()
+            refresh()
+
     def refresh() -> None:
-        what, _, _ = state()
+        what, shown, _ = state()
+        year = shown.year if shown is not None else year_of(today())
+        label.set_text(f"Watch YAPPED {year}")
         if what == "ready":
             open_it.props(remove="disabled")
             hint.set_text("Your year in yaps, as a show. Worked out on this PC, once a day.")

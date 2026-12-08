@@ -18,7 +18,7 @@ from yaptracker.yapped import Quotes, Yapped
 log = logging.getLogger(__name__)
 
 BANNER_UNTIL = (1, 15)  # the banner's last day, in January of the year after
-RETRY_S = 600.0  # after a failed try (a busy file), not before
+RETRY_S = 600.0  # after a failed try (a busy file), or a year with nothing in it yet
 
 
 def year_of(today: date) -> int:
@@ -56,6 +56,7 @@ class Ready:
         self._result: Result | None = None
         self._running = False
         self._failed_at: float | None = None
+        self._done_at: float | None = None  # when the result was worked out
 
     def get(self, today: date) -> Result | None:
         """The result for YAPPED's year, None while there is none. Yesterday's stays good
@@ -69,16 +70,32 @@ class Ready:
         with self._lock:
             return self._running
 
-    def poke(self, db: Path, today: date, in_match: bool) -> bool:
-        """Start working if today's result is missing. True: a thread was started."""
+    @property
+    def failed(self) -> bool:
+        """The last try failed and the next one waits."""
         with self._lock:
-            fresh = (self._result is not None and self._result.day == today
-                     and self._result.year.year == year_of(today))  # fmt: skip
-            waits = self._failed_at is not None and self._clock() - self._failed_at < RETRY_S
+            return self._failed_at is not None and not self._running
+
+    def poke(self, db: Path, today: date, in_match: bool) -> bool:
+        """Start working if today's result is missing. True: a thread was started. A year with
+        nothing in it is looked at again after a while: the first match may just have ended."""
+        with self._lock:
+            now, result = self._clock(), self._result
+            fresh = (result is not None and result.day == today
+                     and result.year.year == year_of(today))  # fmt: skip
+            if fresh and result is not None and result.empty:
+                fresh = self._done_at is not None and now - self._done_at < RETRY_S
+            waits = self._failed_at is not None and now - self._failed_at < RETRY_S
             if in_match or fresh or self._running or waits:
                 return False
             self._running = True
-        threading.Thread(target=self._run, args=(db, today), name="yapped", daemon=True).start()
+        try:
+            threading.Thread(target=self._run, args=(db, today), name="yapped", daemon=True).start()
+        except RuntimeError as error:  # no thread to be had: try again later
+            log.warning("yapped: couldn't start, trying again later: %s", error)
+            with self._lock:
+                self._running, self._failed_at = False, self._clock()
+            return False
         return True
 
     def _run(self, db: Path, today: date) -> None:
@@ -94,7 +111,7 @@ class Ready:
         finally:
             with self._lock:
                 if result is not None:
-                    self._result = result
+                    self._result, self._done_at = result, self._clock()
                 self._failed_at = failed
                 self._running = False
 
@@ -102,6 +119,3 @@ class Ready:
 def _work(db: Path, year: int) -> tuple[Yapped, Quotes]:
     y = yapped.compute(db, year)
     return y, yapped.quotes(db, y)
-
-
-ready = Ready()  # the app's one
