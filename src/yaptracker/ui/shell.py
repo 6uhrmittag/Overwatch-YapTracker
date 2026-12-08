@@ -8,8 +8,8 @@ from pathlib import Path
 
 from nicegui import Client, app, ui
 
-from yaptracker import chat_colours, runtime
-from yaptracker.ui import icons, search, sessions, timing, views, yappers
+from yaptracker import chat_colours, demo, runtime
+from yaptracker.ui import icons, search, sessions, timing, views, yapped_show, yappers
 from yaptracker.ui.quick_verdict import UndoBar
 from yaptracker.ui.updates import watch_after_update
 
@@ -151,6 +151,8 @@ def root() -> None:
     ui.context.client.yt_undo = UndoBar()  # Saved + Undo after quick verdicts and notes (#220)
 
     show(VIEWS[0].key)
+    if demo.ENABLED and "yapped" in page.request.query_params:  # --dev: localhost:8080/?yapped
+        yapped_show.show(yapped_show.demo_slides(), "YAPPED 2026")
     watch_after_update()  # What's new once after an update (#412)
 
     # Paused must be visible from any view and from the taskbar (#20).
