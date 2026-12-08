@@ -9,6 +9,7 @@ import re
 import sqlite3
 import statistics
 from collections import Counter, defaultdict
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import quote
@@ -426,6 +427,93 @@ def _odds(q: _Year) -> dict:
         "switches": sum(left.values()),
         "most_left_hero": min(left, key=lambda h: (-left[h], h), default=None),
     }  # fmt: skip
+
+
+# Personality cards (docs/yapped.md, section 5): each has a share of the year and a bar.
+# score = share / bar, at most 3; the highest score from 1 up wins, the earlier card on a tie.
+CARDS = ("uwu", "gg", "hello", "one_trick", "night", "translator", "caps", "silent")
+CERTIFIED, FRESH = "certified", "fresh"  # nothing stands out; a tiny database
+MAX_SCORE = 3.0
+MIN_TYPED = 50  # a chat habit is never read off a handful of yaps
+
+
+def _share(part: float, whole: float) -> float:
+    return part / whole if whole else 0.0
+
+
+def card_scores(y: Yapped) -> dict[str, float]:
+    chat = y.my_typed >= MIN_TYPED
+    scores = {
+        "uwu": _share(y.cute_lines, y.my_typed) / 0.10 if chat else 0.0,
+        "gg": _share(y.my_gg_matches, y.my_typed_matches) / 0.50 if chat else 0.0,
+        "hello": _share(y.my_wheel, y.my_wheel + y.my_typed) / 0.50 if chat else 0.0,
+        "one_trick": (_share(y.top_hero_lines, y.hero_lines) / 0.90
+                      if chat and y.hero_lines >= 50 else 0.0),
+        "night": y.night_share / 0.25 if chat else 0.0,
+        "translator": (_share(y.foreign_lines, y.played_matches) / 0.05
+                       if chat and y.languages_heard >= 3 else 0.0),
+        "caps": _share(y.caps_lines, y.my_typed) / 0.10 if chat else 0.0,
+        # under 1 yap a match; no yap at all is as silent as it gets
+        "silent": ((_share(y.played_matches, y.my_typed) if y.my_typed else MAX_SCORE)
+                   if y.played_matches >= 20 else 0.0),
+    }  # fmt: skip
+    # not rounded: 0.996 is under the bar, and the higher of two close scores wins
+    return {card: min(MAX_SCORE, scores[card]) for card in CARDS}
+
+
+def is_fresh(y: Yapped) -> bool:
+    """Too little to say anything about: the show is the short version."""
+    return y.played_matches < 5 or y.my_typed + y.my_wheel < 30
+
+
+def card(y: Yapped) -> str:
+    """The one card a database gets, always."""
+    if is_fresh(y):
+        return FRESH
+    scores = card_scores(y)
+    best = max(CARDS, key=lambda c: (scores[c], -CARDS.index(c)))
+    return best if scores[best] >= 1 else CERTIFIED
+
+
+# The show, in order (docs/yapped.md, section 4): each slide with what makes its data too thin.
+_SLIDES: tuple[tuple[str, Callable[[Yapped], bool]], ...] = (
+    ("opener", lambda y: True),
+    ("total_yaps", lambda y: y.my_typed >= 50),
+    ("top_percent", lambda y: y.speakers >= 20 and y.my_rank > 0),
+    ("word_of_year", lambda y: bool(y.top_words) and y.top_words[0][1] >= 10),
+    ("yap_clock", lambda y: y.my_typed >= 100),
+    ("hello_counter", lambda y: y.my_hellos >= 20),
+    ("main_hero", lambda y: y.hero_lines >= 50),
+    ("map_of_yaps", lambda y: y.matches_with_map >= 20),
+    ("win_vs_yap", lambda y: y.decided_matches >= 40 and min(y.chatty[0], y.quiet[0]) >= 15),
+    ("crew_chemistry", lambda y: y.crew_typed >= 20),
+    ("bestie_podium", lambda y: len(y.podium) >= 3),
+    ("look_whos_back", lambda y: y.returners >= 3),
+    ("nope_wall", lambda y: bool(y.nopes)),
+    ("chattiest_match", lambda y: y.loudest is not None and y.loudest.yaps >= 20),
+)
+# Only shown while fewer than MIN_SLIDES are left, in this order, right before the card.
+_RESERVES: tuple[tuple[str, Callable[[Yapped], bool]], ...] = (
+    ("endorse_ledger", lambda y: y.endorsed >= 20),
+    ("switch_aholics", lambda y: y.switches >= 20),
+    ("languages", lambda y: y.languages_heard >= 3),
+    ("first_and_last", lambda y: y.my_typed >= 2),
+)
+_ENDING = ("personality", "share_card")
+MIN_SLIDES = 12
+
+
+def slides(y: Yapped) -> list[str]:
+    """The slides this year has enough data for, in show order."""
+    if is_fresh(y):
+        return ["opener", *_ENDING]
+    show = [key for key, enough in _SLIDES if enough(y)]
+    for key, enough in _RESERVES:
+        if len(show) + len(_ENDING) >= MIN_SLIDES:
+            break
+        if enough(y):
+            show.append(key)
+    return [*show, *_ENDING]
 
 
 def compute(db: Path, year: int) -> Yapped:
