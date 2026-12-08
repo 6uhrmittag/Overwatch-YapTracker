@@ -227,3 +227,47 @@ def test_a_year_without_a_typed_yap_gets_no_busiest_hour():
 
 def test_tests_never_reach_openrouter(spend):
     assert yapped_ai.ask("sk-test", {}, [], 1.0, spend) == ai_translate.OFFLINE
+
+
+# The whole click ----------------------------------------------------------------------------
+
+
+def test_the_click_sends_lines_only_when_wanted_and_keeps_the_answer(db, spend, tmp_path):
+    store, path = db
+    fill(store)
+    y = yapped.compute(path, 2026)
+    cache, sent = Cache(tmp_path / "yapped_ai.json"), []
+
+    def send(req, timeout):
+        sent.append(req.data.decode("utf-8"))
+        return answered()
+
+    args = (path, y, "sk-test", ME, CREW, 1.0, spend, cache)
+    assert isinstance(yapped_ai.write(*args, False, send), Encore)
+    assert isinstance(yapped_ai.write(*args, True, send), Encore)
+    assert "this lobby is so cute uwu" not in sent[0] and "this lobby is so cute uwu" in sent[1]
+    assert cache.get(2026).tagline == "Certified loud since October"
+
+
+def test_an_answer_that_names_you_or_your_crew_is_not_used(db, spend, tmp_path):
+    store, path = db
+    y = yapped.compute(path, 2026)
+    cache = Cache(tmp_path / "yapped_ai.json")
+    named = json.dumps({**ANSWER, "tagline": "Biscuit's favourite yapper"})
+    why = yapped_ai.write(path, y, "sk", ME, CREW, 1.0, spend, cache, False,
+                          lambda r, t: answered(named))  # fmt: skip
+    assert why == yapped_ai.FAILED and cache.get(2026) is None
+
+
+def test_two_clicks_at_once_make_one_request(db, spend, tmp_path):
+    store, path = db
+    y = yapped.compute(path, 2026)
+    cache, second = Cache(tmp_path / "yapped_ai.json"), []
+
+    def send(req, timeout):  # while this one runs, the next click comes
+        second.append(yapped_ai.write(path, y, "sk", ME, CREW, 1.0, spend, cache, False, send))
+        return answered()
+
+    assert isinstance(yapped_ai.write(path, y, "sk", ME, CREW, 1.0, spend, cache, False, send),
+                      Encore)  # fmt: skip
+    assert second == [yapped_ai.BUSY]

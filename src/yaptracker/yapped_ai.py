@@ -14,10 +14,11 @@ import json
 import logging
 import os
 import re
+import threading
 import urllib.error
 import urllib.request
 from collections.abc import Callable
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 from yaptracker import ai_translate, identity, yapped, yapped_cards
@@ -308,3 +309,39 @@ def ask(
     except (ValueError, KeyError, IndexError, TypeError, AttributeError) as error:
         log.info("yapped: odd answer from the AI (%s)", type(error).__name__)
         return FAILED
+
+
+BUSY = "The AI is already writing. One moment."
+_asking = threading.Lock()  # one request at a time, so two clicks can't both slip under the cap
+
+
+@dataclass
+class Finale:
+    """What the encore slide and the share picture show, and how to ask for a new one."""
+
+    encore: Encore  # the kept AI answer, else the template
+    ask: Callable[[bool], "Encore | str"] | None = None  # (own lines too?) -> blocks; None: no key
+    changed: list[Callable[[], None]] = field(default_factory=list)  # told after a new answer
+
+
+def write(db: Path, y: Yapped, key: str, me: tuple[str, ...], crew: tuple[str, ...], cap: float,
+          spend: ai_translate.Spend, cache: Cache, with_lines: bool,
+          send: Callable[..., dict] | None = None) -> Encore | str:  # fmt: skip
+    """The whole click: the lines (if wanted), one request, the answer kept. Blocks. An answer
+    that names you or your crew is no answer: it would end up on the share picture."""
+    if not _asking.acquire(blocking=False):
+        return BUSY
+    try:
+        level2 = lines(db, y, me, crew) if with_lines else []
+        answer = ask(key, facts(y), level2, cap, spend, send)
+        if isinstance(answer, Encore):
+            own = {yapped.name_key(name) for name in (*me, *crew)} - {""}
+            said = " ".join((answer.roast, answer.tagline, *answer.haiku,
+                             *(part for award in answer.awards for part in award)))  # fmt: skip
+            if not names_nobody(said, own):
+                log.info("yapped: the AI's finale had a name in it: not used")
+                return FAILED
+            cache.put(y.year, answer)
+        return answer
+    finally:
+        _asking.release()

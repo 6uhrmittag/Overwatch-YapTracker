@@ -109,8 +109,9 @@ def subtitle(y: Yapped, crew: str | None) -> str:
     return f"{span} · with {crew}" if crew else span
 
 
-def render(y: Yapped, crew: str | None = None) -> Image.Image:
-    """The picture. `crew`: the crew's name, only given when names may show."""
+def render(y: Yapped, crew: str | None = None, tagline: str | None = None) -> Image.Image:
+    """The picture. `crew`: the crew's name, only given when names may show. `tagline`: the
+    encore's one line, under the card."""
     card = yapped_cards.of(y)
     image = _ground(card.colour)
     draw = ImageDraw.Draw(image)
@@ -133,6 +134,12 @@ def render(y: Yapped, crew: str | None = None) -> Image.Image:
     for n, line in enumerate(_wrap(card.says(y), "body", 36, inner)[:3]):
         _centred(draw, top + 350 + n * 48, line, "body", 36, "#1a1f29")
 
+    down = 0
+    if tagline:
+        quoted = f'"{tagline}"'
+        _centred(draw, 826, quoted, "display", _fit(quoted, "display", 44, WIDTH - 140), ACCENT)
+        down = 34
+
     # The numbers: three, then two
     shown = numbers(y)
     rows = [shown[:3], shown[3:]]
@@ -140,10 +147,10 @@ def render(y: Yapped, crew: str | None = None) -> Image.Image:
         for n, (big, label) in enumerate(cells):
             centre = round(WIDTH * (n + 0.5) / len(cells)) if cells else 0
             room = WIDTH // len(cells) - 40
-            _centred(draw, 880 + row * 190, big, "display", _fit(big, "display", 88, room),
+            _centred(draw, 880 + down + row * 190, big, "display", _fit(big, "display", 88, room),
                      ACCENT if label.startswith(WORD) else TEXT, centre)  # fmt: skip
-            _centred(draw, 980 + row * 190, label, "body", _fit(label, "body", 26, room), SOFT,
-                     centre)  # fmt: skip
+            _centred(draw, 980 + down + row * 190, label, "body", _fit(label, "body", 26, room),
+                     SOFT, centre)  # fmt: skip
     _centred(draw, HEIGHT - 62, "YAPTRACKER", "display", 30, "#6f788c")
     return image
 

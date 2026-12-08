@@ -42,7 +42,9 @@ def _share_card(y: Yapped, x: Extras) -> Slide:
                 said = ui.label().classes("yp-share-said").mark("yapped-share-said")
 
         def draw() -> None:
-            state["image"] = yapped_share.render(y, None if state["hide"] else crew)
+            state["image"] = yapped_share.render(
+                y, None if state["hide"] else crew, x.finale.encore.tagline if x.finale else None
+            )
             preview.set_source(state["image"])
             said.set_text("")
 
@@ -64,6 +66,8 @@ def _share_card(y: Yapped, x: Extras) -> Slide:
             if logs.folder_opens():
                 logs.open_folder(path.parent)
 
+        if x.finale is not None:
+            x.finale.changed.append(draw)  # a new encore: its line is on the picture
         draw()
 
     return Slide(

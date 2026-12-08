@@ -1,7 +1,11 @@
 """YAPPED in --dev (#705): a made-up year, so every slide can be looked at without real data."""
 
+import time
+
+from yaptracker import yapped_ai
 from yaptracker.ui.yapped_people import Extras, Line
 from yaptracker.yapped import Loudest, Person, Yapped
+from yaptracker.yapped_ai import Encore, Finale
 
 _HOURS = (120, 40, 6, 0, 0, 0, 0, 0, 0, 0, 10, 14) + (
     30,
@@ -68,4 +72,27 @@ def extras() -> Extras:
     """The made-up crew and chat: lines as text, since a made-up match has no pictures."""
     chat = tuple(Line(who, text, channel) for who, text, channel in _CHAT)
     return Extras(crew=CREW, loudest=chat * 2, first=Line("Marv", "hello is this thing on"),
-                  last=Line("Marv", "ok one more match"))  # fmt: skip
+                  last=Line("Marv", "ok one more match"), finale=finale())  # fmt: skip
+
+
+_AI = Encore(
+    roast=("You said hello 165 times and got ignored 124 of them. You kept greeting strangers "
+           "anyway, like a tiny lighthouse. You apologize more than most supports heal."),
+    awards=(("Lighthouse of Unanswered Hellos", "124 greetings into the void, still waving."),
+            ("Most Likely to Befriend a Stranger Once", "1,350 met, 1,278 never seen again."),
+            ("Sorry Sorry Sorry Lifetime Achievement", "Apologized for a health pack. Twice.")),
+    haiku=("hello, is this on", "the point is right there, friends, please", "uwu, we lost"),
+    tagline="Nobody answered. You said hello anyway.",
+    by_ai=True,
+)  # fmt: skip
+
+
+def finale() -> Finale:
+    """The encore in --dev: the house version first; "Ask the AI" gives a canned answer after
+    a moment, with no network."""
+
+    def canned(with_lines: bool) -> Encore:
+        time.sleep(1.5)
+        return _AI
+
+    return Finale(yapped_ai.template(year()), canned)

@@ -11,6 +11,7 @@ from PIL import Image
 from yaptracker.ui.components import sticker
 from yaptracker.ui.yapped_show import Slide, number
 from yaptracker.yapped import Yapped
+from yaptracker.yapped_ai import Finale
 
 COMMITTED = 10  # matches together from which a friendship is "commitment"
 REPLAY_LINES = 60  # of the loudest match, as many scroll by
@@ -34,6 +35,7 @@ class Extras:
     loudest: tuple[Line, ...] = ()  # the loudest match's typed lines, in order
     first: Line | None = None  # my first yap of the year
     last: Line | None = None
+    finale: Finale | None = None  # the encore: the AI's answer or the template, and how to ask
 
 
 def _size(picture: Path | None) -> tuple[int, int] | None:
