@@ -10,7 +10,8 @@ from collections.abc import Callable
 from nicegui import ui
 
 from yaptracker import days, yapped
-from yaptracker.ui import yapped_habits
+from yaptracker.ui import yapped_habits, yapped_people
+from yaptracker.ui.yapped_people import Extras
 from yaptracker.ui.yapped_show import Slide, number
 from yaptracker.yapped import Yapped
 
@@ -22,7 +23,7 @@ def title(y: Yapped) -> str:
     return f"YAPPED {y.year}"
 
 
-def _opener(y: Yapped, crew: str) -> Slide:
+def _opener(y: Yapped, x: Extras) -> Slide:
     whole = y.days_tracked >= FULL_YEAR_DAYS
     born = days.title(y.first_day, "%b %d") if y.first_day and not whole else ""
     return Slide(
@@ -35,7 +36,7 @@ def _opener(y: Yapped, crew: str) -> Slide:
     )  # fmt: skip
 
 
-def _total_yaps(y: Yapped, crew: str) -> Slide:
+def _total_yaps(y: Yapped, x: Extras) -> Slide:
     if y.my_words >= NOVEL_WORDS:
         line = f"That's {number(y.my_words)} words. That's a novel. A bad one. \U0001f4d6"
     else:
@@ -50,7 +51,7 @@ def percent(value: float) -> str:
     return f"{value:.1f}".removesuffix(".0")
 
 
-def _top_percent(y: Yapped, crew: str) -> Slide:
+def _top_percent(y: Yapped, x: Extras) -> Slide:
     if y.my_rank > 1:
         return Slide("top_percent", "Rank {n}. \U0001f948", "Somebody out-yapped you in your "
                      "own app. Rude.", kicker="Among your own yappers", count=y.my_rank,
@@ -62,7 +63,7 @@ def _top_percent(y: Yapped, crew: str) -> Slide:
     )  # fmt: skip
 
 
-def _word_of_year(y: Yapped, crew: str) -> Slide:
+def _word_of_year(y: Yapped, x: Extras) -> Slide:
     (word, times), others = y.top_words[0], y.top_words[1:]
 
     def runners_up() -> None:
@@ -77,7 +78,7 @@ def _word_of_year(y: Yapped, crew: str) -> Slide:
                  extra=runners_up if others else None)  # fmt: skip
 
 
-def _yap_clock(y: Yapped, crew: str) -> Slide:
+def _yap_clock(y: Yapped, x: Extras) -> Slide:
     latest = y.latest_clock or ""
     late = latest < f"{days.CUT_H:02d}:00" or latest >= "23:00"
     most = max(y.hours) or 1
@@ -100,17 +101,20 @@ def _yap_clock(y: Yapped, crew: str) -> Slide:
     )  # fmt: skip
 
 
-_BUILDERS: dict[str, Callable[[Yapped, str], Slide]] = {
+_BUILDERS: dict[str, Callable[[Yapped, Extras], Slide | None]] = {
     "opener": _opener,
     "total_yaps": _total_yaps,
     "top_percent": _top_percent,
     "word_of_year": _word_of_year,
     "yap_clock": _yap_clock,
     **yapped_habits.BUILDERS,
+    **yapped_people.BUILDERS,
 }
 
 
-def build(y: Yapped, crew: str = "your crew") -> list[Slide]:
+def build(y: Yapped, extras: Extras | None = None) -> list[Slide]:
     """The year's slides in show order: those it has the data for and that are built.
-    `crew` is how the crew is called on a slide: its name, or "your crew" for several."""
-    return [_BUILDERS[key](y, crew) for key in yapped.slides(y) if key in _BUILDERS]
+    `extras`: the crew's name and the chat lines some slides show."""
+    x = extras or Extras()
+    built = (_BUILDERS[key](y, x) for key in yapped.slides(y) if key in _BUILDERS)
+    return [slide for slide in built if slide is not None]  # None: its lines are missing

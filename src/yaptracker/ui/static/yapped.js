@@ -125,9 +125,9 @@ function ytYapped(stage) {
     if (!stage.isConnected) { leave(); return; }
     if (e.ctrlKey || e.metaKey || e.altKey) return;  // Ctrl+A, Alt+Left: not ours
     const type = ytYappedKey(e.key);
-    if (!type || e.target.closest("input, textarea")) return;
+    if (!type || e.target.closest("input:not([type=checkbox]), textarea")) return;
     // Enter or Space on one of the show's own buttons presses that button
-    if ((e.key === "Enter" || e.key === " ") && e.target.closest("button, a")) return;
+    if ((e.key === "Enter" || e.key === " ") && e.target.closest("button, a, input")) return;
     e.preventDefault();
     send({ type });
   };

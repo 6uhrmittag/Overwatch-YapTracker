@@ -8,12 +8,14 @@ from nicegui.testing import User, user_simulation
 
 from yaptracker import yapped
 from yaptracker.ui import yapped_demo, yapped_show, yapped_slides
+from yaptracker.ui.yapped_people import Extras, Line
 
 YEAR = yapped_demo.year()
+EXTRAS = yapped_demo.extras()
 
 
-def slide(key: str, **numbers) -> yapped_show.Slide:
-    built = {s.key: s for s in yapped_slides.build(replace(YEAR, **numbers))}
+def slide(key: str, extras: Extras = EXTRAS, **numbers) -> yapped_show.Slide:
+    built = {s.key: s for s in yapped_slides.build(replace(YEAR, **numbers), extras)}
     return built[key]
 
 
@@ -138,7 +140,7 @@ def test_winning_says_both_rates():
 
 
 def crew_line(crew="Biscuit", **numbers) -> str:
-    built = yapped_slides.build(replace(YEAR, **numbers), crew)
+    built = yapped_slides.build(replace(YEAR, **numbers), Extras(crew=crew))
     return next(s for s in built if s.key == "crew_chemistry").line
 
 
@@ -154,7 +156,7 @@ def test_who_says_gg():
 
 async def test_the_habit_slides_draw():
     def page():
-        yapped_show.show(yapped_slides.build(YEAR, "Biscuit"), yapped_slides.title(YEAR))
+        yapped_show.show(yapped_slides.build(YEAR, EXTRAS), yapped_slides.title(YEAR))
 
     async with user_simulation(root=page) as user:
         await user.open("/")
@@ -170,3 +172,118 @@ async def test_the_habit_slides_draw():
         assert losers == [True, False]  # chatty loses in the demo year
         assert len(user.find(marker="yapped-heroes").elements) == 1
         assert len(user.find(marker="yapped-tug").elements) == 1
+
+
+# Slides 11-14 and the reserves: people -----------------------------------------------------
+
+
+def test_every_slide_of_the_show_is_built_now():
+    built = [s.key for s in yapped_slides.build(YEAR, EXTRAS)]
+    assert built == [k for k in yapped.slides(YEAR) if k not in ("personality", "share_card")]
+    thin = replace(YEAR, speakers=3, top_words=(), hero_lines=0, matches_with_map=0,
+                   crew_typed=0, nopes=(), returners=0, my_hellos=0)  # fmt: skip
+    reserves = [s.key for s in yapped_slides.build(thin, EXTRAS)][-4:]
+    assert reserves == ["endorse_ledger", "switch_aholics", "languages", "first_and_last"]
+
+
+def person(n: int, verdict: str = "friend", together: int = 3) -> yapped.Person:
+    return yapped.Person(n, f"Friend{n}", verdict, together, 5)
+
+
+def test_the_podium_is_honest_about_short_friendships():
+    podium = slide("bestie_podium")
+    assert podium.big.startswith("Your Bestie podium") and podium.count == 3
+    assert podium.line == "Your longest friendship lasted {n} matches. It was beautiful."
+    one = slide("bestie_podium", podium=(person(1, together=1), person(2), person(3)))
+    assert one.line == "Your longest friendship lasted {n} match. It was beautiful."
+    long = slide("bestie_podium", podium=(person(1, together=12), person(2), person(3, "fun")))
+    assert long.line == "{n} matches together. That's commitment."
+    assert long.big.startswith("Your podium")  # a Fun player filled up: not all Besties
+
+
+def test_reunions_and_the_ones_met_once():
+    back = slide("look_whos_back")
+    assert (back.big, back.count, back.kicker) == (
+        "{n} reunions. \U0001f501",
+        84,
+        "Look who's back!",
+    )
+    assert back.line == "1,278 people met you exactly once. They're fine. Probably."
+    one = slide("look_whos_back", reunions=1, met_once=1)
+    assert (one.big, one.line[:31]) == (
+        "{n} reunion. \U0001f501",
+        "1 person met you exactly once. ",
+    )
+
+
+def test_the_nope_wall_counts_people_and_report_links():
+    wall = slide("nope_wall")
+    assert wall.line == "4 people. You know what they did."
+    assert wall.small == "Overwatch offered a Report link on 55 yaps this year."
+    alone = slide("nope_wall", nopes=YEAR.nopes[:1], spicy_lines=0)
+    assert (alone.line, alone.small) == ("1 person. You know what they did.", "")
+
+
+@pytest.mark.parametrize(("outcome", "ending"), [
+    ("defeat", "objective. You lost. Obviously."), ("victory", "objective. And you still won."),
+    (None, "Nobody touched the objective."), ("draw", "Nobody touched the objective."),
+])  # fmt: skip
+def test_the_loudest_match_and_how_it_ended(outcome, ending):
+    loud = slide("chattiest_match", loudest=replace(YEAR.loudest, outcome=outcome))
+    assert (loud.big, loud.count) == ("{n} yaps in 13 minutes. \U0001f525", 94)
+    assert loud.line.startswith("9 people.") and loud.line.endswith(ending)
+    assert loud.kicker == "Your loudest match · King's Row"
+
+
+def test_one_minute_is_one_minute():
+    quick = slide("chattiest_match", loudest=replace(YEAR.loudest, minutes=1.2))
+    assert quick.big == "{n} yaps in 1 minute. \U0001f525"
+
+
+def test_the_loudest_match_without_an_end_a_map_or_lines():
+    bare = replace(YEAR.loudest, minutes=None, map=None)
+    loud = slide("chattiest_match", Extras(), loudest=bare)
+    assert (loud.big, loud.kicker, loud.extra) == (
+        "{n} yaps in one match. \U0001f525", "Your loudest match", None)  # fmt: skip
+
+
+def test_the_reserves_say_their_numbers():
+    thin = dict(speakers=3, top_words=(), hero_lines=0, matches_with_map=0, crew_typed=0,
+                nopes=(), returners=0, my_hellos=0)  # fmt: skip
+    assert slide("endorse_ledger", **thin).line == "You got 362 back. Generous. Or needy."
+    assert slide("switch_aholics", **thin).line.startswith("Most abandoned hero: Ana.")
+    assert slide("languages", **thin).count == 7
+    last = slide("first_and_last", **thin)
+    assert (last.big, last.line) == ("It began with this.", "And this is where 2026 left you.")
+    keys = [s.key for s in yapped_slides.build(replace(YEAR, **thin), Extras())]
+    assert "first_and_last" not in keys and "languages" in keys  # no lines looked up: no slide
+    only_first = slide("first_and_last", replace(EXTRAS, last=None), **thin)
+    assert (only_first.big, only_first.line) == ("It began with this.", "")
+
+
+async def test_the_people_slides_draw_names_as_text_and_pictures_when_there_are(tmp_path):
+    from PIL import Image
+
+    picture = tmp_path / "1.webp"
+    Image.new("RGB", (300, 20), "#223").save(picture)
+    lines = (Line("TofuTank", "<b>gg</b>"), Line("x", "y", picture=picture),
+             Line("Gone", "its picture was tidied away", picture=tmp_path / "no.webp"))  # fmt: skip
+    extras = replace(EXTRAS, loudest=lines)
+
+    def page():
+        yapped_show.show(yapped_slides.build(YEAR, extras), yapped_slides.title(YEAR))
+
+    async with user_simulation(root=page) as user:
+        await user.open("/")
+        (podium,) = user.find(marker="yapped-podium").elements
+        names = [next(iter(s.default_slot.children)).text for s in podium.default_slot.children]
+        assert names == ["TofuTank", "PixelPanda", "MoiraLisa"]  # second, first, third
+        await user.should_see("Bestie")
+        (wall,) = user.find(marker="yapped-wall").elements
+        assert "data-yp-own-click" in wall.props  # a click on a name doesn't turn the slide
+        assert sum(1 for c in wall.default_slot.children if c.tag == "label") == 4
+        (roll,) = next(iter(user.find(marker="yapped-replay").elements)).default_slot.children
+        kinds = [type(c).__name__ for c in roll.default_slot.children]
+        assert kinds == ["Element", "Image", "Element"]  # text, picture, text again
+        await user.should_see("<b>gg</b>")
+        await user.should_see("its picture was tidied away")
