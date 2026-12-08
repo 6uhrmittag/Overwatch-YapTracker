@@ -1,6 +1,7 @@
 """YAPPED (#705): every number on a slide comes from a query that is tested here."""
 
 import time
+from dataclasses import replace
 
 import pytest
 
@@ -287,3 +288,77 @@ def test_spicy_languages_endorsements_and_switches(db):
     assert (y.spicy_lines, y.foreign_lines, y.languages_heard) == (1, 3, 2)
     assert (y.endorsed, y.endorsements_received) == (2, 1)
     assert (y.switches, y.most_left_hero) == (3, "Ana")
+
+
+def year(**numbers) -> yapped.Yapped:
+    """A busy year where nothing stands out; the test says what does."""
+    base = dict(played_matches=100, decided_matches=90, my_typed=1000, my_typed_matches=90,
+                my_wheel=100, hours=(0,) * 20 + (1000, 0, 0, 0))  # fmt: skip
+    return yapped.Yapped(2026, **{**base, **numbers})
+
+
+def test_nothing_stands_out_is_a_card_too():
+    assert yapped.card(year()) == yapped.CERTIFIED
+    assert set(yapped.card_scores(year())) == set(yapped.CARDS)
+
+
+@pytest.mark.parametrize(("numbers", "card", "score"), [
+    ({"cute_lines": 172}, "uwu", 1.72),
+    ({"my_gg_matches": 45}, "gg", 1.0),
+    ({"my_wheel": 3000}, "hello", 1.5),
+    ({"hero_lines": 100, "top_hero_lines": 95}, "one_trick", 1.06),
+    ({"hours": (500,) + (0,) * 22 + (500,)}, "night", 3.0),
+    ({"foreign_lines": 10, "languages_heard": 3}, "translator", 2.0),
+    ({"caps_lines": 250}, "caps", 2.5),
+    ({"my_typed": 60}, "silent", 1.67),
+    ({"my_typed": 0, "hours": (0,) * 24}, "silent", 3.0),
+])  # fmt: skip
+def test_every_card_can_be_won(numbers, card, score):
+    y = year(**numbers)
+    assert (yapped.card(y), yapped.card_scores(y)[card]) == (card, score)
+
+
+def test_guards_and_ties():
+    assert yapped.card(year(foreign_lines=50, languages_heard=2)) == yapped.CERTIFIED
+    assert yapped.card(year(hero_lines=40, top_hero_lines=40)) == yapped.CERTIFIED
+    # a habit is not read off 40 yaps, though all of them are cute
+    assert yapped.card(year(my_typed=40, cute_lines=40, played_matches=10)) == yapped.CERTIFIED
+    # equal scores: the earlier card
+    assert yapped.card(year(cute_lines=200, caps_lines=200)) == "uwu"
+    assert yapped.card(year(caps_lines=200, cute_lines=199)) == "caps"
+
+
+def test_a_tiny_database_is_a_fresh_spawn_with_the_short_show():
+    for tiny in (yapped.Yapped(2026), year(played_matches=4), year(my_typed=20, my_wheel=9)):
+        assert yapped.card(tiny) == yapped.FRESH
+        assert yapped.slides(tiny) == ["opener", "personality", "share_card"]
+
+
+def test_thin_slides_are_skipped_and_reserves_fill_up():
+    assert yapped.slides(year()) == ["opener", "total_yaps", "yap_clock", "first_and_last",
+                                     "personality", "share_card"]  # fmt: skip
+    person = yapped.Person(1, "PixelPanda", "friend", 3, 9)
+    full = year(
+        speakers=50, my_rank=1, top_words=(("uwu", 40),), my_hellos=30, hero_lines=80,
+        matches_with_map=30, chatty=(40, 20), quiet=(50, 20), crew_typed=500,
+        podium=(person,) * 3, returners=5, nopes=(person,),
+        loudest=yapped.Loudest(1, 94, 9, 13.0, "defeat", None, ()), endorsed=99, switches=99,
+        languages_heard=5,
+    )  # fmt: skip
+    assert len(yapped.slides(full)) == 16 and "endorse_ledger" not in yapped.slides(full)
+    # three slides too thin: 13 are left, still no reserve
+    thinner = replace(full, nopes=(), returners=0, my_hellos=0)
+    assert len(yapped.slides(thinner)) == 13
+    # five more gone: reserves fill up to 12, in their order, before the card
+    thin = replace(thinner, speakers=3, top_words=(), hero_lines=0, matches_with_map=0,
+                   crew_typed=0)  # fmt: skip
+    assert yapped.slides(thin)[-6:] == ["endorse_ledger", "switch_aholics", "languages",
+                                        "first_and_last", "personality", "share_card"]  # fmt: skip
+    assert len(yapped.slides(thin)) == 12
+
+
+def test_win_rate_slide_needs_both_buckets():
+    enough = dict(speakers=0, chatty=(15, 5), quiet=(30, 20))
+    assert "win_vs_yap" in yapped.slides(year(**enough))
+    assert "win_vs_yap" not in yapped.slides(year(**{**enough, "chatty": (14, 5)}))
+    assert "win_vs_yap" not in yapped.slides(year(**{**enough, "decided_matches": 39}))
