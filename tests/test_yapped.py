@@ -148,8 +148,9 @@ def test_maps_crowned_cursed_and_lucky(db):
             start += 1000
             say(db, start + 5, "glhf", match(db, start, outcome, name))
     say(db, start + 2000, "no map", match(db, start + 2000, "victory"))
+    say(db, start + 3000, "never ended", match(db, start + 3000, None, "HAVANA", ended=False))
     y = yapped.compute(db.path, 2026)
-    assert y.matches_with_map == 31
+    assert y.matches_with_map == 32
     assert y.top_maps == (("King's Row", 12), ("Ilios", 8), ("Rialto", 8))
     assert y.cursed_map == ("King's Row", 2, 9)  # Oasis is worse, but 3 matches say nothing
     assert y.lucky_map == ("Ilios", 7, 8)
@@ -164,3 +165,11 @@ def test_win_rate_chatty_against_quiet(db):
     y = yapped.compute(db.path, 2026)
     assert y.yap_median == 2  # the match without a result is in no win rate
     assert (y.chatty, y.quiet) == ((2, 1), (3, 2))
+
+
+def test_a_data_folder_with_odd_letters_in_its_name(tmp_path):
+    folder = tmp_path / "Marv #1 100%?"
+    store = Store.open(folder / "yaptracker.db", folder / "backups")
+    say(store, EVENING, "hello")
+    store.close()
+    assert yapped.compute(folder / "yaptracker.db", 2026).my_typed == 1

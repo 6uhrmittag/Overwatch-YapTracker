@@ -11,6 +11,7 @@ import statistics
 from collections import Counter, defaultdict
 from dataclasses import dataclass
 from pathlib import Path
+from urllib.parse import quote
 
 from yaptracker import days, game_lists
 
@@ -235,8 +236,8 @@ def _maps(q: _Year) -> dict:
     maps = [
         (game_lists.display(name), n, decided, won)
         for name, n, decided, won in q(
-            "SELECT m.map, count(*), sum(m.outcome IN ('victory', 'defeat')), "
-            "sum(m.outcome = 'victory') FROM matches m "
+            "SELECT m.map, count(*), coalesce(sum(m.outcome IN ('victory', 'defeat')), 0), "
+            "coalesce(sum(m.outcome = 'victory'), 0) FROM matches m "
             "WHERE {matches} AND m.map IS NOT NULL GROUP BY 1"
         )
     ]
@@ -267,7 +268,8 @@ def _win_vs_yap(q: _Year) -> dict:
 
 def compute(db: Path, year: int) -> Yapped:
     """The year's numbers from the database file, read-only."""
-    conn = sqlite3.connect(f"file:{db.as_posix()}?mode=ro", uri=True)
+    # quoted: a "#" or "?" in the data folder's path would cut the address short
+    conn = sqlite3.connect(f"file:{quote(db.as_posix(), safe='/:')}?mode=ro", uri=True)
     try:
         q = _Year(conn, year)
         counted, mine = _mine(q)
