@@ -128,7 +128,7 @@
   .yp-wall-hint { position: absolute; left: 0; right: 0; bottom: 10px; font-size: 14px; font-weight: 700; color: rgba(255,255,255,.6); }
 
   /* Chat on a slide: the line's picture as it looked in Overwatch, else its text */
-  .yp-chat-picture { display: block; width: auto; max-width: 100%; height: auto; border-radius: 4px; }
+  .yp-chat-picture { display: block; flex-shrink: 0; border-radius: 4px; }
   .yp-chat-line { display: flex; gap: .4em; text-align: left; font-family: var(--yt-chat-font); font-size: clamp(15px, 1.6vw, 20px); font-weight: 700; color: var(--yt-match); text-shadow: 0 1px 2px #000; }
   .yp-chat-line--team { color: var(--yt-team); }
   .yp-chat-line--group { color: var(--yt-group); }

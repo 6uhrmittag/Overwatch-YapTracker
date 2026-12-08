@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from nicegui import ui
+from PIL import Image
 
 from yaptracker.ui.components import sticker
 from yaptracker.ui.yapped_show import Slide, number
@@ -35,9 +36,28 @@ class Extras:
     last: Line | None = None
 
 
+def _size(picture: Path | None) -> tuple[int, int] | None:
+    """The picture's size, None when there is none to show (gone, or not a picture)."""
+    if picture is None:
+        return None
+    try:
+        with Image.open(picture) as file:
+            width, height = file.size
+    except OSError:
+        return None
+    return (width, height) if width and height else None
+
+
 def _line(line: Line) -> None:
-    if line.picture is not None and line.picture.exists():
-        ui.image(line.picture).classes("yp-chat-picture").props("no-spinner no-transition")
+    size = _size(line.picture)
+    if size is not None and line.picture is not None:
+        # the size is said here: a picture without one has no width inside the rolling column.
+        # Loaded at once: the browser's lazy loading doesn't see lines that roll in later.
+        # Half its pixels: line pictures are kept enlarged for reading (#169).
+        width, height = size
+        ui.image(line.picture).classes("yp-chat-picture").props(
+            f"no-spinner no-transition loading=eager ratio={width / height:.4f}"
+        ).style(f"width: min(100%, {width / 2:.0f}px)")
         return
     with ui.element("div").classes(f"yp-chat-line yp-chat-line--{line.channel}"):
         ui.label(f"[{line.who}]:" if line.who else "").classes("yp-chat-who")
