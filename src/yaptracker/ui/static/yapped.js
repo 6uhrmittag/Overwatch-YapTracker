@@ -141,6 +141,8 @@ function ytYapped(stage) {
   });
   if (autoButton) autoButton.addEventListener("click", () => send({ type: "auto" }));
   bars.forEach((b, i) => b.addEventListener("click", (e) => { e.stopPropagation(); send({ type: "go", to: i }); }));
+  // The stage never scrolls: a focus that lands on a button further down must not shift the show.
+  stage.addEventListener("scroll", () => { stage.scrollTop = 0; stage.scrollLeft = 0; });
   stage.focus();
   draw();
 }
