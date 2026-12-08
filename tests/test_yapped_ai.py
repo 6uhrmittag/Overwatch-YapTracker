@@ -13,6 +13,7 @@ from yaptracker.store.repo import Store
 from yaptracker.ui import yapped_demo
 from yaptracker.yapped_ai import Cache, Encore
 
+ME, CREW = ("Marv#2718",), ("Biscuit",)
 EVENING = time.mktime((2026, 10, 1, 21, 0, 0, 0, 0, -1))
 ANSWER = {
     "roast": "You typed “uwu” 401 times — and lost anyway. \U0001f602",
@@ -62,13 +63,21 @@ def fill(store):
     say("marv stop chasing the widow", role="crew", who="Biscuit")  # my own name
     say("tank diff honestly, uninstall", role=None, who="SaltShaker")  # a stranger's line
     say("pixelpanda pixelpanda pixelpanda cute cute")  # a name as a top word
+    say("pixelpanda's ult is ready go")  # the name with an 's
+    say("nice shot pixelpandaaa wow")  # stretched
+    say("add me @pandalein99 on discord")  # decorated
+    say("hey Pixel Panda, come back")  # in two words
+    say("thanks zed for the heals")  # a name only an endorsement holds
+    say("i only heal the cute ones", role="crew", who="Biscuits")  # a stranger the role took
+    store.add_message(ts=EVENING + 500, channel="system", text="You endorsed Zed!", hero=None,
+                      speaker_raw=None, role=None)  # fmt: skip
 
 
 def test_only_own_and_crew_lines_without_any_name_go_along(db):
     store, path = db
     fill(store)
     y = yapped.compute(path, 2026)
-    assert yapped_ai.lines(path, y) == [("you", "this lobby is so cute uwu"),
+    assert yapped_ai.lines(path, y, ME, CREW) == [("you", "this lobby is so cute uwu"),
                                         ("crew", "i am on the point alone")]  # fmt: skip
 
 
@@ -77,14 +86,25 @@ def test_no_name_is_in_the_request_at_either_level(db):
     fill(store)
     y = yapped.compute(path, 2026)
     assert "pixelpanda" in dict(y.top_words) and "pixelpanda" not in dict(y.nameless_words)
-    for level2 in ([], yapped_ai.lines(path, y)):
+    for level2 in ([], yapped_ai.lines(path, y, ME, CREW)):
         req = yapped_ai.request("sk-test", yapped_ai.facts(y), level2)
         sent = req.data.decode("utf-8").casefold()
-        for name in ("pixelpanda", "pandalein", "biscuit", "marv", "saltshaker", "uninstall"):
+        for name in (
+            "pixelpanda",
+            "pandalein",
+            "biscuit",
+            "marv",
+            "saltshaker",
+            "uninstall",
+            "panda",
+            "zed",
+            "cute ones",
+        ):
             assert name not in sent, name
         body = json.loads(req.data)
-        assert body["provider"] == ai_translate.PROVIDER and body["max_tokens"] == 900
+        assert body["provider"] == ai_translate.PROVIDER and body["max_tokens"] == 2500
         assert body["model"] == "anthropic/claude-sonnet-5.5"
+        assert body["reasoning"] == ai_translate.LITTLE_THINKING
     assert "this lobby is so cute uwu" in sent and "cute" in sent
 
 
@@ -103,7 +123,7 @@ def test_lines_are_spread_over_the_year_not_just_the_first(db):
     for n in range(200):
         store.add_message(ts=EVENING + n, channel="match", text=f"yap number {n} here",
                           hero=None, speaker_raw="Marv", role="me")  # fmt: skip
-    found = yapped_ai.lines(path, yapped.compute(path, 2026))
+    found = yapped_ai.lines(path, yapped.compute(path, 2026), ME, CREW)
     assert len(found) == yapped_ai.MY_LINES
     assert found[0][1] == "yap number 0 here" and found[-1][1] == "yap number 199 here"
 
@@ -124,10 +144,30 @@ def test_one_request_gives_the_finale_and_counts_its_cost(spend):
     assert spend.used() == pytest.approx(0.012)
 
 
+def test_a_name_is_found_however_it_is_written():
+    keys = {yapped.name_key(n) for n in ("PixelPanda", "Zed", "Bo")}
+    for line in ("pixelpanda's ult", "PIXELPANDAAA wow", "hey pixel panda", "xXPixelPandaXx",
+                 "ty zed", "zeds dead", "@zed99 hi"):  # fmt: skip
+        assert not yapped_ai.names_nobody(line, keys), line
+    for line in ("the robot is moving", "about time we won", "zebra crossing"):
+        assert yapped_ai.names_nobody(line, keys), line  # "bo" only as a word of its own
+
+
+def test_the_answer_is_made_drawable_without_losing_signs():
+    assert yapped_ai.clean("You typed a lot.\nAnd lost anyway.\tReally.", 99) == (
+        "You typed a lot. And lost anyway. Really.")  # fmt: skip
+    assert yapped_ai.clean("The #1 Yapper, **bold** `code`", 99) == "The #1 Yapper, bold code"
+    assert yapped_ai.clean("5\u22123 \u201euwu\u201c", 99) == '5-3 "uwu"'
+    assert yapped_ai.clean("foo - barbazqux", 9) == "foo..."
+
+
 @pytest.mark.parametrize(("content", "why"), [
     ("Sorry, I can't.", yapped_ai.FAILED),
     (json.dumps({**ANSWER, "awards": ANSWER["awards"][:2]}), yapped_ai.FAILED),
     (json.dumps({**ANSWER, "tagline": "\U0001f602"}), yapped_ai.FAILED),
+    (json.dumps({**ANSWER, "haiku": "one\ntwo\nthree"}), yapped_ai.FAILED),
+    (json.dumps({**ANSWER, "roast": {"text": "hi"}}), yapped_ai.FAILED),
+    (json.dumps({**ANSWER, "tagline": ["one", "two"]}), yapped_ai.FAILED),
 ])  # fmt: skip
 def test_an_odd_answer_is_no_finale(spend, content, why):
     assert yapped_ai.ask("sk", {}, [], 1.0, spend, lambda r, t: answered(content)) == why
@@ -149,6 +189,10 @@ def test_no_key_the_cap_and_errors_say_why_without_a_finale(spend):
         raise TimeoutError("timed out")
 
     assert yapped_ai.ask("sk", {}, [], 5.0, spend, refused) == ai_translate.WRONG_KEY
+    no_price = {"choices": answered()["choices"], "usage": None}
+    assert isinstance(yapped_ai.ask("sk", {}, [], 5.0, spend, lambda r, t: no_price), Encore)
+    assert spend.used() == pytest.approx(1.0 + yapped_ai.UNKNOWN_COST)  # not for free
+    spend.add(-yapped_ai.UNKNOWN_COST)
     assert yapped_ai.ask("sk", {}, [], 5.0, spend, slow) == ai_translate.OFFLINE
     assert spend.used() == pytest.approx(1.0 + yapped_ai.UNKNOWN_COST)  # a timeout is billed
 
@@ -170,6 +214,15 @@ def test_the_template_has_the_same_shape_without_an_ai():
     assert f"{y.my_typed:,}" in house.roast and '"uwu"' in house.awards[1][1]
     for text in (house.roast, house.tagline, *house.haiku, *(w for a in house.awards for w in a)):
         assert text == yapped_ai.clean(text, 400)  # drawable as it is
+
+
+def test_a_year_without_a_typed_yap_gets_no_busiest_hour():
+    quiet = yapped.Yapped(year=2026)
+    assert yapped_ai.facts(quiet)["busiest_hour"] is None
+    assert yapped_ai.template(quiet).awards[2][0] == "The Silent Treatment Trophy"
+    y = yapped_demo.year()
+    assert yapped_ai.facts(y)["when_chatty"] == {"matches": y.chatty[0], "wins": y.chatty[1]}
+    assert yapped_ai.facts(y)["most_typed_words"][0] == ["uwu", 401]
 
 
 def test_tests_never_reach_openrouter(spend):

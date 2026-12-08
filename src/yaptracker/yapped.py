@@ -255,20 +255,37 @@ def top_words(texts: list[str], limit: int = 5) -> tuple[tuple[str, int], ...]:
     return tuple((min(spelling[k], key=lambda w: (-spelling[k][w], w)), count[k]) for k in top)
 
 
+_NAMED = re.compile(r"\[([^\]]+)\]|You endorsed (.+?)!|\bto ([^\s:(]+) \(")
+
+
 def names(conn: sqlite3.Connection) -> set[str]:
-    """Every name anybody has here, casefolded: a speaker of any year, a player, an alias."""
-    return {name.casefold() for (name,) in conn.execute(
+    """Every name anybody has here, casefolded: a speaker of any year, a player, an alias, and
+    names only the game's own rows hold ("You endorsed Name!", "[Name] started playing")."""
+    known = {name.casefold() for (name,) in conn.execute(
         "SELECT speaker_raw FROM chat_messages WHERE speaker_raw IS NOT NULL "
         "UNION SELECT display_name FROM players UNION SELECT alias FROM player_aliases"
     ) if name}  # fmt: skip
+    for (text,) in conn.execute(
+        "SELECT text FROM chat_messages WHERE channel = 'system' OR hero IS NOT NULL"
+    ):
+        for found in _NAMED.findall(text or ""):
+            known.update(part.strip().casefold() for part in found if part.strip())
+    known.discard("you")  # "… to you: …" on the wheel
+    return known
+
+
+def name_key(text: str) -> str:
+    """A name or word without what people add to it: letters only, repeats collapsed
+    ("PixelPandaaa", "pixel_panda99" and "Pixel Panda" are one)."""
+    return word_key("".join(ch for ch in text.casefold() if ch.isalpha()))
 
 
 def _no_name(conn: sqlite3.Connection,
              top: tuple[tuple[str, int], ...]) -> tuple[tuple[str, int], ...]:  # fmt: skip
     """The top words that leave the app (the share picture, the AI encore): only those that
     aren't a name, so no name gets out by being typed a lot."""
-    known = names(conn)
-    return tuple(found for found in top if found[0].casefold() not in known)
+    known = {name_key(name) for name in names(conn)}
+    return tuple(found for found in top if name_key(found[0]) not in known)
 
 
 def is_cute(text: str) -> bool:

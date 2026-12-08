@@ -295,7 +295,7 @@ field is limited to `YEAR`. A field a slide needs is `None` when its source is e
 
 A finale after the yapper card, written by an AI through OpenRouter with the user's own key:
 a **roast** (2-3 sentences), **three mock awards**, a **haiku** and a **tagline** (also on the
-share picture). One request (`anthropic/claude-sonnet-5.5`, at most 900 tokens out), only after
+share picture). One request (`anthropic/claude-sonnet-5.5`, a little thinking), only after
 a click, kept for the year in `data/yapped_ai.json`; "roll again" makes one more.
 
 - **Level 1, always:** the numbers and words YAPPED shows anyway, picked one by one in
@@ -303,7 +303,9 @@ a click, kept for the year in `data/yapped_ai.json`; "roll again" makes one more
   words only when they are nobody's name.
 - **Level 2, a switch (on):** up to 60 of the user's own typed lines and 24 of their crew's,
   spread evenly over the year, labelled "you" and "crew". Lines shorter than 3 words stay here,
-  and so does every line with a word that is anybody's name (a speaker, a player, an alias).
+  and so does every line with a known name in it, however it is written (a speaker, a player,
+  an alias, a name from the game's own rows). Own and crew: only speakers that are exactly a
+  name in Settings. A nickname nobody ever had as a name can't be known.
 - **Never:** a name, another player's line, a picture, an id.
 - Without a key, over the monthly cap, offline or with an odd answer: the **template** finale,
   the same shape from the numbers. YAPPED never depends on the AI.

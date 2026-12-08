@@ -29,6 +29,7 @@ def year() -> Yapped:
         speakers=1014, my_rank=1,
         top_words=(("uwu", 401), ("nice", 380), ("lol", 250), ("hehe", 189), ("sorry", 172)),
         share_word=("uwu", 401),
+        nameless_words=(("uwu", 401), ("nice", 380), ("lol", 250), ("hehe", 189), ("sorry", 172)),
         hours=_HOURS, latest_clock="02:17",
         my_hellos=165, hello_answered=41,
         hero_lines=870, top_hero="Lúcio", top_hero_lines=861,

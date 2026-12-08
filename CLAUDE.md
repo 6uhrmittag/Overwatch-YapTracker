@@ -346,7 +346,7 @@ of view, like OBS or the Snipping Tool.
   again" makes one more. What goes out: the year's numbers and name-free top words (picked one by
   one in `facts`), and, if the user leaves that on, some of their **own typed lines and their
   crew's**, labelled "you"/"crew". Never a name, never another player's line, and no line with a
-  word that is anybody's name. Without a key or on any error the template finale shows. Tests use
+  known name in it (`names_nobody`; a nickname nobody ever had as a name can't be known). Without a key or on any error the template finale shows. Tests use
   a fake sender (`conftest.py` blocks the real one).
   Decided for later: the rest of the **OpenRouter bridge** (#326, parked). The app must work
   identically without it.
