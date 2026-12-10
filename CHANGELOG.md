@@ -2,6 +2,8 @@
 
 What changed in YapTracker, newest first, in plain words. Every merge is a pre-release on [GitHub](https://github.com/6uhrmittag/Overwatch-YapTracker/releases) with the same bullets as its release notes; `tools/update.ps1` installs the newest one and keeps your data.
 
+## v1.4: on the way to v1.4.0
+
 ## v1.3: on the way to v1.3.0
 
 ### 2026-12-10 · YAPPED: the share picture looks like the end of a match (#729)
