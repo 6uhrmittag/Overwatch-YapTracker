@@ -63,15 +63,17 @@
   .yp-sticker > .yp-times { margin-left: .4em; opacity: .65; }
 
   /* The yap clock: 24 bars around a dial, midnight on top */
-  .yp-dial { --yp-d: clamp(190px, 34vh, 320px); position: relative; width: var(--yp-d); height: var(--yp-d); border-radius: 50%; background: radial-gradient(circle, rgba(13,16,22,.75) 0 19%, rgba(255,255,255,.07) 19.5% 100%); box-shadow: 0 0 0 3px rgba(255,255,255,.18); }
-  .yp-dial i { position: absolute; left: 50%; bottom: 50%; width: 4%; margin-left: -2%; height: calc(var(--yp-d) * (.015 + .27 * var(--yp-v))); border-radius: 99px; background: #fff; opacity: .8; transform-origin: bottom center; transform: rotate(calc(var(--yp-h) * 15deg)) translateY(calc(var(--yp-d) * -.2)); animation: yp-grow .5s calc(.3s + var(--yp-h) * 35ms) both; }
-  .yp-dial i.is-peak { background: var(--yp-a); opacity: 1; box-shadow: 0 0 18px var(--yp-a); }
-  .yp-dial span { position: absolute; font: 800 13px var(--yt-body); color: rgba(255,255,255,.6); }
-  .yp-dial span::before { content: attr(data-h); }
-  .yp-dial span:nth-of-type(1) { top: 4px; left: 50%; transform: translateX(-50%); }
-  .yp-dial span:nth-of-type(2) { right: 6px; top: 50%; transform: translateY(-50%); }
-  .yp-dial span:nth-of-type(3) { bottom: 4px; left: 50%; transform: translateX(-50%); }
-  .yp-dial span:nth-of-type(4) { left: 6px; top: 50%; transform: translateY(-50%); }
+  .yp-sky { --yp-sh: clamp(120px, 24vh, 220px); display: grid; grid-template-columns: repeat(24, 1fr); width: min(100%, 760px); padding: 58px 0 26px; }
+  .yp-sky-h { position: relative; height: var(--yp-sh); display: flex; align-items: flex-end; justify-content: center; border-bottom: 3px solid rgba(255,255,255,.35); }
+  .yp-sky-h.is-night { background: rgba(5,7,12,.38); }
+  .yp-sky-h i { display: block; width: 64%; height: calc(var(--yp-sh) * (.05 + .95 * var(--yp-v))); border-radius: 5px 5px 0 0; background: #fff; opacity: .78; animation: yp-grow .5s calc(.3s + var(--yp-h) * 35ms) both; }
+  .yp-sky-h.is-peak i { background: var(--yp-a); opacity: 1; box-shadow: 0 0 22px var(--yp-a); }
+  .yp-sky-at { position: absolute; top: calc(100% + 7px); left: 50%; transform: translateX(-50%); white-space: nowrap; font: 800 13px var(--yt-body); color: rgba(255,255,255,.7); }
+  .yp-sky-peak { position: absolute; bottom: calc(var(--yp-sh) * (.05 + .95 * var(--yp-v)) + 8px); left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; white-space: nowrap; line-height: 1.05; animation: yp-show .4s 1.3s both; }
+  .yp-sky-peak.is-left { left: 0; transform: none; align-items: flex-start; }
+  .yp-sky-peak.is-right { left: auto; right: 0; transform: none; align-items: flex-end; }
+  .yp-sky-peak > :first-child { font: italic 800 clamp(22px, 3vw, 32px) var(--yt-display); color: var(--yp-a); }
+  .yp-sky-peak > :last-child { font: 800 12px var(--yt-body); color: rgba(255,255,255,.85); }
 
   /* Hello!: bubbles fly out, most fall, a few come back bright */
   .yp-bubbles { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px 12px; max-width: 44em; }
@@ -183,6 +185,7 @@
 }
 @keyframes yp-rise { from { transform: translateY(26px); opacity: 0; } to { transform: none; opacity: 1; } }
 @keyframes yp-grow { from { height: 0; opacity: 0; } }
+@keyframes yp-show { from { opacity: 0; } }
 @keyframes yp-drop { to { translate: 0 18px; rotate: 14deg; opacity: .3; } }
 @keyframes yp-march { to { transform: translateX(-1200px); } }
 @keyframes yp-rise-up { from { transform: translateY(100%); opacity: 0; } }

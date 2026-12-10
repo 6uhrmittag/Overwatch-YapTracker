@@ -125,7 +125,7 @@ Then the runner-ups 2-5 pop in as small stickers.
 
 **5 · `yap_clock`** — "Peak yap hour: **{peak_hour}:00** 🕘" / "{peak_share} % of your yaps happen then. Latest one: {latest_clock}. Go to bed." (e.g. 02:17)
 Variant when nothing is later than 23:00: "Latest one: {latest_clock}. Very responsible."
-- Visual: a 24h dial, bars grow out hour by hour, the peak bar wobbles.
+- Visual: a 24-bar skyline, midnight to midnight from left to right (the round dial read like an upside-down clock, #727): bars grow hour by hour, the night is darker, the peak bar glows and carries its hour.
 - Source: `strftime('%H', ts, 'unixepoch', 'localtime')` histogram of `TYPED AND MINE`. `latest_clock` = the latest local time in 00:00-04:59, else the overall latest.
 - Skip: `my_typed < 100`.
 

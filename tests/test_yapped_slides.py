@@ -70,7 +70,7 @@ def test_the_yap_clock_knows_bedtime(latest, says):
     assert clock.line.startswith("24% of your yaps happen then.")
 
 
-async def test_the_slides_draw_with_dial_and_runner_up_stickers():
+async def test_the_slides_draw_with_skyline_and_runner_up_stickers():
     def page():
         yapped_show.show(yapped_slides.build(YEAR), yapped_slides.title(YEAR))
 
@@ -81,10 +81,22 @@ async def test_the_slides_draw_with_dial_and_runner_up_stickers():
         await user.should_see("67")  # the opener's number counts in its line
         await user.should_see("nice")
         await user.should_see("×380")
-        (dial,) = user.find(marker="yapped-dial").elements
-        bars = [c for c in dial.default_slot.children if c.tag == "i"]
-        assert len(bars) == 24
-        assert [n for n, b in enumerate(bars) if "is-peak" in b.classes] == [21]
+        (sky,) = user.find(marker="yapped-skyline").elements  # #727: 24 bars, left to right
+        hours = list(sky.default_slot.children)
+        assert len(hours) == 24 and all(h.default_slot.children[0].tag == "i" for h in hours)
+        assert [n for n, h in enumerate(hours) if "is-peak" in h.classes] == [21]
+        assert [n for n, h in enumerate(hours) if "is-night" in h.classes] == [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            22,
+            23,
+        ]
+        (label,) = user.find(marker="yapped-peak-label").elements  # the peak says its hour
+        assert label.text == "21:00"
         counted = sum(1 for s in yapped_slides.build(YEAR) if s.count is not None)
         assert len(user.find(marker="yapped-count").elements) == counted >= 4  # one a slide
 
