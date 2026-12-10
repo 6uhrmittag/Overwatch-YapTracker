@@ -21,6 +21,7 @@ from dataclasses import replace
 import numpy as np
 
 from yaptracker import channels, cpu_parts, glyphs, icons, priority, side_work, top_row
+from yaptracker.ai_correct import two_lines
 from yaptracker.cpu_parts import CPU
 from yaptracker.dedup import (
     FADE_S,
@@ -31,6 +32,7 @@ from yaptracker.dedup import (
     hero_speaker,
     marks_name,
     match_key,
+    outgrows,
     stored_as,
     text_key,
 )
@@ -40,6 +42,7 @@ from yaptracker.later import PER_PICTURE_S, Backlog, Kept, LaterFrames
 from yaptracker.lines import marks_pad, row
 from yaptracker.ocr.engine import OcrLine
 from yaptracker.parser import ChatLine, parse
+from yaptracker.quality import GOOD
 from yaptracker.reading_mode import AFTER, BEST
 from yaptracker.tidy import TidyMatch, differs
 
@@ -114,6 +117,7 @@ class ChatReader:
         own_process: Callable[[], bool] = lambda: False,
         lowest: bool = True,
         doubtful: Callable[[int, float, Yap | None], object] = lambda message_id, ts, yap: None,
+        reopened: Callable[[int], object] = lambda message_id: None,
     ) -> None:
         self._read, self._store, self._matches = read, store, matches
         self._identity, self._colours, self._paused, self._clock = (
@@ -123,6 +127,8 @@ class ChatReader:
         self._pictures = pictures  # the picture of every stored line (#120)
         self._players = players  # who said it (#23)
         self._doubtful = doubtful  # a stored line the AI may read again (#637): only queued
+        # an AI-corrected line OCR reads longer now is OCR's again, once (#696): told to the AI
+        self._reopened_line, self._reopened = reopened, set()
         # (yap None: not now, its picture shows another reading, #685)
         self._players_seen = 0  # the matcher's generation _speakers is from (#458)
         self._on_player = on_player  # a familiar face may be back (#26)
@@ -514,6 +520,7 @@ class ChatReader:
                 self._on_player(player, match_id, kept is not None and kept.mode == AFTER)
         for yap in improved:
             if yap.id in self._stored:
+                self._reopen(self._stored[yap.id], yap)
                 stored = self._store.message(self._stored[yap.id]) if _marked(yap) else None
                 self._store.update_message(
                     self._stored[yap.id], player_id=self._player(yap, ts),
@@ -708,8 +715,8 @@ class ChatReader:
         fields = self._named(yap, kept.image, message)
         if message is None or self._tidy.links.get(yap.id) is None or not differs(message, fields):
             return
-        if message.ai_corrected_at is not None:  # the AI read its picture closer (#637)
-            return
+        if message.ai_corrected_at is not None and not self._reopen(message.id, yap, message):
+            return  # the AI read its picture closer (#637)
         self._store.update_message(message.id, player_id=self._link(yap), **fields)
         if yap.shows_best():  # its picture from this frame, and only then the AI's look (#685)
             self._save_picture(
@@ -804,6 +811,29 @@ class ChatReader:
                 text = stored.text
             fields["text"] = text
         return fields
+
+    def _reopen(self, message_id: int, yap: Yap, message=None) -> bool:
+        """An AI correction freezes a line against later OCR readings (#637). When it was made
+        on a cut reading and a good one now goes on where that stopped, the line is OCR's
+        again (#696): the caller stores the whole reading, and the AI may look once more.
+        Once a line: no back and forth. Never a line fixed by hand."""
+        if message_id in self._reopened or yap.best.quality < GOOD or two_lines(yap.best.text):
+            return False  # (another speaker's row glued on is no whole reading)
+        message = message or self._store.message(message_id)
+        if (message is None or message.ai_corrected_at is None or message.edited_at is not None
+                or message.original_text is None
+                or not outgrows(yap.best.text, message.original_text, message.text)):  # fmt: skip
+            return False
+        self._reopened.add(message_id)
+        if not self._store.reopen_for_ocr(message_id):
+            return False
+        log.info("chat reading: line %d was corrected while cut, OCR reads it whole now: %s",
+                 message_id, _said(yap.best))  # fmt: skip
+        try:
+            self._reopened_line(message_id)
+        except Exception as error:
+            side_work.failed("telling the AI a line is open again", error)
+        return True
 
     def _stale(self, yap: Yap) -> bool:
         """The kept picture shows less of the line than is stored: a cut reading's picture, the

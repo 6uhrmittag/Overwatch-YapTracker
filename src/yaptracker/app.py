@@ -288,6 +288,9 @@ def _start_reader() -> None:
         own_process=lambda: runtime.ocr_child is not None and runtime.ocr_child.reads_in_child(),
         lowest=runtime.ocr_child is None,  # the OCR's own process has the low priority (#563)
         doubtful=_ai_corrections(),
+        reopened=lambda message_id: (
+            runtime.ai_corrector and runtime.ai_corrector.forget(message_id)
+        ),
     )
     if (stale := runtime.reader.later.restore()) is not None:  # kept at the last quit (#349)
         runtime.store.close_gap(runtime.store.open_gap(stale[0], "deferred_lost"), stale[1])

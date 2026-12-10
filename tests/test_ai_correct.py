@@ -627,3 +627,54 @@ def test_a_deleted_line_is_never_sent_and_never_queued_again(tmp_path):
     w.handle(ai_correct.Waiting(other, 101.0, frozenset({"wrapped"}), 0.0))
     assert w._queue == [] and store.message(other).ai_corrected_at is None
     store.close()
+
+
+def test_a_reopened_line_may_be_sent_once_more_and_only_once(tmp_path):
+    """#696: OCR read the corrected line longer; the AI looks at the whole reading too."""
+    store, mid = stored(tmp_path, text="hope this roadtri", speaker="Pip")
+    now = {"t": 0.0}
+    w = worker(tmp_path, store, "[Pip]: hope this roadtri")
+    w._clock = lambda: now["t"]
+    w.handle(ai_correct.Waiting(mid, 100.0, frozenset({"wrapped"}), 0.0))
+    w.submit(mid, 100.0, {"wrapped"})
+    assert w._queue == []  # asked already
+    for _ in range(2):
+        w.forget(mid)
+        w.submit(mid, 100.0, {"wrapped"})
+        now["t"] += ai_correct.SETTLE_S
+        while (waiting := w._next()) is not None:
+            w.handle(waiting)
+    assert w._corrector.sent == 2
+    store.close()
+
+
+def test_an_answer_to_a_picture_the_reader_called_stale_meanwhile_is_dropped(tmp_path):
+    store, mid = stored(tmp_path, text="helo there", speaker="Pip")
+
+    class NotNowMeanwhile(FakeCorrector):
+        again = False
+
+        def correct(self, png):  # the reader: the picture shows an older reading now
+            w.submit(mid, 100.0, set())
+            if self.again:  # ...and one frame later it is the stored reading's again
+                w.submit(mid, 100.0, {"wrapped"})
+            return super().correct(png)
+
+    w = worker(tmp_path, store, "[Pip]: hello there")
+    w._corrector = slow = NotNowMeanwhile("[Pip]: hello there")
+    w.handle(ai_correct.Waiting(mid, 100.0, frozenset({"wrapped"}), 0.0))
+    assert store.message(mid).ai_corrected_at is None and mid not in w._asked and w._queue == []
+    w.submit(mid, 100.0, {"wrapped"})  # the reader, once the picture is the stored reading's
+    assert [q.message_id for q in w._queue] == [mid]
+    # the usual order: "not now", then "now" while the request is still out: queued by itself
+    w._queue.clear()
+    slow.again = True
+    w.handle(ai_correct.Waiting(mid, 100.0, frozenset({"wrapped"}), 0.0))
+    assert store.message(mid).ai_corrected_at is None
+    assert [(q.message_id, q.why) for q in w._queue] == [(mid, {"wrapped"})]
+    # and never more than SENDS requests for one line, however often it changes
+    for _ in range(5):
+        w._queue.clear()
+        w.handle(ai_correct.Waiting(mid, 100.0, frozenset({"wrapped"}), 0.0))
+    assert slow.sent == ai_correct.SENDS
+    store.close()

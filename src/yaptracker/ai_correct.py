@@ -362,6 +362,7 @@ def judged(row: str, ocr_speaker: str | None, ocr_text: str, system: bool,
 SETTLE_S = 4.0
 QUEUE_MAX = 60  # lines waiting at most; a flood drops the oldest (they stay as OCR read them)
 SUMMARY_EVERY = 20  # lines sent between two summary lines in the log
+SENDS = 3  # requests for one line at most: a line that keeps changing is left to OCR (#696)
 
 
 @dataclass
@@ -400,6 +401,11 @@ class Worker:
         self.corrected = 0  # lines whose reading the AI changed this run
         self.refused = 0  # answers (text or name) kept out because they were worse (#685)
         self._asked: set[int] = set()  # each line goes to the AI once a run, whatever comes back
+        self._again: set[int] = set()  # ...and once more when OCR outgrew the correction (#696)
+        self._flying: int | None = None  # the line whose picture is at the AI right now
+        self._held = False  # the reader said "not now" for it meanwhile: its answer is stale
+        self._after: tuple[float, frozenset[str]] | None = None  # ...and then "now" again
+        self._sends: dict[int, int] = {}  # requests per line this run: never more than SENDS
         self._thread: threading.Thread | None = None
 
     @property
@@ -415,6 +421,11 @@ class Worker:
             return
         with self._lock:
             if message_id in self._asked:
+                if message_id == self._flying:
+                    if not why:  # its picture is no longer the stored reading's (#696)
+                        self._held, self._after = True, None
+                    elif self._held:  # the picture is the stored reading's again: afterwards
+                        self._after = (ts, frozenset(why))
                 return
             waiting = [w for w in self._queue if w.message_id != message_id]
             if not why and len(waiting) == len(self._queue):
@@ -423,6 +434,14 @@ class Worker:
                 waiting.append(Waiting(message_id, ts, frozenset(why), self._clock()))
             self._queue = waiting[-QUEUE_MAX:]
         self._wake.set()
+
+    def forget(self, message_id: int) -> None:
+        """OCR read a corrected line longer than the reading the AI saw, and it is OCR's line
+        again (#696): it may be sent once more, with the picture of the whole reading."""
+        with self._lock:
+            if message_id not in self._again:
+                self._again.add(message_id)
+                self._asked.discard(message_id)
 
     def start(self) -> None:
         self._thread = threading.Thread(target=self._run, name="ai correct", daemon=True)
@@ -440,8 +459,10 @@ class Worker:
             now = self._clock()
             for n, waiting in enumerate(self._queue):
                 if now - waiting.since >= SETTLE_S:
-                    # asked from here on: a change while it is on its way isn't queued twice
+                    # asked from here on: a change while it is on its way isn't queued twice,
+                    # and a "not now" before the request has left already counts
                     self._asked.add(waiting.message_id)
+                    self._flying, self._held, self._after = waiting.message_id, False, None
                     return self._queue.pop(n)
             return None
 
@@ -463,6 +484,40 @@ class Worker:
 
     def handle(self, waiting: Waiting) -> None:
         """One line: ask, compare, store. Public for the tests (no thread there)."""
+        with self._lock:
+            if self._flying != waiting.message_id:  # not through _next: the tests
+                self._flying, self._held, self._after = waiting.message_id, False, None
+        try:
+            self._handle(waiting)
+        finally:
+            with self._lock:
+                self._flying = None
+
+    def _ask(self, message_id: int, png: bytes) -> Correction | None:
+        """The AI's answer for the line, or None when it isn't asked or its answer is stale:
+        the reader said "not now" (the kept picture shows an older reading, #696) since the
+        line was taken from the queue. Then the line is free to be queued again, and it is, when
+        the reader has already said "now" once more. Never more than SENDS requests a line."""
+        with self._lock:
+            self._asked.add(message_id)
+            go = not self._held and self._sends.get(message_id, 0) < SENDS
+            if go:
+                self._sends[message_id] = self._sends.get(message_id, 0) + 1
+        got = self._corrector.correct(png) if go else None
+        with self._lock:
+            held, again = self._held, self._after
+            if held:
+                self._asked.discard(message_id)
+        if not held:
+            return got
+        if got is not None:
+            log.info("correct: line %s read anew while the AI looked: its answer is dropped",
+                     message_id)  # fmt: skip
+        if again is not None:  # it waits its turn again
+            self.submit(message_id, *again)
+        return None
+
+    def _handle(self, waiting: Waiting) -> None:
         if not self._enabled():
             return
         message = self._store.message(waiting.message_id)
@@ -482,9 +537,9 @@ class Worker:
         ok, png = cv2.imencode(".png", picture)
         if not ok:
             return
-        with self._lock:
-            self._asked.add(message.id)
-        got = self._corrector.correct(png.tobytes())
+        got = self._ask(message.id, png.tobytes())
+        if got is None:
+            return
         if got.row is None:
             log.info("correct: line %s not corrected (%s)", message.id, got.error)
             return
