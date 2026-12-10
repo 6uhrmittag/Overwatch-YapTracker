@@ -4,6 +4,12 @@ What changed in YapTracker, newest first, in plain words. Every merge is a pre-r
 
 ## v1.2: on the way to v1.2.0
 
+### 2026-12-10 · A fading line read as garbage no longer becomes a copy of the line (#691)
+- When a line is read once more as nonsense while it fades and the AI recognises it as the line you just saw, it isn't written a second time: the nonsense row is hidden instead.
+
+### 2026-12-10 · A line the AI corrected too early is completed after all (#696)
+- When the AI corrected a line while only its beginning was read, and the whole line is read a moment later, the whole line is stored. Before, the corrected beginning stayed for good.
+
 ### 2026-12-08 · Names that can't be read: three loose ends (#686)
 - A short line by such a player is no longer stored twice when the name is read once as a mark and once as nothing.
 - "[] started playing Overwatch." is a friend notice again, not something they said.
