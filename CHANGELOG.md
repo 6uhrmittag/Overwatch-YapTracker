@@ -4,6 +4,9 @@ What changed in YapTracker, newest first, in plain words. Every merge is a pre-r
 
 ## v1.4: on the way to v1.4.0
 
+### 2026-12-10 · Test versions are now called v1.4.0-pre (#726)
+- v1.3.0 is out, with YAPPED 2026! Test versions (Settings → About → Get test versions) are now called v1.4.0-pre.N, so they come after v1.3.0.
+
 ## v1.3: on the way to v1.3.0
 
 ### 2026-12-10 · YAPPED: the share picture looks like the end of a match (#729)
