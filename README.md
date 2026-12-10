@@ -129,6 +129,8 @@ Nothing else is sent. Yap snaps can hide names with one switch, and exports can 
 
 MIT. Do whatever you like with it. Bundled fonts and libraries keep their own licenses, see [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).
 
+YapTracker is a fan project. It is not affiliated with or endorsed by Blizzard Entertainment; Overwatch is their trademark.
+
 ## Development
 
 Built with Claude Code — see [`CLAUDE.md`](CLAUDE.md) for the project brief, rules and scope, and the pinned 🗺️ Roadmap issue for progress.

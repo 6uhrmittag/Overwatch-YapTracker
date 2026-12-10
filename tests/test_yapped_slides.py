@@ -2,6 +2,7 @@
 says depends on the numbers; no line is said without its number."""
 
 from dataclasses import replace
+from pathlib import Path
 
 import pytest
 from nicegui import ui
@@ -348,29 +349,95 @@ async def test_the_card_is_on_the_page_as_text_behind_the_reel():
 # Slide 16: the share picture ----------------------------------------------------------------
 
 
-def test_the_share_picture_has_the_five_numbers_and_no_name():
+def test_the_share_picture_has_four_numbers_the_game_strip_and_no_name():
     assert yapped_share.numbers(YEAR) == [
         (f"{YEAR.my_typed:,}", "yaps"),
         (YEAR.share_word[0], f"word of the year \u00d7{YEAR.share_word[1]:,}"),
         (f"{YEAR.yappers_met:,}", "yappers met"),
-        (f"{YEAR.evenings:,}", "evenings"),
         (f"{YEAR.peak_hour}:00", "peak yap hour"),
     ]
     quiet = replace(YEAR, my_typed=0, share_word=None)
-    assert [label for _, label in yapped_share.numbers(quiet)] == [
-        "yaps", "yappers met", "evenings"]  # fmt: skip
-    words = " ".join(f"{a} {b}" for a, b in yapped_share.numbers(YEAR))
+    assert [label for _, label in yapped_share.numbers(quiet)] == ["yaps", "yappers met"]
+    strip = yapped_share.game_strip(YEAR)  # #729: the game's own numbers
+    lost = YEAR.decided_matches - YEAR.victories
+    assert strip.split("  \u00b7  ") == [
+        f"{YEAR.played_matches:,} MATCHES", f"{YEAR.victories:,} W / {lost:,} L",
+        f"HOME MAP: {YEAR.top_maps[0][0].upper()}"]  # fmt: skip
+    thin = replace(YEAR, played_matches=1, decided_matches=0, top_maps=())
+    assert yapped_share.game_strip(thin) == "1 MATCH"  # a part without data is left out
+    assert yapped_share.game_strip(replace(thin, played_matches=0)) == ""
+    words = " ".join(f"{a} {b}" for a, b in yapped_share.numbers(YEAR)) + strip
     words += yapped_share.subtitle(YEAR, None)
     for person in (*YEAR.podium, *YEAR.nopes):
         assert person.name not in words
     assert yapped_demo.CREW not in words
 
 
+def _ink_middle(image, box, is_ink):
+    """The vertical middle of the pixels in `box` that `is_ink` picks."""
+    left, top, right, bottom = box
+    rows = [
+        y for y in range(top, bottom) for x in range(left, right) if is_ink(image.getpixel((x, y)))
+    ]
+    assert rows
+    return (min(rows) + max(rows) + 1) / 2
+
+
+def test_text_sits_on_the_middle_line_of_its_tag_and_the_chevron_tips_too():
+    """#729, Marv's rule: a shape's middle line = the chevrons' tip line = the middle of the
+    text's visible glyphs (not of its line box, which sits lower for capitals). ±1 px."""
+    image = yapped_share.render(YEAR, None, "Loud and proud")
+
+    def dark(p):  # the tags' text, on orange
+        return max(p) < 110
+
+    def light(p):  # the strip's text
+        return min(p) > 200
+
+    def orange(p):  # the chevrons
+        return p[0] > 150 and p[0] - p[2] > 90
+
+    for x, y, w, h, skew in (yapped_share.SEASON, yapped_share.PLAY):
+        inside = (x + skew + 4, y, x + w - skew - 4, y + h)  # between the slanted ends
+        assert abs(_ink_middle(image, inside, dark) - (y + h / 2)) <= 1
+    x, y, w, h, skew = yapped_share.STRIP
+    middle = y + h / 2
+    after = yapped_share.CHEVRONS[-1] + yapped_share.CHEVRON + 6  # right of the chevrons
+    assert abs(_ink_middle(image, (after, y, x + w - skew - 4, y + h), light) - middle) <= 1
+    first = yapped_share.CHEVRONS[0]
+    chevron = (first, y, first + 20, y + h)  # the first one's left part, clear of the next
+    assert abs(_ink_middle(image, chevron, orange) - middle) <= 1
+    tip = [px for px in range(first, first + yapped_share.CHEVRON)
+           if orange(image.getpixel((px, round(middle))))]  # fmt: skip
+    above = [px for px in range(first, first + yapped_share.CHEVRON)
+             if orange(image.getpixel((px, round(middle) - 12)))]  # fmt: skip
+    assert min(tip) > min(above)  # the tip points right, on the middle line
+
+
+def test_the_share_picture_matches_the_reference_layout():
+    """The planning chat's reference (tools/mockups/yapped_share_reference.py) and the real card
+    use the same places for tags, strip, card and boxes."""
+    import importlib.util
+
+    path = Path(__file__).parent.parent / "tools/mockups/yapped_share_reference.py"
+    spec = importlib.util.spec_from_file_location("yapped_share_reference", path)
+    ref = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(ref)
+    assert (ref.W, ref.H) == (yapped_share.WIDTH, yapped_share.HEIGHT)
+    assert (ref.CL, ref.CT, ref.CR, ref.CB) == yapped_share.CARD
+    assert yapped_share.STRIP[1:4:2] == (ref.STRIP_Y, ref.STRIP_H)
+    real = yapped_share
+    assert (ref.BOX_Y, ref.BOX_H, ref.GAP, ref.BOXES) == (
+        real.BOX_Y, real.BOX_H, real.BOX_GAP, real.BOXES)  # fmt: skip
+    assert yapped_share.REPO in path.read_text(encoding="utf-8")
+
+
 def test_the_crew_is_only_named_when_asked():
-    assert yapped_share.subtitle(YEAR, None) == f"all {YEAR.days_tracked} days of it"
+    assert yapped_share.subtitle(YEAR, None) == f"{YEAR.days_tracked} days of Overwatch chat"
     assert yapped_share.subtitle(YEAR, "Biscuit").endswith("\u00b7 with Biscuit")
-    assert yapped_share.subtitle(replace(YEAR, days_tracked=340), None) == "all 12 months of it"
-    assert yapped_share.subtitle(replace(YEAR, days_tracked=1), None) == "the one day of it"
+    full = replace(YEAR, days_tracked=340)
+    assert yapped_share.subtitle(full, None) == "12 months of Overwatch chat"
+    assert yapped_share.subtitle(replace(YEAR, days_tracked=1), None) == "one day of Overwatch chat"
     hidden, named = yapped_share.render(YEAR), yapped_share.render(YEAR, "Biscuit")
     assert hidden.size == named.size == (1080, 1350)
     assert hidden.tobytes() != named.tobytes()
