@@ -2,7 +2,7 @@
 
 What changed in YapTracker, newest first, in plain words. Every merge is a pre-release on [GitHub](https://github.com/6uhrmittag/Overwatch-YapTracker/releases) with the same bullets as its release notes; `tools/update.ps1` installs the newest one and keeps your data.
 
-## v1.2: on the way to v1.2.0
+## v1.3: on the way to v1.3.0
 
 ### 2026-12-10 · A fading line read as garbage no longer becomes a copy of the line (#691)
 - When a line is read once more as nonsense while it fades and the AI recognises it as the line you just saw, it isn't written a second time: the nonsense row is hidden instead.
@@ -61,6 +61,8 @@ What changed in YapTracker, newest first, in plain words. Every merge is a pre-r
 
 ### 2026-12-06 · Three tests no longer fail on a busy machine (#689)
 - Behind the scenes: the restart, menu-pace and umlaut-check tests leave room for a loaded machine and still fail when the thing they guard is really slow.
+
+## v1.2: on the way to v1.2.0
 
 ### 2026-12-06 · A list of fixes for stored lines can be applied at start (#685)
 - Behind the scenes: a hand-checked list of fixes in the data folder (lines an AI correction made worse, repeats, players only a wrong name made) is applied once at start, with a backup first and a report next to it.
