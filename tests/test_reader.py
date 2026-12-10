@@ -695,3 +695,89 @@ def test_the_picture_of_a_line_by_an_unreadable_name_has_room_for_its_marks(stor
     named, unread = store.messages(tracker.match_id)
     heights = [images.read(pictures.path(m.id, m.ts)).shape[0] for m in (named, unread)]
     assert unread.speaker_raw == "?" and heights == [24 + 2 * PAD, 24 + 2 * marks_pad(24)]
+
+
+def test_a_line_the_ai_corrected_while_cut_is_ocrs_again_when_read_whole(store):
+    """#696: once the AI had written to a line, every later OCR reading was thrown away, also
+    the whole line coming seconds after a correction made on its cut first reading."""
+    cut = [line("[Pip]: hope this roadtri", confidence=0.99)]
+    whole = [line("[Pip]: hope this roadtripp is gonna be", confidence=0.97),
+             line("funnn :3", y=36, confidence=0.97)]  # fmt: skip
+    junk = [line("[Bo]: gg wp TOURING EM PORTU", confidence=0.99)]
+    frames = [BLACK.copy() for _ in range(6)]
+    reads = dict(zip(map(id, frames), (cut, cut + [line("[Bo]: gg wp", y=120)], whole, whole,
+                                       junk, whole), strict=True))  # fmt: skip
+    reopened = []
+    reader, tracker = reader_for(store, reads, reopened=reopened.append)
+    reader.read_frame(1000.0, frames[0])
+    reader.read_frame(1001.0, frames[1])
+    first, second = store.messages(tracker.match_id)
+    # the AI answers on the cut readings: it only takes a ◇ away, or fixes a letter
+    store.ai_correct_message(first.id, text="hope this roadtrip", speaker_raw="Pip",
+                             has_glyphs=False, ts=1001.5)  # fmt: skip
+    store.ai_correct_message(second.id, text="gg wp!", speaker_raw="Bo", has_glyphs=False,
+                             ts=1001.5)  # fmt: skip
+    for n, frame in enumerate(frames[2:], 2):
+        reader.read_frame(1000.0 + n, frame)
+    first, second = store.messages(tracker.match_id)
+    assert first.text == "hope this roadtripp is gonna be funnn :3"
+    assert (first.ai_corrected_at, first.original_text) == (None, None) and reopened == [first.id]
+    assert second.text == "gg wp!" and second.ai_corrected_at is not None  # junk glued on: no
+
+
+def test_a_hand_edit_is_never_reopened(store):
+    cut, whole = BLACK.copy(), BLACK.copy()
+    reads = {id(cut): [line("[Pip]: hope this roadtri")],
+             id(whole): [line("[Pip]: hope this roadtripp is gonna be fun")]}  # fmt: skip
+    reader, tracker = reader_for(store, reads)
+    reader.read_frame(1000.0, cut)
+    (stored,) = store.messages(tracker.match_id)
+    store.ai_correct_message(stored.id, text="hope this roadtrip", speaker_raw="Pip",
+                             has_glyphs=False, ts=1000.5)  # fmt: skip
+    store.edit_message(stored.id, "hope this road trip", 1000.8)
+    for t in (1001.0, 1002.0):
+        reader.read_frame(t, whole)
+    assert store.messages(tracker.match_id)[0].text == "hope this road trip"
+
+
+def corrected_while_cut(store, later, players=None):
+    """A reader whose first frame stored "[MoanPabble]: hope this roadtri", the AI's answer on
+    it (the name only), and `later` as what OCR reads from then on."""
+    cut, then = BLACK.copy(), BLACK.copy()
+    reads = {id(cut): [line("[MoanPabble]: hope this roadtri")], id(then): [line(later)]}
+    reader, tracker = reader_for(store, reads, players=players)
+    reader.read_frame(1000.0, cut)
+    (stored,) = store.messages(tracker.match_id)
+    store.ai_correct_message(stored.id, text="hope this roadtri", speaker_raw="MoonPebble",
+                             has_glyphs=False, ts=1000.5)  # fmt: skip
+    for t in (1001.0, 1002.0, 1003.0):
+        reader.read_frame(t, then)
+    return store.messages(tracker.match_id)[0], stored.id
+
+
+def test_a_reopened_line_keeps_the_name_the_ai_corrected_and_loses_the_old_translation(store):
+    """Review of #696: reopening wrote OCR's misread name and its player back."""
+    from yaptracker.players import PlayerMatcher
+
+    players = PlayerMatcher(store)
+    real = players.link("MoonPebble", 900.0)
+    original = store.ai_correct_message
+
+    def with_player_and_translation(message_id, **kw):  # as the worker and Translate do
+        done = original(message_id, **kw)
+        store.set_message_player(message_id, real)
+        store.set_translation(message_id, "hoffe diese", "EN", "DE")
+        return done
+
+    store.ai_correct_message = with_player_and_translation
+    now, _ = corrected_while_cut(store, "[MoanPabble]: hope this roadtripp is gonna be fun",
+                                 players)  # fmt: skip
+    assert now.text == "hope this roadtripp is gonna be fun" and now.translation is None
+    assert (now.speaker_raw, now.player_id) == ("MoonPebble", real)
+
+
+def test_a_reading_with_another_speakers_row_glued_on_reopens_nothing(store):
+    now, _ = corrected_while_cut(
+        store, "[MoanPabble]: hope this roadtrip is fun [Bo]: thanks a lot"
+    )
+    assert now.text == "hope this roadtri" and now.ai_corrected_at is not None

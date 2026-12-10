@@ -627,3 +627,149 @@ def test_a_deleted_line_is_never_sent_and_never_queued_again(tmp_path):
     w.handle(ai_correct.Waiting(other, 101.0, frozenset({"wrapped"}), 0.0))
     assert w._queue == [] and store.message(other).ai_corrected_at is None
     store.close()
+
+
+def test_a_reopened_line_may_be_sent_once_more_and_only_once(tmp_path):
+    """#696: OCR read the corrected line longer; the AI looks at the whole reading too."""
+    store, mid = stored(tmp_path, text="hope this roadtri", speaker="Pip")
+    now = {"t": 0.0}
+    w = worker(tmp_path, store, "[Pip]: hope this roadtri")
+    w._clock = lambda: now["t"]
+    w.handle(ai_correct.Waiting(mid, 100.0, frozenset({"wrapped"}), 0.0))
+    w.submit(mid, 100.0, {"wrapped"})
+    assert w._queue == []  # asked already
+    for _ in range(2):
+        w.forget(mid)
+        w.submit(mid, 100.0, {"wrapped"})
+        now["t"] += ai_correct.SETTLE_S
+        while (waiting := w._next()) is not None:
+            w.handle(waiting)
+    assert w._corrector.sent == 2
+    store.close()
+
+
+def test_an_answer_to_a_picture_the_reader_called_stale_meanwhile_is_dropped(tmp_path):
+    store, mid = stored(tmp_path, text="helo there", speaker="Pip")
+
+    class NotNowMeanwhile(FakeCorrector):
+        again = False
+
+        def correct(self, png):  # the reader: the picture shows an older reading now
+            w.submit(mid, 100.0, set())
+            if self.again:  # ...and one frame later it is the stored reading's again
+                w.submit(mid, 100.0, {"wrapped"})
+            return super().correct(png)
+
+    w = worker(tmp_path, store, "[Pip]: hello there")
+    w._corrector = slow = NotNowMeanwhile("[Pip]: hello there")
+    w.handle(ai_correct.Waiting(mid, 100.0, frozenset({"wrapped"}), 0.0))
+    assert store.message(mid).ai_corrected_at is None and mid not in w._asked and w._queue == []
+    w.submit(mid, 100.0, {"wrapped"})  # the reader, once the picture is the stored reading's
+    assert [q.message_id for q in w._queue] == [mid]
+    # the usual order: "not now", then "now" while the request is still out: queued by itself
+    w._queue.clear()
+    slow.again = True
+    w.handle(ai_correct.Waiting(mid, 100.0, frozenset({"wrapped"}), 0.0))
+    assert store.message(mid).ai_corrected_at is None
+    assert [(q.message_id, q.why) for q in w._queue] == [(mid, {"wrapped"})]
+    # and never more than SENDS requests for one line, however often it changes
+    for _ in range(5):
+        w._queue.clear()
+        w.handle(ai_correct.Waiting(mid, 100.0, frozenset({"wrapped"}), 0.0))
+    assert slow.sent == ai_correct.SENDS
+    store.close()
+
+
+def test_a_row_the_ai_reads_as_the_line_said_just_before_is_that_line_again(tmp_path, caplog):
+    """#691, 2026-11-30 19:49: the fading line was read as garbage and stored as a new row;
+    the AI then wrote the whole line into it, and the message stood twice."""
+    store, first = stored(tmp_path, text="honey is not vegan noooooooooooooo", speaker="Pip")
+    garbage = store.add_message(ts=110.0, channel="match", speaker_raw="Pip", text="hor nooooooc")
+    saved = []
+    w = worker(tmp_path, store, "[Pip]: honey is not vegan! nooooooooooooo", saved=saved)
+    with caplog.at_level("INFO", logger="yaptracker.ai_correct"):
+        w.handle(ai_correct.Waiting(garbage, 110.0, frozenset({"readings disagree"}), 0.0))
+    live = [m.text for m in store.lines_since(0.0) if store.is_live(m.id)]
+    assert live == ["honey is not vegan noooooooooooooo"] and saved == [garbage]
+    assert f"line {garbage} hidden: the AI reads it as line {first} once more" in caplog.text
+    assert store.message(garbage).text == "hor nooooooc"  # hidden as it was read, not rewritten
+    store.close()
+
+
+def test_short_repeats_and_other_peoples_lines_stay_two(tmp_path):
+    store, first = stored(tmp_path, text="gg", speaker="Pip")
+    again = store.add_message(ts=105.0, channel="match", speaker_raw="Pip", text="og")
+    other = store.add_message(ts=106.0, channel="match", speaker_raw="Bo",
+                              text="honey is not vegen noooo")  # fmt: skip
+    late = store.add_message(ts=200.0, channel="match", speaker_raw="Pip",
+                             text="gg wp everyone that waz fun")  # fmt: skip
+    store.add_message(ts=150.0, channel="match", speaker_raw="Pip",
+                      text="gg wp everyone that was fun")  # fmt: skip
+    for mid, row in ((again, "[Pip]: gg"), (other, "[Bo]: honey is not vegan noooo"),
+                     (late, "[Pip]: gg wp everyone that was fun")):  # fmt: skip
+        w = worker(tmp_path, store, row)
+        w.handle(ai_correct.Waiting(mid, 100.0, frozenset({"very short"}), 0.0))
+    assert all(store.is_live(mid) for mid in (first, again, other, late))
+    assert store.message(again).text == "og"  # a real second "gg", misread: kept, not a copy
+    assert store.message(other).text == "honey is not vegan noooo"  # nobody said it before
+    assert store.message(late).text == "gg wp everyone that was fun"  # 50 s later: a new line
+    store.close()
+
+
+def test_what_looks_like_a_repeat_but_isnt_one_is_left_alone(tmp_path):
+    """Review of #691: callouts and system lines said twice are two; a line stored late with
+    its real time has a later id; a hand edit always wins; a near miss may be typed twice."""
+    store = Store.open(tmp_path / "y.db", tmp_path / "b")
+
+    def add(ts, text, speaker="Pip", channel="match", hero=None):
+        return store.add_message(ts=ts, channel=channel, speaker_raw=speaker, text=text, hero=hero)
+
+    def ask(mid, row, corrector=None):
+        w = worker(tmp_path, store, row)
+        w._corrector = corrector or w._corrector
+        w.handle(ai_correct.Waiting(mid, 100.0, frozenset({"very short"}), 0.0))
+        return store.message(mid)
+
+    add(100.0, "I need healing!", channel="team", hero="Ana")
+    callout = add(103.0, "I need heallng!", channel="team", hero="Ana")
+    assert ask(callout, "Pip (Ana): I need healing!").text.startswith("I need healing!")
+    add(200.0, "You have joined a group!", None, "system")
+    system = add(210.0, "You have joined a qroup!", None, "system")
+    assert ask(system, "You have joined a group!").text == "You have joined a group!"
+    add(900.0, "can we group up please")  # said later, stored first
+    early = add(300.0, "can we qroup up pleose")
+    assert ask(early, "[Pip]: can we group up please").text == "can we group up please"
+    add(400.0, "push the cart now please")
+    twice = add(412.0, "push the cort now please")  # nearly right: perhaps typed twice
+    assert store.is_live(twice) and ask(twice, "[Pip]: push the cart now please").text == (
+        "push the cort now please"
+    )
+    add(500.0, "honey is not vegan noooooo")
+    garbage = add(508.0, "hor nooooooc")
+
+    class EditedMeanwhile(FakeCorrector):
+        def correct(self, png):
+            store.edit_message(garbage, "what a save lol", 509.0)
+            return super().correct(png)
+
+    edited = ask(garbage, "", EditedMeanwhile("[Pip]: honey is not vegan noooooo"))
+    assert store.is_live(garbage) and edited.text == "what a save lol"
+    add(600.0, "hello there")
+    mark = add(605.0, "_")
+    assert ask(mark, "[Pip]: ◇").text == "◇"  # nothing but an icon is no repeat of anything
+    store.close()
+
+
+def test_the_hidden_row_leaves_no_player_behind_and_a_misread_name_is_the_same_speaker(tmp_path):
+    store, first = stored(tmp_path, text="honey is not vegan noooooo", speaker="NoodleBonk")
+    real, wrong = store.add_player("NoodleBonk", 90.0), store.add_player("NoodleBcnk", 109.0)
+    store.set_message_player(first, real)
+    garbage = store.add_message(ts=110.0, channel="match", speaker_raw="NoodleBcnk",
+                                text="hor noooc", player_id=wrong)  # fmt: skip
+    dropped = []
+    w = worker(tmp_path, store, "[NoodleBcnk]: honey is not vegan noooooo")
+    w._orphan = lambda pid: dropped.append(store.drop_player_if_unused(pid))
+    w.handle(ai_correct.Waiting(garbage, 110.0, frozenset({"readings disagree"}), 0.0))
+    assert not store.is_live(garbage) and dropped == [True]
+    assert [p.display_name for p in store.players()] == ["NoodleBonk"]
+    store.close()
