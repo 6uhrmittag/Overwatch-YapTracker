@@ -4,6 +4,9 @@ What changed in YapTracker, newest first, in plain words. Every merge is a pre-r
 
 ## v1.3: on the way to v1.3.0
 
+### 2026-12-10 · YAPPED: the peak hour is a skyline now (#727)
+- YAPPED's **Peak yap hour** slide shows your day as 24 bars from midnight to midnight, left to right. The peak bar glows and says its hour, the night is darker. The round dial is gone: it read like a clock upside down.
+
 ### 2026-12-10 · Test versions are now called v1.3.0-pre (#679)
 - v1.2.0 is out! Test versions (Settings → About → Get test versions) are now called v1.3.0-pre.N, so they come after v1.2.0.
 
