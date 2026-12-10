@@ -533,6 +533,19 @@ def save_update_check(on: bool, path: Path | None = None) -> None:
     _save(path, data)
 
 
+def yapped_seen(path: Path | None = None) -> int | None:
+    """The year whose YAPPED was opened (#705): its banner is done, the Settings link stays."""
+    seen = _load(path or paths.config_file()).get("yapped_seen")
+    return seen if isinstance(seen, int) else None
+
+
+def save_yapped_seen(year: int, path: Path | None = None) -> None:
+    path = path or paths.config_file()
+    data = _load(path)
+    data["yapped_seen"] = year
+    _save(path, data)
+
+
 def test_versions(path: Path | None = None) -> bool:
     """Get every new build, not only stable releases (#454): off unless switched on."""
     return _load(path or paths.config_file()).get("test_versions", False)
