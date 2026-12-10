@@ -32,7 +32,7 @@ from yaptracker import ai_translate, glyphs, icons, images
 from yaptracker.ai_translate import PROVIDER, URL, Spend
 from yaptracker.capture.source import Region
 from yaptracker.days import day_of
-from yaptracker.dedup import _folded
+from yaptracker.dedup import _folded, _same_speaker
 from yaptracker.glyphs import GLYPH
 from yaptracker.identity import clean
 from yaptracker.ocr.engine import OcrLine
@@ -362,6 +362,8 @@ def judged(row: str, ocr_speaker: str | None, ocr_text: str, system: bool,
 SETTLE_S = 4.0
 QUEUE_MAX = 60  # lines waiting at most; a flood drops the oldest (they stay as OCR read them)
 SUMMARY_EVERY = 20  # lines sent between two summary lines in the log
+REPEAT_S = 20.0  # a row read as a line said this shortly before is that line again (#691)
+REPEAT_LETTERS, REPEAT_WORDS = 12, 3  # from this length on it can't be a second "gg" by chance
 SENDS = 3  # requests for one line at most: a line that keeps changing is left to OCR (#696)
 
 
@@ -493,6 +495,56 @@ class Worker:
             with self._lock:
                 self._flying = None
 
+    def _repeats(self, message, speaker: str | None, text: str) -> bool:
+        """The AI reads this row as a line the same speaker typed seconds before (#691): the row
+        is that line read once more as it faded ("hor nooooooc" for "honey is not vegan
+        noooo"), and writing the AI's text into it would make the line stand twice. OCR's
+        reading stays. Where OCR read nonsense and the line is long enough not to be a second
+        "gg" by chance, the row is hidden (as Delete does, said in the log); a row OCR nearly
+        read right may be the same words typed twice and stays as it is.
+        Typed chat only: a callout said twice is two callouts, and so are system lines."""
+
+        def words(of: str) -> str:  # repeated letters as one: nobody counts 14 o's
+            return _REPEAT.sub(r"\1", _folded(of))
+
+        said = words(text)
+        if (
+            message.hero or message.channel == "system" or not said or said == words(message.text)
+        ):  # the name or an icon changed, not the words
+            return False
+        for other in self._store.lines_since(message.ts - REPEAT_S):
+            same = (
+                other.speaker_raw == speaker
+                or _same_speaker(other.speaker_raw, speaker)
+                or (other.player_id is not None and other.player_id == message.player_id)
+            )
+            texts = [other.text] + ([other.original_text] if other.original_text else [])
+            if (other.id == message.id or other.ts > message.ts or not same or other.hero
+                    or other.match_id != message.match_id or other.channel != message.channel
+                    or said not in map(words, texts)
+                    or not self._store.is_live(other.id)):  # fmt: skip
+                continue
+            self.refused += 1
+            letters = len(said.replace(" ", ""))
+            nonsense = fuzz.ratio(words(message.text), said) < SAME_WORD
+            now = self._store.message(message.id)
+            untouched = now is not None and now.edited_at is None and (
+                now.speaker_raw, now.text) == (message.speaker_raw, message.text)  # fmt: skip
+            if (untouched and nonsense and letters >= REPEAT_LETTERS
+                    and len(said.split()) >= REPEAT_WORDS):  # fmt: skip
+                self._store.delete_message(message.id, time.time())
+                if message.player_id is not None and message.player_id != other.player_id:
+                    self._store.set_message_player(message.id, None)
+                    self._orphan(message.player_id)  # the player only its misread name made
+                log.info("correct: line %s hidden: the AI reads it as line %s once more",
+                         message.id, other.id)  # fmt: skip
+                self._saved(message.id)
+            else:
+                log.info("correct: line %s keeps OCR's text (it would repeat line %s)",
+                         message.id, other.id)  # fmt: skip
+            return True
+        return False
+
     def _ask(self, message_id: int, png: bytes) -> Correction | None:
         """The AI's answer for the line, or None when it isn't asked or its answer is stale:
         the reader said "not now" (the kept picture shows an older reading, #696) since the
@@ -555,6 +607,8 @@ class Worker:
         speaker, text = found.speaker, found.text
         if (speaker, glyphs.unnamed(text)) == (message.speaker_raw, glyphs.unnamed(message.text)):
             return  # the AI read what OCR read: nothing to change
+        if self._repeats(message, speaker, text):
+            return
         if not self._store.ai_correct_message(message.id, text=text, speaker_raw=speaker,
                                               has_glyphs=glyphs.has_glyphs(text),
                                               ts=time.time(),
