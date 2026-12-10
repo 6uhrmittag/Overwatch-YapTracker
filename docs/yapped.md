@@ -235,10 +235,20 @@ runner-up at 0.72. So the two users get different cards.
 
 A PNG like Yap snaps (Pillow, bundled fonts), 1080 × 1350, night ground, the card's colour as a glow.
 
-- Top: *YAPPED {year}* and "all {days_tracked} days of it".
+Framed like the end of a match (#729, variant B; the target picture is
+`docs/ui/mockup/yapped-share-card.png`, drawn by `tools/mockups/yapped_share_reference.py`).
+Words and shapes of our own: no logo, art, icon or font of the game.
+
+- Top: an orange slanted tag **SEASON VICTORY!**, *YAPPED {year}*, "{days_tracked} days of Overwatch chat".
 - Middle: the personality card (emoji, name, roast).
-- Five numbers: `my_typed` yaps · word of the year `top_word` × `top_word_count` · `yappers_met`
-  yappers met · `evenings` evenings · peak yap hour `peak_hour`:00.
+- Under it: the tag **PLAY OF THE YEAR** and the encore's tagline in quotes.
+- A game stat strip with three chevrons: `played_matches` MATCHES · `victories` W / losses L ·
+  HOME MAP: the most played map. A part without data is left out.
+- Four slanted boxes: `my_typed` yaps · word of the year × count · `yappers_met` yappers met ·
+  peak yap hour.
+- Footer: the YAPTRACKER wordmark and the repo's address, small.
+- **Centring rule (Marv):** the text of every tag and strip is centred by its visible glyphs, and
+  the chevrons' tips sit on the same line. A test checks it to ±1 px.
 - **Hide names** (on by default) only matters with it off: then "with {crew_name}" is added under
   the title. No other player's name is ever on the card, and nothing from the Nope wall.
 
