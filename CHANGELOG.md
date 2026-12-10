@@ -4,6 +4,9 @@ What changed in YapTracker, newest first, in plain words. Every merge is a pre-r
 
 ## v1.3: on the way to v1.3.0
 
+### 2026-12-10 · Test versions are now called v1.3.0-pre (#679)
+- v1.2.0 is out! Test versions (Settings → About → Get test versions) are now called v1.3.0-pre.N, so they come after v1.2.0.
+
 ### 2026-12-10 · A fading line read as garbage no longer becomes a copy of the line (#691)
 - When a line is read once more as nonsense while it fades and the AI recognises it as the line you just saw, it isn't written a second time: the nonsense row is hidden instead.
 
