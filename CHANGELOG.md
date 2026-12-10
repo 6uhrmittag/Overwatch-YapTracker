@@ -4,6 +4,10 @@ What changed in YapTracker, newest first, in plain words. Every merge is a pre-r
 
 ## v1.3: on the way to v1.3.0
 
+### 2026-12-10 · YAPPED: the share picture looks like the end of a match (#729)
+- The share picture is framed like a match end screen: **SEASON VICTORY!** on top, the encore's line as the **PLAY OF THE YEAR**, and a strip with your matches, wins and losses and your home map.
+- Four numbers in scoreboard-style boxes, and the project's GitHub address under the wordmark.
+
 ### 2026-12-10 · YAPPED: the peak hour is a skyline now (#727)
 - YAPPED's **Peak yap hour** slide shows your day as 24 bars from midnight to midnight, left to right. The peak bar glows and says its hour, the night is darker. The round dial is gone: it read like a clock upside down.
 
