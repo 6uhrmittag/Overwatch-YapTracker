@@ -84,26 +84,42 @@ def _word_of_year(y: Yapped, x: Extras) -> Slide:
                  extra=runners_up if others else None)  # fmt: skip
 
 
+# The skyline's night (darker band) and the two hours everybody knows.
+NIGHT_STARTS, NIGHT_ENDS = 22, 6
+_AXIS = {0: "\U0001f319 0", 12: "\u2600\ufe0f 12"}
+
+
 def _yap_clock(y: Yapped, x: Extras) -> Slide:
     latest = y.latest_clock or ""
     late = latest < f"{days.CUT_H:02d}:00" or latest >= "23:00"
     most = max(y.hours) or 1
 
-    def dial() -> None:
-        with ui.element("div").classes("yp-dial").mark("yapped-dial"):
+    def skyline() -> None:
+        # 24 bars from midnight to midnight, left to right: nobody reads that the wrong way
+        # round (#727). Quiet hours are short bars, the night is darker, the peak says its hour.
+        with ui.element("div").classes("yp-sky").mark("yapped-skyline"):
             for hour, yaps in enumerate(y.hours):
-                bar = ui.element("i").style(f"--yp-h: {hour}; --yp-v: {yaps / most:.3f}")
-                if hour == y.peak_hour:
-                    bar.classes("is-peak")
-            for label in ("0", "6", "12", "18"):
-                ui.element("span").props(f'aria-hidden="true" data-h="{label}"')
+                column = ui.element("div").classes("yp-sky-h")
+                column.style(f"--yp-h: {hour}; --yp-v: {yaps / most:.3f}")
+                if hour < NIGHT_ENDS or hour >= NIGHT_STARTS:
+                    column.classes("is-night")
+                with column:
+                    ui.element("i")
+                    if hour == y.peak_hour:
+                        column.classes("is-peak")
+                        side = "is-left" if hour < 4 else "is-right" if hour > 19 else ""
+                        with ui.element("span").classes(f"yp-sky-peak {side}"):
+                            ui.label(f"{hour}:00").mark("yapped-peak-label")
+                            ui.label("you, yapping")
+                    if hour % 3 == 0:
+                        ui.label(_AXIS.get(hour, str(hour))).classes("yp-sky-at")
 
     return Slide(
         "yap_clock", "Peak yap hour: {n}:00 \U0001f558",
         f"{y.peak_share:.0%} of your yaps happen then."
         + (f" Latest one: {latest}. " + ("Go to bed." if late else "Very responsible.")
            if latest else ""),
-        count=y.peak_hour, mood="indigo", extra=dial,
+        count=y.peak_hour, mood="indigo", extra=skyline,
     )  # fmt: skip
 
 
