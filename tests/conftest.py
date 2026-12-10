@@ -20,3 +20,27 @@ def _no_openrouter_model_list(monkeypatch):
         raise OSError("no network in tests")
 
     monkeypatch.setattr(ai_models, "fetch_list", offline)
+
+
+@pytest.fixture(autouse=True)
+def _no_yapped_thread(monkeypatch):
+    """No test's Live or Settings works out a real year in the background (#705): the banner
+    would depend on the calendar. Tests of YAPPED's way in put their own Ready there."""
+    from yaptracker.ui import yapped_entry
+    from yaptracker.yapped import Quotes, Yapped
+    from yaptracker.yapped_ready import Ready
+
+    monkeypatch.setattr(
+        yapped_entry, "ready", Ready(lambda db, year: (Yapped(year=year), Quotes()))
+    )
+
+
+@pytest.fixture(autouse=True)
+def _no_openrouter_for_yapped(monkeypatch):
+    """No test sends a year to OpenRouter (#705): the AI encore's own tests pass a fake sender."""
+    from yaptracker import ai_translate
+
+    def offline(req, timeout):
+        raise OSError("no network in tests")
+
+    monkeypatch.setattr(ai_translate, "_open", offline)

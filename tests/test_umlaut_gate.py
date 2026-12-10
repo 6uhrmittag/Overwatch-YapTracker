@@ -101,7 +101,10 @@ def test_the_check_is_cheap():
     import time
 
     crop = line("[tortillaTank]: not the wahoo guy again lmao")
-    started = time.perf_counter()
+    took = []
     for _ in range(20):
+        started = time.perf_counter()
         has_umlaut_dots(crop)
-    assert (time.perf_counter() - started) / 20 < 0.005  # well under the ~250 ms of a read
+        took.append(time.perf_counter() - started)
+    # the fastest of 20, not their mean (#689): a loaded machine slows some runs, never all
+    assert min(took) < 0.005  # well under the ~250 ms of a read
