@@ -287,9 +287,12 @@ jobs:
           Set-Content "$root\data\keep.txt" 'my notes'
           $setup = (Resolve-Path "dist/${{ steps.setup.outputs.file }}").Path
           $log = "$env:RUNNER_TEMP\setup.log"
+          function Invoke-Setup {
+            (Start-Process $setup -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/DIR=`"$root\app`"", "/LOG=`"$log`"" -PassThru -Wait).ExitCode
+          }
           function Install-Silently {
-            $p = Start-Process $setup -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/DIR=`"$root\app`"", "/LOG=`"$log`"" -PassThru -Wait
-            if ($p.ExitCode -ne 0) { Get-Content $log; throw "setup exited with $($p.ExitCode)" }
+            $code = Invoke-Setup
+            if ($code -ne 0) { Get-Content $log; throw "setup exited with $code" }
           }
           $apps = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\YapTracker'
           $run = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
@@ -324,6 +327,22 @@ jobs:
             Install-Silently
             if (-not $before.HasExited) { throw 'the setup did not close the running YapTracker' }
             if (Test-Path $desk) { throw 'the setup brought the deleted desktop icon back' }
+            # Put-back and no step back (#44): only when the commit's installer script has them
+            # (a promote build of an older pre-release runs this ci.yml on its older script)
+            if (Select-String -Path packaging/yaptracker.iss -Pattern 'OldPath' -Quiet) {
+              if (Test-Path "$root\app.old") { throw 'app.old left behind' }
+              # A setup that couldn't put the old app back left it in app.old: the next one takes it from there
+              Move-Item "$root\app" "$root\app.old"
+              New-Item -ItemType Directory "$root\app" | Out-Null
+              Install-Silently
+              if (-not (Test-Path $exe) -or (Test-Path "$root\app.old")) { throw 'the working app.old was not taken back' }
+              # An older setup.exe never replaces a newer YapTracker by itself (the box says no when silent)
+              Set-Content "$root\app\release.txt" 'v99.0.0' -Encoding Ascii
+              $code = Invoke-Setup
+              if ($code -eq 0) { throw 'the setup replaced a newer YapTracker' }
+              if ((Get-Content "$root\app\release.txt" -Raw).Trim() -ne 'v99.0.0' -or -not (Test-Path $exe)) { throw 'the newer YapTracker was touched' }
+              if (Test-Path "$root\app.old") { throw 'app.old left behind after the refusal' }
+            }
             # What Windows Settings -> Apps -> Uninstall runs
             New-ItemProperty -Path $run -Name YapTracker -Value "`"$exe`" --background" -Force | Out-Null
             $cmd = (Get-ItemProperty $apps).UninstallString
