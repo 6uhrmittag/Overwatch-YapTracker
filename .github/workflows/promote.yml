@@ -106,6 +106,7 @@ jobs:
       PRE: ${{ needs.check.outputs.pre }}
       COMMIT: ${{ needs.check.outputs.commit }}
       VERSION: ${{ needs.check.outputs.version }}
+      SETUP: ${{ needs.build.outputs.setup }}
       DRY_RUN: ${{ github.event_name == 'pull_request' || inputs.dry_run }}
     steps:
       - uses: actions/checkout@v7
@@ -113,10 +114,14 @@ jobs:
         with:
           name: YapTracker-${{ env.VERSION }}-win64
           path: app
+      - uses: actions/download-artifact@v8
+        if: needs.build.outputs.setup != ''
+        with:
+          name: YapTracker-${{ env.VERSION }}-setup
       - name: Zip the stamped app
         run: |
           (cd app && zip -qr "../YapTracker-$VERSION-win64.zip" .)
-          sha256sum "YapTracker-$VERSION-win64.zip"
+          sha256sum "YapTracker-$VERSION-win64.zip" ${SETUP:+"$SETUP"}
       - uses: actions/upload-artifact@v7
         with:
           name: YapTracker-${{ env.VERSION }}-win64.zip
@@ -130,7 +135,8 @@ jobs:
           cat notes.md
       - name: Publish
         run: |
-          cmd=(gh release create "v$VERSION" "YapTracker-$VERSION-win64.zip" -R "$GITHUB_REPOSITORY"
+          # the setup.exe next to the zip (#44), if the tested commit has the installer script
+          cmd=(gh release create "v$VERSION" "YapTracker-$VERSION-win64.zip" ${SETUP:+"$SETUP"} -R "$GITHUB_REPOSITORY"
                --target "$COMMIT" --title "YapTracker $VERSION" --notes-file notes.md --latest)
           echo "${cmd[*]}"
           if [ "$DRY_RUN" = "true" ]; then
