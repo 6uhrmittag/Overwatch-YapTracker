@@ -16,6 +16,10 @@ on:
         description: "The stable version to stamp in, e.g. 1.0.0"
         type: string
         required: true
+    outputs:
+      setup:
+        description: "The setup.exe's file name; empty when the commit has no installer script yet (#44)"
+        value: ${{ jobs.build.outputs.setup }}
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -175,6 +179,7 @@ jobs:
     runs-on: windows-latest
     outputs:
       version: ${{ steps.version.outputs.version }}
+      setup: ${{ steps.setup.outputs.file }}
     defaults:
       run:
         shell: pwsh
@@ -253,10 +258,95 @@ jobs:
             Get-Process YapTracker -ErrorAction SilentlyContinue | Stop-Process -Force
             Remove-ItemProperty $run -Name YapTracker -ErrorAction SilentlyContinue
           }
+      - name: Setup.exe (Inno Setup, #44)
+        id: setup
+        # A promote build of a commit from before #44 has no installer script: then just the zip.
+        if: hashFiles('packaging/yaptracker.iss') != ''
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) {
+            choco install innosetup -y --no-progress
+            if ($LASTEXITCODE) { throw "couldn't install Inno Setup" }
+          }
+          # The exe's numeric version: 1.4.0-pre.900+pr12 -> 1.4.0.900, a stable 1.4.0 -> 1.4.0.0
+          $build = if ($env:VERSION -match '-pre\.(\d+)') { $Matches[1] } else { '0' }
+          $numeric = ($env:VERSION -replace '[-+].*$', '') + ".$build"
+          & $iscc /Qp "/DAppVersion=$env:VERSION" "/DFileVersion=$numeric" packaging/yaptracker.iss
+          if ($LASTEXITCODE) { throw "ISCC failed with $LASTEXITCODE" }
+          $file = "YapTracker-$env:VERSION-setup.exe"
+          if (-not (Test-Path "dist/$file")) { throw "dist/$file missing" }
+          "file=$file" >> $env:GITHUB_OUTPUT
+      - name: Setup.exe installs, starts, updates and uninstalls; the data stays (#44)
+        if: steps.setup.outcome == 'success'
+        timeout-minutes: 8
+        run: |
+          # /DIR: Inno's {localappdata} doesn't follow the variable, the app's data folder does
+          $env:LOCALAPPDATA = "$env:RUNNER_TEMP\setup-test"
+          $root = "$env:LOCALAPPDATA\YapTracker"
+          New-Item -ItemType Directory -Force "$root\data" | Out-Null
+          Set-Content "$root\data\keep.txt" 'my notes'
+          $setup = (Resolve-Path "dist/${{ steps.setup.outputs.file }}").Path
+          $log = "$env:RUNNER_TEMP\setup.log"
+          function Install-Silently {
+            $p = Start-Process $setup -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/DIR=`"$root\app`"", "/LOG=`"$log`"" -PassThru -Wait
+            if ($p.ExitCode -ne 0) { Get-Content $log; throw "setup exited with $($p.ExitCode)" }
+          }
+          $apps = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\YapTracker'
+          $run = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+          $exe = "$root\app\YapTracker.exe"
+          $menu = Join-Path ([Environment]::GetFolderPath('Programs')) 'YapTracker.lnk'
+          $desk = Join-Path ([Environment]::GetFolderPath('Desktop')) 'YapTracker.lnk'
+          try {
+            Install-Silently
+            if (-not (Test-Path $exe)) { throw 'YapTracker.exe not installed' }
+            $release = (Get-Content "$root\app\release.txt" -Raw).Trim()
+            if ($release -ne "v$env:VERSION") { throw "release.txt says $release" }
+            $entry = Get-ItemProperty $apps
+            if ($entry.DisplayVersion -ne $env:VERSION) { throw "Apps entry version: $($entry.DisplayVersion)" }
+            if ($entry.UninstallString -notmatch 'uninstall\.ps1') { throw "Apps entry: $($entry.UninstallString)" }
+            if (-not (Test-Path "$root\uninstall.ps1")) { throw 'uninstall.ps1 not in the install root' }
+            $shell = New-Object -ComObject WScript.Shell
+            foreach ($link in $menu, $desk) {
+              if (-not (Test-Path $link)) { throw "$link missing" }
+              $target = $shell.CreateShortcut($link).TargetPath
+              if ($target -ne $exe) { throw "$link points at $target" }
+            }
+            $meta = (Get-Item $setup).VersionInfo
+            if ($meta.ProductName -ne 'YapTracker' -or $meta.ProductVersion -ne $env:VERSION) {
+              throw "setup.exe metadata: $($meta.ProductName) $($meta.ProductVersion)"
+            }
+            ./tools/smoke-test.ps1 -Exe $exe
+            # Again over a running YapTracker: closed first; a deleted desktop icon stays gone
+            Remove-Item $desk
+            $before = Start-Process $exe -PassThru
+            Start-Sleep -Seconds 15
+            Install-Silently
+            if (-not $before.HasExited) { throw 'the setup did not close the running YapTracker' }
+            if (Test-Path $desk) { throw 'the setup brought the deleted desktop icon back' }
+            # What Windows Settings -> Apps -> Uninstall runs
+            New-ItemProperty -Path $run -Name YapTracker -Value "`"$exe`" --background" -Force | Out-Null
+            $cmd = (Get-ItemProperty $apps).UninstallString
+            cmd /c $cmd
+            if ($LASTEXITCODE -ne 0) { throw "uninstall exited with $LASTEXITCODE" }
+            if (Test-Path "$root\app") { throw 'app folder still there' }
+            if (Test-Path $menu) { throw 'Start menu entry still there' }
+            if (Get-ItemProperty -Path $run -Name YapTracker -ErrorAction SilentlyContinue) { throw 'Run key still there' }
+            if (Test-Path $apps) { throw 'Apps entry still there' }
+            if ((Get-Content "$root\data\keep.txt") -ne 'my notes') { throw 'the data folder was touched' }
+          } finally {
+            Get-Process YapTracker -ErrorAction SilentlyContinue | Stop-Process -Force
+            Remove-ItemProperty $run -Name YapTracker -ErrorAction SilentlyContinue
+          }
       - uses: actions/upload-artifact@v7
         with:
           name: YapTracker-${{ env.VERSION }}-win64
           path: dist/YapTracker/
+          retention-days: 14
+      - uses: actions/upload-artifact@v7
+        if: steps.setup.outcome == 'success'
+        with:
+          name: YapTracker-${{ env.VERSION }}-setup
+          path: dist/${{ steps.setup.outputs.file }}
           retention-days: 14
 
   release:
@@ -269,6 +359,7 @@ jobs:
       pull-requests: read  # the merged PR's "What you can see now" becomes the notes (#239)
     env:
       VERSION: ${{ needs.build.outputs.version }}
+      SETUP: ${{ needs.build.outputs.setup }}
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v7
@@ -276,6 +367,10 @@ jobs:
         with:
           name: YapTracker-${{ env.VERSION }}-win64
           path: app
+      - uses: actions/download-artifact@v8
+        if: needs.build.outputs.setup != ''
+        with:
+          name: YapTracker-${{ env.VERSION }}-setup
       - name: Zip the app folder
         run: cd app && zip -qr "../YapTracker-$VERSION-win64.zip" .
       - name: Publish pre-release v${{ env.VERSION }}
@@ -287,7 +382,9 @@ jobs:
           python3 tools/release_notes.py --pr pr.json --repo "$GITHUB_REPOSITORY" --tag "v$VERSION" \
             --previous "$previous" --subject "$(git log -1 --format=%s)" > notes.md
           cat notes.md
-          gh release create "v$VERSION" "YapTracker-$VERSION-win64.zip" \
+          files=("YapTracker-$VERSION-win64.zip")
+          [ -n "$SETUP" ] && files+=("$SETUP")  # the setup.exe next to the zip (#44)
+          gh release create "v$VERSION" "${files[@]}" \
             -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease \
             --title "YapTracker $VERSION" --notes-file notes.md
       - name: CHANGELOG.md gets the merged changes/ notes (#494)
