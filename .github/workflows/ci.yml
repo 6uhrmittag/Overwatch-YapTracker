@@ -312,7 +312,8 @@ jobs:
               if ($target -ne $exe) { throw "$link points at $target" }
             }
             $meta = (Get-Item $setup).VersionInfo
-            if ($meta.ProductName -ne 'YapTracker' -or $meta.ProductVersion -ne $env:VERSION) {
+            # Inno pads the version strings with spaces
+            if ($meta.ProductName.Trim() -ne 'YapTracker' -or $meta.ProductVersion.Trim() -ne $env:VERSION) {
               throw "setup.exe metadata: $($meta.ProductName) $($meta.ProductVersion)"
             }
             ./tools/smoke-test.ps1 -Exe $exe
