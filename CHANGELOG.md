@@ -4,6 +4,10 @@ What changed in YapTracker, newest first, in plain words. Every merge is a pre-r
 
 ## v1.4: on the way to v1.4.0
 
+### 2026-12-11 · The setup.exe keeps what works (#44)
+- A cancelled or failed setup puts the YapTracker you had back in place, instead of leaving an empty app folder.
+- An older setup.exe asks before replacing a newer YapTracker (and, run silently, leaves it alone), like `update.ps1`.
+
 ### 2026-12-11 · A real installer: YapTracker-setup.exe (#44)
 - New: every release comes with a `YapTracker-<version>-setup.exe`. Double-click it, no admin rights and no PowerShell: it asks "Start with Windows?", puts YapTracker in the Start menu (and once on your desktop) and starts it.
 - The setup and `update.ps1` install into the same place, so each one updates what the other installed. Uninstall stays in Windows Settings → Apps, and your yaps stay where they are.
