@@ -328,6 +328,11 @@ jobs:
             if (-not $before.HasExited) { throw 'the setup did not close the running YapTracker' }
             if (Test-Path $desk) { throw 'the setup brought the deleted desktop icon back' }
             if (Test-Path "$root\app.old") { throw 'app.old left behind' }
+            # A setup that couldn't put the old app back left it in app.old: the next one takes it from there
+            Move-Item "$root\app" "$root\app.old"
+            New-Item -ItemType Directory "$root\app" | Out-Null
+            Install-Silently
+            if (-not (Test-Path $exe) -or (Test-Path "$root\app.old")) { throw 'the working app.old was not taken back' }
             # An older setup.exe never replaces a newer YapTracker by itself (the box says no when silent)
             Set-Content "$root\app\release.txt" 'v99.0.0' -Encoding Ascii
             $code = Invoke-Setup

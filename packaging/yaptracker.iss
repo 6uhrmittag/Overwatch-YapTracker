@@ -209,6 +209,7 @@ var
   Attempt: Integer;
 begin
   Result := '';
+  if Moved then Exit;  { back and next again: the old app is aside already, keep it }
   AppPath := RemoveBackslash(ExpandConstant('{app}'));
   OldPath := Root('') + '\app.old';
   if not IsAppFolder(AppPath) then begin
@@ -229,6 +230,12 @@ begin
   CloseYapTracker;
   { The old app goes aside, not away (update.ps1 swaps the same way): a cancelled or failed
     setup puts it back (DeinitializeSetup), and no file of the old version stays in the new one. }
+  if FileExists(OldPath + '\YapTracker.exe') and not FileExists(AppPath + '\YapTracker.exe') then begin
+    { A setup before couldn't put the old app back: app.old is the one that works. }
+    DelTree(AppPath, True, True, True);
+    Moved := True;
+    Exit;
+  end;
   if DirExists(OldPath) then
     DelTree(OldPath, True, True, True);
   if DirExists(AppPath) then begin
@@ -257,12 +264,21 @@ begin
 end;
 
 procedure DeinitializeSetup;
+var
+  Attempt: Integer;
 begin
   { Cancelled or failed after the old app went aside: Inno took its own files back, the old app
-    goes back in place. }
-  if Moved and not Done then begin
+    goes back in place. A virus scanner can hold a fresh file for a moment: try for 10 s. }
+  if not Moved or Done then Exit;
+  for Attempt := 1 to 20 do begin
     if DirExists(AppPath) then
       DelTree(AppPath, True, True, True);
-    RenameFile(OldPath, AppPath);
+    if not DirExists(AppPath) then
+      if RenameFile(OldPath, AppPath) then Exit;
+    Sleep(500);
   end;
+  Log('Could not put the old app back from ' + OldPath);
+  SuppressibleMsgBox('The setup didn''t finish, and the YapTracker you had couldn''t be put back. ' +
+    'It''s safe in ' + OldPath + ': run the setup again, or rename that folder to "app".',
+    mbError, MB_OK, IDOK);
 end;
