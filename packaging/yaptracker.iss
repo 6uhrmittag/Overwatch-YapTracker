@@ -61,10 +61,6 @@ FinishedLabel=YapTracker is installed and starting. Your chat log, players and n
 Name: "desktopicon"; Description: "Put an icon on the desktop"; Check: DesktopIconNew
 Name: "autostart"; Description: "Start YapTracker with Windows (it waits quietly until Overwatch starts)"; Check: IsFresh
 
-[InstallDelete]
-; A clean app folder, like update.ps1's swap: no files left over from the version before.
-Type: filesandordirs; Name: "{app}\*"
-
 [Files]
 Source: "{#AppDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "..\tools\uninstall.ps1"; DestDir: "{code:Root}"; Flags: ignoreversion
@@ -96,7 +92,8 @@ Filename: "{app}\YapTracker.exe"; WorkingDir: "{app}"; Flags: nowait skipifsilen
 
 [Code]
 var
-  Known, Fresh, IconNew: Boolean;
+  Known, Fresh, IconNew, Moved, Done: Boolean;
+  AppPath, OldPath: String;
 
 { What was there before anything was copied: asked first on the tasks page, kept for [Run]. }
 procedure LookAround;
@@ -162,20 +159,110 @@ begin
     '', SW_HIDE, ewWaitUntilTerminated, Code);
 end;
 
+{ Digits at the start of S, taken off it. }
+function TakeNumber(var S: String; var N: Integer): Boolean;
+var
+  I: Integer;
+begin
+  I := 1;
+  while (I <= Length(S)) and (S[I] >= '0') and (S[I] <= '9') do
+    I := I + 1;
+  Result := I > 1;
+  if Result then begin
+    N := StrToInt(Copy(S, 1, I - 1));
+    Delete(S, 1, I - 1);
+  end;
+end;
+
+{ A number that sorts like the version, as update.ps1's Get-VersionKey: v1.4.0-pre.5 before
+  v1.4.0-pre.12 before v1.4.0. -1 for anything that isn't a version. }
+function VersionKey(V: String): Int64;
+var
+  Major, Minor, Patch, Pre, Stable: Integer;
+  Key: Int64;
+begin
+  Result := -1;
+  V := Trim(V);
+  if (Length(V) > 0) and ((V[1] = 'v') or (V[1] = 'V')) then
+    Delete(V, 1, 1);
+  if not TakeNumber(V, Major) or (Copy(V, 1, 1) <> '.') then Exit;
+  Delete(V, 1, 1);
+  if not TakeNumber(V, Minor) or (Copy(V, 1, 1) <> '.') then Exit;
+  Delete(V, 1, 1);
+  if not TakeNumber(V, Patch) then Exit;
+  Stable := 1;
+  Pre := 0;
+  if Copy(V, 1, 5) = '-pre.' then begin
+    Delete(V, 1, 5);
+    if not TakeNumber(V, Pre) then Exit;
+    Stable := 0;
+  end;
+  Key := Major;
+  Key := ((Key * 1000 + Minor) * 1000 + Patch) * 10 + Stable;
+  Result := Key * 1000000 + Pre;
+end;
+
 function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  Raw: AnsiString;
+  Installed: String;
+  Attempt: Integer;
 begin
   Result := '';
-  if not IsAppFolder(ExpandConstant('{app}')) then begin
-    Result := 'YapTracker installs only into a folder YapTracker\app, not ' + ExpandConstant('{app}') + '.';
+  AppPath := RemoveBackslash(ExpandConstant('{app}'));
+  OldPath := Root('') + '\app.old';
+  if not IsAppFolder(AppPath) then begin
+    Result := 'YapTracker installs only into a folder YapTracker\app, not ' + AppPath + '.';
     Exit;
+  end;
+  { Never a step back by itself, like update.ps1: an old setup.exe left in Downloads. }
+  if LoadStringFromFile(AppPath + '\release.txt', Raw) then begin
+    Installed := Trim(String(Raw));
+    if (VersionKey(Installed) > VersionKey('{#AppVersion}')) and
+       (SuppressibleMsgBox('YapTracker ' + Installed + ' is installed, newer than this setup ({#AppVersion}). ' +
+         'Put the older one in its place anyway?', mbConfirmation, MB_YESNO or MB_DEFBUTTON2, IDNO) <> IDYES) then begin
+      Result := 'Kept YapTracker ' + Installed + ': it is newer than this setup ({#AppVersion}).';
+      Exit;
+    end;
   end;
   LookAround;
   CloseYapTracker;
+  { The old app goes aside, not away (update.ps1 swaps the same way): a cancelled or failed
+    setup puts it back (DeinitializeSetup), and no file of the old version stays in the new one. }
+  if DirExists(OldPath) then
+    DelTree(OldPath, True, True, True);
+  if DirExists(AppPath) then begin
+    { WebView2's helpers can hold the folder for a moment after the app is gone. }
+    for Attempt := 1 to 20 do begin
+      if RenameFile(AppPath, OldPath) then Break;
+      Sleep(500);
+    end;
+    if DirExists(AppPath) then begin
+      Result := 'Couldn''t move the old YapTracker in ' + AppPath + ' aside. Is it still running? Close it and try again.';
+      Exit;
+    end;
+    Moved := True;
+  end;
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
 begin
-  { The installed version, where update.ps1 looks for it. }
-  if CurStep = ssPostInstall then
-    SaveStringToFile(ExpandConstant('{app}\release.txt'), 'v{#AppVersion}' + #13#10, False);
+  if CurStep = ssPostInstall then begin
+    { The installed version, where update.ps1 looks for it. }
+    SaveStringToFile(AppPath + '\release.txt', 'v{#AppVersion}' + #13#10, False);
+    Done := True;
+    if Moved then
+      DelTree(OldPath, True, True, True);
+  end;
+end;
+
+procedure DeinitializeSetup;
+begin
+  { Cancelled or failed after the old app went aside: Inno took its own files back, the old app
+    goes back in place. }
+  if Moved and not Done then begin
+    if DirExists(AppPath) then
+      DelTree(AppPath, True, True, True);
+    RenameFile(OldPath, AppPath);
+  end;
 end;
