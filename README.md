@@ -40,7 +40,7 @@ irm https://raw.githubusercontent.com/6uhrmittag/Overwatch-YapTracker/main/tools
 powershell -ExecutionPolicy Bypass -File update.ps1
 ```
 
-The app goes to `%LOCALAPPDATA%\YapTracker\app` and is replaced on every update. Your data in `%LOCALAPPDATA%\YapTracker\data` is never touched. Run `update.ps1` again whenever you want the newest build; it closes YapTracker first and starts it again afterwards. `-Force` reinstalls, `-NoStart` skips the start, `-PreRelease` gets the newest test version. The saved `update.ps1` keeps itself current: if the newest release has a newer one, it saves that over itself and runs it. Afterwards it lists what's new since the version you had. YapTracker opens where you left it (screen, place, size, maximised), also after an update; **Settings → About → Reset window position** brings it back if it's ever out of reach.
+The app goes to `%LOCALAPPDATA%\YapTracker\app` and is replaced on every update. Your data in `%LOCALAPPDATA%\YapTracker\data` is never touched. Run `update.ps1` again whenever you want the newest build; it closes YapTracker first and starts it again afterwards. `-Force` reinstalls (a missing `YapTracker.exe` goes back in without it), `-NoStart` skips the start, `-PreRelease` gets the newest test version. The saved `update.ps1` keeps itself current: if the newest release has a newer one, it saves that over itself and runs it. Afterwards it lists what's new since the version you had. YapTracker opens where you left it (screen, place, size, maximised), also after an update; **Settings → About → Reset window position** brings it back if it's ever out of reach.
 
 Both ways install into the same place, so each one updates what the other installed. YapTracker shows up in the **Start menu** (kept up to date on every update) and gets a **desktop icon** the first time (delete it and it stays gone; `-NoDesktopIcon` skips it).
 
@@ -61,6 +61,19 @@ Stable releases (v1.0.0, v1.1.0, ...) are builds that already ran through a real
 ### "Windows protected your PC" / Defender warnings
 
 YapTracker isn't code-signed (a certificate costs money every year), so Windows doesn't know the file yet. When you run the setup.exe (or YapTracker the first time), SmartScreen may say **Windows protected your PC**: click **More info → Run anyway**. Defender occasionally flags apps packed with PyInstaller as suspicious, too. If you'd rather check before allowing it: the code is all here, and every release is built by [GitHub Actions](.github/workflows/ci.yml) from the commit it names, not on anyone's PC.
+
+**If Defender removed YapTracker.exe** (YapTracker won't start, the file is gone from `%LOCALAPPDATA%\YapTracker\app`):
+
+1. **Windows Security → Virus & threat protection → Protection history**, open the YapTracker entry, then **Actions → Allow on device**.
+2. So it doesn't happen again: **Virus & threat protection settings → Manage settings → Exclusions → Add an exclusion → Folder**, and pick `%LOCALAPPDATA%\YapTracker\app`.
+3. Reinstall (your data stays):
+
+   ```
+   irm https://raw.githubusercontent.com/6uhrmittag/Overwatch-YapTracker/main/tools/update.ps1 -OutFile "$env:LOCALAPPDATA\YapTracker\update.ps1"
+   powershell -ExecutionPolicy Bypass -File "$env:LOCALAPPDATA\YapTracker\update.ps1" -Force -PreRelease
+   ```
+
+   `-PreRelease` puts the newest test version back. On stable releases, leave it out.
 
 ## Calibration
 
