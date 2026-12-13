@@ -42,6 +42,8 @@ dev = [
     "ruff>=0.6",
     # types checked in CI for the pure modules first (#311)
     "mypy>=2",
+    # packaging/exe_meta.py checks the built exe (#738); PyInstaller brings it on Windows too
+    "pefile>=2024; sys_platform == 'win32'",
 ]
 
 [project.scripts]

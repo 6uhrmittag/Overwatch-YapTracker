@@ -1,13 +1,17 @@
 # PyInstaller spec: one-folder Windows app in dist/YapTracker/.
 # Build (Windows, from the repo root): pyinstaller --noconfirm packaging/yaptracker.spec
 import shutil
+import sys
 from importlib.metadata import distributions
 from pathlib import Path
 
 import nicegui
 from PyInstaller.utils.hooks import collect_data_files, collect_submodules
 
-ROOT = Path(SPECPATH).parent  # SPECPATH is injected by PyInstaller
+sys.path.insert(0, SPECPATH)  # SPECPATH (this folder) is injected by PyInstaller
+from exe_meta import app_version, version_info  # noqa: E402
+
+ROOT = Path(SPECPATH).parent
 SRC = ROOT / "src"
 
 a = Analysis(
@@ -35,8 +39,11 @@ exe = EXE(
     name="YapTracker",
     console=False,
     icon=str(SRC / "yaptracker" / "ui" / "static" / "yaptracker.ico"),
+    # Who made it and which version (#738): an exe without one looks like packed malware.
+    version=version_info(app_version()),
+    upx=False,  # UPX-packed exes are flagged far more often (#738): keep it off
 )
-coll = COLLECT(exe, a.binaries, a.datas, name="YapTracker")
+coll = COLLECT(exe, a.binaries, a.datas, upx=False, name="YapTracker")
 
 # Licenses next to the exe: ours, the notices, and every bundled package's own license files.
 APP = Path(DISTPATH) / "YapTracker"  # DISTPATH is injected by PyInstaller
