@@ -169,6 +169,7 @@ jobs:
             "tests/test_cpu_parts.py"
             "tests/test_images.py"
             "tests/test_ocr_child.py"
+            "tests/test_exe_meta.py"
           ) | Where-Object { Test-Path $_ }
           pytest $tests -v
 
@@ -195,10 +196,39 @@ jobs:
           if (-not $stable -and "${{ github.event_name }}" -eq "pull_request") { $version += "+pr${{ github.event.number }}" }
           Set-Content src/yaptracker/_version.py "__version__ = `"$version`""
           "VERSION=$version" >> $env:GITHUB_ENV
+          # The exe's numeric version: 1.4.0-pre.900+pr12 -> 1.4.0.900, a stable 1.4.0 -> 1.4.0.0
+          # (setup.exe's, and the check on YapTracker.exe's, #738)
+          $build = if ($version -match '-pre\.(\d+)') { $Matches[1] } else { '0' }
+          $numeric = ($version -replace '[-+].*$', '') + ".$build"
+          "FILE_VERSION=$numeric" >> $env:GITHUB_ENV
           "version=$version" >> $env:GITHUB_OUTPUT
       - *python
       - *venv-cache
       - *venv
+      - name: PyInstaller with its bootloader built here, not the prebuilt one (#738)
+        # Defender's machine learning flagged YapTracker.exe: the bootloader prebuilt in
+        # PyInstaller's wheel is in lots of malware too. The pinned version from source instead,
+        # its bootloader compiled with the runner's MSVC; the install step below keeps it. Taken
+        # out of the cached virtualenv first: that one may hold the wheel's.
+        env:
+          PYINSTALLER_COMPILE_BOOTLOADER: "1"
+        run: |
+          $pin = Select-String packaging/constraints.txt -Pattern '^pyinstaller==(\S+)'
+          if (-not $pin) { throw 'no pyinstaller== in packaging/constraints.txt' }
+          $pin = $pin.Matches[0].Groups[1].Value
+          $runw = 'PyInstaller/bootloader/Windows-64bit-intel/runw.exe'
+          python -m pip download --no-deps --only-binary=:all: --platform win_amd64 -d "$env:RUNNER_TEMP/wheel" "pyinstaller==$pin"
+          if ($LASTEXITCODE) { throw "couldn't download PyInstaller $pin's wheel" }
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $wheel = [IO.Compression.ZipFile]::OpenRead((Get-Item "$env:RUNNER_TEMP/wheel/*.whl").FullName)
+          try { $prebuilt = (Get-FileHash -InputStream $wheel.GetEntry($runw).Open()).Hash } finally { $wheel.Dispose() }
+          python -m pip uninstall -y pyinstaller
+          if ($LASTEXITCODE) { throw "couldn't uninstall PyInstaller" }
+          python -m pip install --no-cache-dir --no-binary=pyinstaller pyinstaller -c packaging/constraints.txt
+          if ($LASTEXITCODE) { throw "couldn't build PyInstaller $pin from source" }
+          $ours = (Get-FileHash ".venv/Lib/site-packages/$runw").Hash
+          if ($ours -eq $prebuilt) { throw "runw.exe is still the one prebuilt in the wheel ($prebuilt)" }
+          "runw.exe built here: $ours (the wheel's: $prebuilt)"
       - *install-app
       - name: Installed versions (exactly packaging/constraints.txt, #309)
         run: pip freeze
@@ -208,6 +238,10 @@ jobs:
         if: github.event_name != 'pull_request'
         run: python tools/capture_cost.py --seconds 5
       - run: pyinstaller --noconfirm packaging/yaptracker.spec
+      - name: YapTracker.exe says who made it and isn't packed like malware (#738)
+        # a promote build of a commit from before #738 has neither the version resource nor the check
+        if: hashFiles('packaging/exe_meta.py') != ''
+        run: python packaging/exe_meta.py dist/YapTracker/YapTracker.exe $env:VERSION $env:FILE_VERSION
       - name: Licenses ship with the app
         run: |
           foreach ($f in 'LICENSE', 'THIRD_PARTY_NOTICES.md', 'licenses/nicegui') {
@@ -268,10 +302,7 @@ jobs:
             choco install innosetup -y --no-progress
             if ($LASTEXITCODE) { throw "couldn't install Inno Setup" }
           }
-          # The exe's numeric version: 1.4.0-pre.900+pr12 -> 1.4.0.900, a stable 1.4.0 -> 1.4.0.0
-          $build = if ($env:VERSION -match '-pre\.(\d+)') { $Matches[1] } else { '0' }
-          $numeric = ($env:VERSION -replace '[-+].*$', '') + ".$build"
-          & $iscc /Qp "/DAppVersion=$env:VERSION" "/DFileVersion=$numeric" packaging/yaptracker.iss
+          & $iscc /Qp "/DAppVersion=$env:VERSION" "/DFileVersion=$env:FILE_VERSION" packaging/yaptracker.iss
           if ($LASTEXITCODE) { throw "ISCC failed with $LASTEXITCODE" }
           $file = "YapTracker-$env:VERSION-setup.exe"
           if (-not (Test-Path "dist/$file")) { throw "dist/$file missing" }
@@ -365,6 +396,15 @@ jobs:
             Get-Process YapTracker -ErrorAction SilentlyContinue | Stop-Process -Force
             Remove-ItemProperty $run -Name YapTracker -ErrorAction SilentlyContinue
           }
+      - name: SHA-256 for a false-positive report (#738)
+        # Microsoft's form (microsoft.com/wdsi/filesubmission) asks for each file's SHA-256
+        env:
+          SETUP: ${{ steps.setup.outputs.file }}
+        run: |
+          $files = @('dist/YapTracker/YapTracker.exe') + @(if ($env:SETUP) { "dist/$env:SETUP" })
+          $lines = foreach ($f in $files) { '{0}  {1}' -f (Get-FileHash $f).Hash.ToLower(), (Split-Path $f -Leaf) }
+          $lines
+          @('### SHA-256', '```') + $lines + @('```') | Add-Content $env:GITHUB_STEP_SUMMARY
       - uses: actions/upload-artifact@v7
         with:
           name: YapTracker-${{ env.VERSION }}-win64
@@ -409,6 +449,10 @@ jobs:
           gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls" --jq '.[0] // null' > pr.json
           python3 tools/release_notes.py --pr pr.json --repo "$GITHUB_REPOSITORY" --tag "v$VERSION" \
             --previous "$previous" --subject "$(git log -1 --format=%s)" > notes.md
+          # For a false-positive report to a virus scanner (#738). No "- " lines: a stable
+          # release's notes collect those from the test versions.
+          { echo; echo "SHA-256:"; echo '```'; (cd app && sha256sum YapTracker.exe)
+            if [ -n "$SETUP" ]; then sha256sum "$SETUP"; fi; echo '```'; } >> notes.md
           cat notes.md
           files=("YapTracker-$VERSION-win64.zip")
           [ -n "$SETUP" ] && files+=("$SETUP")  # the setup.exe next to the zip (#44)

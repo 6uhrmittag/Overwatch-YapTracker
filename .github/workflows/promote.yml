@@ -132,6 +132,9 @@ jobs:
           gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100" > releases.json
           python3 tools/release_notes.py --stable "$VERSION" --from "$PRE" --releases releases.json \
             --repo "$GITHUB_REPOSITORY" > notes.md
+          # For a false-positive report to a virus scanner (#738), as in every test version's notes
+          { echo; echo "SHA-256:"; echo '```'; (cd app && sha256sum YapTracker.exe)
+            if [ -n "$SETUP" ]; then sha256sum "$SETUP"; fi; echo '```'; } >> notes.md
           cat notes.md
       - name: Publish
         run: |
