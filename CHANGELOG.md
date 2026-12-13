@@ -4,6 +4,10 @@ What changed in YapTracker, newest first, in plain words. Every merge is a pre-r
 
 ## v1.4: on the way to v1.4.0
 
+### 2026-12-13 · Fewer false virus alarms (#738)
+- YapTracker.exe now says who made it and which version it is (right-click → Properties → Details).
+- Behind the scenes: its start-up part is built by us instead of the one shared by every PyInstaller app, so Windows Defender is less likely to take it for malware.
+
 ### 2026-12-13 · Look who's back: hover a face to see what they said last time (#740)
 - Hover a face in "Look who's back!" (Nope faces too): their last 3 typed lines from earlier matches, newest first, each with its day. Nothing from this match, no callouts.
 - The card that opens on a click shows the same lines above "Open profile".
