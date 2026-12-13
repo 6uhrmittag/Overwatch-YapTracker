@@ -562,6 +562,17 @@ class Store:
         )
         return [Message(*row) for row in rows]
 
+    def earlier_lines(
+        self, player_id: int, match_id: int | None, limit: int = 3
+    ) -> list[tuple[str, float]]:
+        """(text, time) of their last typed lines before this match, newest first: what the
+        familiar-face card quotes (#740). Same rules as the profile and met_before."""
+        return self._read(
+            "SELECT text, ts FROM live_messages WHERE player_id = ? AND hero IS NULL "
+            "AND match_id IS NOT ? ORDER BY ts DESC, id DESC LIMIT ?",
+            (player_id, match_id, limit),
+        )
+
     def player_heroes(self, player_id: int) -> list[str]:
         """The heroes their callouts named, most used first ("Seen as Kiriko, Lucio", #182)."""
         rows = self._read(

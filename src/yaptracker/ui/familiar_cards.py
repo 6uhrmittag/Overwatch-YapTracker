@@ -3,7 +3,8 @@
 The strip never changes its height (empty, it says what will show up), so the chat never moves;
 loud by colour and one pulse, not by size. Chips stay for the match and clear themselves when
 the next one starts: nothing to click in a match. A chip opens the full card as a popover
-(Esc or a click outside closes it). Nope players get a red chip in the same strip.
+(Esc or a click outside closes it). Nope players get a red chip in the same strip. Hovering a chip
+shows their last typed lines from earlier matches (#740); the card shows them too.
 """
 
 from collections.abc import Callable
@@ -17,6 +18,7 @@ from yaptracker.ui.components import button, count, spicy_mark, sticker, when
 
 CHIPS = 3  # more than fit -> a "+N" chip with the rest
 EMPTY = "Familiar faces show up here."
+NO_LINES = "No earlier lines."
 
 
 class FacesStrip:
@@ -64,8 +66,32 @@ class FacesStrip:
             ui.label(f"last seen {when(card.last_met)}").classes("yt-face-chip-meta")
             if card.note:
                 ui.label(f"“{card.note}”").classes("yt-face-chip-meta yt-face-chip-note")
-            with popover(chip):
+            tip = _tip(card)
+            with popover(chip) as menu:
                 face_card(card, lambda: self._on_open(card.player_id))
+            menu.on_value_change(lambda e: tip.run_method("hide") if e.value else None)
+
+
+def _tip(card: Card) -> ui.tooltip:
+    """Hover a chip: what they said last time, without a click (#740). Above the chip, so the
+    card that opens below on a click doesn't cover it; it goes when the card opens."""
+    tip = ui.tooltip().props("anchor='top middle' self='bottom middle'")
+    tip.props["delay"] = 300  # ms: moving across the strip doesn't flash tooltips (a number)
+    with tip.classes("yt-said-tip").mark("face-tip"):
+        ui.label(f"Last seen {when(card.last_met)}").classes("yt-said-head")
+        said_before(card)
+    return tip
+
+
+def said_before(card: Card) -> None:
+    """Their last typed lines before this match, newest first, one row each with its day (#740)."""
+    with ui.element("div").classes("yt-said").mark("face-lines"):
+        if not card.lines:
+            ui.label(NO_LINES).classes("yt-said-none")
+        for text, ts in card.lines:
+            with ui.element("div").classes("yt-said-row"):
+                ui.label(f"“{text}”").classes("yt-said-text")
+                ui.label(when(ts)).classes("yt-said-day")
 
 
 def popover(anchor: ui.element | None) -> ui.menu:
@@ -86,6 +112,7 @@ def face_card(card: Card, on_open: Callable[[], None]) -> None:
             with ui.element("div").classes("yt-grow"):
                 ui.label(card.name).classes("yt-face-name yt-face-name--small")
                 ui.label(f"{met} · “{card.note}”" if card.note else met).classes("yt-meta")
+                said_before(card)
             sticker("avoid")
         face.on("click", on_open)
         return
@@ -107,6 +134,7 @@ def face_card(card: Card, on_open: Callable[[], None]) -> None:
                 ui.label(f"“{card.note}”").classes("yt-face-note")
             if card.spicy:
                 _heads_up(card)
+            said_before(card)
             with ui.element("div").classes("yt-row"):
                 button("Open profile", on_open, "primary").mark("face-open")
 
