@@ -4,6 +4,11 @@ What changed in YapTracker, newest first, in plain words. Every merge is a pre-r
 
 ## v1.4: on the way to v1.4.0
 
+### 2026-12-13 · Look who's back: hover a face to see what they said last time (#740)
+- Hover a face in "Look who's back!" (Nope faces too): their last 3 typed lines from earlier matches, newest first, each with its day. Nothing from this match, no callouts.
+- The card that opens on a click shows the same lines above "Open profile".
+- Nothing typed before (only callouts): it says "No earlier lines."
+
 ### 2026-12-13 · A missing YapTracker.exe goes back in (#737)
 - If Windows Defender (or anything else) took `YapTracker.exe` away, `update.ps1` installs it again, even though the version looks current. On a test version you get the newest test version back, not the stable one.
 - The setup.exe puts a missing `YapTracker.exe` back, too, also over a newer version's leftovers.
