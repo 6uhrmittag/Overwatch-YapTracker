@@ -2,6 +2,7 @@
 it stays for the match and clears itself when the next one starts."""
 
 import pytest
+from nicegui import ui
 from nicegui.testing import User, user_simulation
 
 from yaptracker import config, runtime
@@ -11,6 +12,7 @@ from yaptracker.matches import MatchTracker
 from yaptracker.pause import Pause
 from yaptracker.store.repo import Store
 from yaptracker.ui import shell
+from yaptracker.ui.components import when
 
 
 class Clock:
@@ -187,3 +189,83 @@ def test_the_tidy_up_of_an_older_match_doesnt_card_a_player_twice(store):
     faces.heard(pid, older, after=True)  # the tidy-up, in between
     assert faces.heard(pid, now) is None
     assert faces.heard(pid, older, after=True) is None
+
+
+def test_earlier_lines_newest_first_three_typed_lines_from_earlier_matches(store):
+    """#740: what the card quotes. Made-up lines only."""
+    session = store.start_session(1.0)
+    pid = store.add_player("NoodleBonk", 1.0)
+    old, older = store.start_match(session, 10.0, "gap"), store.start_match(session, 5.0, "gap")
+    now = store.start_match(session, 100.0, "heroselect")
+
+    def said(ts, text, match, hero=None):
+        return store.add_message(ts=ts, channel="team" if hero else "match", text=text,
+                                 match_id=match, speaker_raw="NoodleBonk", player_id=pid,
+                                 hero=hero)  # fmt: skip
+
+    assert store.earlier_lines(pid, now) == []  # nothing yet
+    said(6.0, "wahoo", older)
+    said(7.0, "who took my health pack", older)
+    said(11.0, "Group up!", old, hero="Lucio")  # a callout: not something they typed
+    said(12.0, "gg go next", old)
+    gone = said(13.0, "oops wrong chat", old)
+    store.delete_message(gone, 14.0)  # deleted by hand: gone here too
+    said(101.0, "hi again", now)  # this match: the chat shows it already
+    assert store.earlier_lines(pid, now) == [
+        ("gg go next", 12.0),
+        ("who took my health pack", 7.0),
+        ("wahoo", 6.0),
+    ]
+    said(12.0, "same second, read later", old)
+    assert [t for t, _ in store.earlier_lines(pid, now)] == [
+        "same second, read later",
+        "gg go next",
+        "who took my health pack",
+    ]  # three at most, newest first
+    assert len(store.earlier_lines(pid, now, limit=1)) == 1
+    other = store.add_player("Pebble", 1.0)
+    store.add_message(ts=50.0, channel="team", text="Need healing!", match_id=old,
+                      speaker_raw="Pebble", player_id=other, hero="Kiriko")  # fmt: skip
+    assert store.earlier_lines(other, now) == []  # only callouts: "No earlier lines."
+
+
+def test_the_card_carries_their_earlier_lines(store):
+    pid, now = met(store, "NoodleBonk", 2)
+    store.add_message(ts=101.0, channel="match", text="hi again", match_id=now,
+                      speaker_raw="NoodleBonk", player_id=pid)  # fmt: skip
+    card = FamiliarFaces(store, clock=Clock()).heard(pid, now)
+    assert card.lines == (("gg", 11.0), ("gg", 10.0))  # not "hi again": that's this match
+
+
+def labels(user: User, marker: str) -> list[list[str]]:
+    """The texts in each element with that marker, in order."""
+    found = sorted(user.find(marker=marker).elements, key=lambda e: e.id)
+    return [[e.text for e in el.descendants() if isinstance(e, ui.label)] for el in found]
+
+
+async def test_hover_a_chip_for_their_last_lines_the_card_has_them_too(
+    user: User, store, monkeypatch
+):
+    """#740: a tooltip on each chip (Nope too), opening after 300 ms; the same lines in the card;
+    "No earlier lines." when they only ever used callouts."""
+    config.save_setup_state("done")
+    faces = FamiliarFaces(store)
+    monkeypatch.setattr(runtime, "store", store)
+    monkeypatch.setattr(runtime, "familiar", faces)
+    await user.open("/")
+    quiet, now = met(store, "Pebble", 0)
+    switch = store.start_match(store.start_session(1.0), 50.0, "gap")
+    store.add_message(ts=50.0, channel="team", text="Need healing!", match_id=switch,
+                      speaker_raw="Pebble", player_id=quiet, hero="Kiriko")  # fmt: skip
+    faces.heard(quiet, now)
+    nope, _ = met(store, "gremlin.exe", 1, "avoid")
+    faces.heard(nope, now)
+    await user.should_see(marker="face-avoid-chip")
+    tips = user.find(marker="face-tip").elements
+    assert len(tips) == 2 and all(t.props["delay"] == 300 for t in tips)
+    gg = ["“gg”", when(10.0)]  # the line and its day
+    in_tips = labels(user, "face-tip")  # newest chip first: the Nope, then Pebble
+    assert [tip[1:] for tip in in_tips] == [gg, ["No earlier lines."]]
+    assert [tip[0] for tip in in_tips] == [f"Last seen {when(10.0)}", f"Last seen {when(50.0)}"]
+    in_cards = labels(user, "face-lines")  # in the tooltips and in both cards
+    assert sorted(in_cards) == sorted([gg, gg, ["No earlier lines."], ["No earlier lines."]])

@@ -32,6 +32,7 @@ class Card:
     spicy: int = 0  # flagged lines before this match: a heads-up, never a verdict (#77)
     after: bool = False  # heard when the match was read afterwards: "Look who was there!" (#335)
     match_id: int | None = None  # where they were heard: still being read, the card says (#502)
+    lines: tuple[tuple[str, float], ...] = ()  # (text, time) of their last typed lines (#740)
 
 
 class FamiliarFaces:
@@ -101,5 +102,6 @@ def card_for(
         return None
     matches, yaps, last_met, spicy = store.met_before(player_id, match_id)
     note = (player.notes or "").strip().splitlines()
+    lines = tuple(store.earlier_lines(player_id, match_id))  # (#740)
     return Card(player_id, player.display_name, player.verdict, note[0] if note else "", matches,
-                yaps, last_met, shown_at, spicy, after, match_id)  # fmt: skip
+                yaps, last_met, shown_at, spicy, after, match_id, lines=lines)  # fmt: skip

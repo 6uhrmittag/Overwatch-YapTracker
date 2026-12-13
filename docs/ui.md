@@ -172,11 +172,14 @@ and an Overwatch icon YapTracker knows shows as its emoji (`glyphs.EMOJI`).
   in with one orange pulse (none with reduced motion). More than three → a "+N" chip. Empty, it
   says "Familiar faces show up here." Nope players get a red chip in the same strip. Narrow
   window: name + sticker only. No "Got it": chips stay for the match and clear themselves when
-  the next one starts; nothing in a match needs a click.
+  the next one starts; nothing in a match needs a click. **Hovering a chip** (after ~300 ms, so
+  moving across the strip doesn't flash) shows a tooltip above it: "Last seen …" and their last
+  3 typed lines from earlier matches, newest first, one row each cut with "…", each with its day
+  (#740); no callouts, nothing from this match. None: "No earlier lines."
 - **Familiar-face card:** the full card, opened from a chip as a popover (Esc or a click outside
   closes it): orange banner "LOOK WHO'S BACK!", name, verdict sticker, "Last seen … · N matches
-  together · N yaps", first line of notes as a quote, *Open profile*. Nope players: a compact
-  card with a red border.
+  together · N yaps", first line of notes as a quote, the same last 3 lines as the chip's
+  tooltip (#740), *Open profile*. Nope players: a compact card with a red border, the lines too.
 - **Keycap chip:** small dark rounded label, e.g. `Ctrl Alt F`. Only shown when the user set that hotkey: none are set by default (#328).
 - **Yap-o-meter:** striped orange bar, levels *Silent type · Casual yapper ·
   Certified yapper · Yap lord* (by yaps per match, thresholds are a detail).

@@ -282,6 +282,16 @@ html, body { background: var(--yt-night); }
   .yt-sticker--mini svg { width: 12px; height: 12px; }
   .yt-face-pop { width: min(440px, calc(100vw - 32px)); background: transparent; box-shadow: none; overflow: visible; }
   .yt-face-pop .yt-face { margin: 6px 0; animation: none; }
+  /* their last lines (#740): in the chip's hover tooltip and in the card; one row each, cut with … */
+  .yt-said { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+  .yt-said-row { display: flex; align-items: baseline; gap: 12px; min-width: 0; }
+  .yt-said-text { flex: 1 1 auto; min-width: 0; font-family: var(--yt-chat-font); color: var(--yt-text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .yt-said-day { flex: none; font-size: 12px; font-weight: 700; color: var(--yt-muted); white-space: nowrap; }
+  .yt-said-none { color: var(--yt-muted); font-style: italic; }
+  .yt-said-tip.q-tooltip { width: min(360px, calc(100vw - 32px)); padding: 10px 12px; border-radius: 12px; border: 2px solid var(--yt-line-strong); background: var(--yt-panel-raised); box-shadow: 0 4px 0 #0b0d12; color: var(--yt-text); font: 600 14px/1.35 var(--yt-body); }
+  .yt-said-head { margin-bottom: 6px; font-size: 12px; font-weight: 800; color: var(--yt-text-soft); text-transform: uppercase; letter-spacing: .5px; }
+  .yt-face .yt-said { padding: 10px 14px; border-radius: 12px; background: var(--yt-panel-inset); font-size: 15px; }
+  .yt-face--avoid .yt-said { margin-top: 8px; padding: 0; background: none; font-size: 14px; }
   /* Sessions (#29) */
   .yt-outcome { padding: 2px 10px; border-radius: 999px; font-size: 12px; font-weight: 800; text-transform: uppercase; }
   .yt-outcome--victory { background: #1c2a22; color: var(--yt-ok); }
