@@ -135,7 +135,6 @@ function Save-WithProgress {
 
 $Repo = '6uhrmittag/Overwatch-YapTracker'
 $AppDir = Join-Path $InstallRoot 'app'
-$ReleaseFile = Join-Path $AppDir 'release.txt'
 
 function ConvertTo-Ascii {
     # Release notes in the console of Windows PowerShell 5.1 (#281): umlauts spelled out, the
@@ -252,6 +251,17 @@ function Test-SameBuild {
     return $Matches[1] -eq ($Installed -replace '^v', '')
 }
 
+function Get-Installed {
+    # What's installed (#737): the version app\release.txt names. Gone: release.txt is there but
+    # YapTracker.exe isn't (a virus scanner took it), so it's a missing install, not the same
+    # version again. Test: that version was a test version, so a test version goes back in.
+    param([string]$Dir)
+    $file = Join-Path $Dir 'release.txt'
+    $tag = if (Test-Path $file) { (Get-Content $file -Raw).Trim() } else { '' }
+    $gone = [bool]$tag -and -not (Test-Path (Join-Path $Dir 'YapTracker.exe'))
+    return [pscustomobject]@{ Tag = $tag; Gone = $gone; Test = $gone -and $tag -match '-pre\.\d+' }
+}
+
 function Stop-YapTracker {
     $running = @(Get-Process -Name 'YapTracker' -ErrorAction SilentlyContinue |
         Where-Object { $_.Path -and $_.Path.StartsWith($AppDir, [StringComparison]::OrdinalIgnoreCase) })
@@ -344,6 +354,17 @@ function Set-WindowsEntries {
     }
 }
 
+# Read before the release is chosen (#737): without its YapTracker.exe the install counts as
+# missing, so neither "already the newest" nor "newer" can skip it, and a test version gets the
+# newest test version again, not a step back to stable.
+$current = Get-Installed $AppDir
+$installed = $current.Tag
+if ($current.Gone) {
+    Write-Host 'YapTracker.exe is missing, installing again.'
+    if ($current.Test) { $PreRelease = $true }
+    $installed = ''
+}
+
 $headers = @{ 'User-Agent' = 'YapTracker-update' }
 if ($env:GITHUB_TOKEN) { $headers['Authorization'] = "Bearer $env:GITHUB_TOKEN" }
 
@@ -383,21 +404,22 @@ if ($replaced) {  # outside the try: if the new one fails, this one must not run
     exit $LASTEXITCODE
 }
 
-$installed = if (Test-Path $ReleaseFile) { (Get-Content $ReleaseFile -Raw).Trim() } else { '' }
 $step = Get-UpdateStep -Release $release -Installed $installed -Listed $listed
 if ($step -eq 'same' -and -not $Force) {
-    Write-Host "YapTracker $installed is already the newest version."
+    $reinstall = if ($PreRelease) { 'update.ps1 -Force -PreRelease' } else { 'update.ps1 -Force' }
+    Write-Host "YapTracker $installed is already the newest version. To reinstall: $reinstall"
     Set-WindowsEntries $installed  # an install from before #317 gets its shortcuts all the same
     exit 0
 }
 if ($step -eq 'newer' -and -not $Force) {
     # A test version later than the newest stable release: never step back by itself (#454, #515).
-    Write-Host "YapTracker $installed is newer than the newest stable release ($($release.tag_name)). Test versions: update.ps1 -PreRelease"
+    Write-Host "YapTracker $installed is newer than the newest stable release ($($release.tag_name)). Test versions: update.ps1 -PreRelease. To reinstall: update.ps1 -Force -PreRelease"
     Set-WindowsEntries $installed
     exit 0
 }
 
-$fresh = -not (Test-Path (Join-Path $AppDir 'YapTracker.exe'))
+# A repair (#737) isn't a first install: the app keeps its "Start with Windows" answer in the data folder.
+$fresh = -not $current.Gone -and -not (Test-Path (Join-Path $AppDir 'YapTracker.exe'))
 New-Item -ItemType Directory -Force -Path $InstallRoot | Out-Null
 # Stage next to the app folder so the final swap is a same-drive rename.
 $staged = Join-Path $InstallRoot 'app.new'

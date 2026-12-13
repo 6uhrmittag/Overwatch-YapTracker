@@ -112,5 +112,22 @@ foreach ($case in @(
 }
 Expect (Get-UpdateStep -Release $afterV1[0] -Installed 'v1.0.0-pre.519' -Listed $afterV1) 'same'  # an older promotion
 
-Write-Host "Bar lines and release choice OK on PowerShell $($PSVersionTable.PSVersion)"
+# A missing YapTracker.exe is a missing install (#737), whatever release.txt says.
+$dir = Join-Path ([IO.Path]::GetTempPath()) ("yt-test-update-" + [guid]::NewGuid())
+New-Item -ItemType Directory -Path $dir | Out-Null
+try {
+    function Show($found) { return "$($found.Tag)|$($found.Gone)|$($found.Test)" }
+    Expect (Show (Get-Installed $dir)) '|False|False'  # nothing installed: a first install
+    Set-Content (Join-Path $dir 'release.txt') 'v1.4.0-pre.884' -Encoding Ascii
+    Expect (Show (Get-Installed $dir)) 'v1.4.0-pre.884|True|True'  # the exe is gone: a test version again
+    Set-Content (Join-Path $dir 'YapTracker.exe') 'exe' -Encoding Ascii
+    Expect (Show (Get-Installed $dir)) 'v1.4.0-pre.884|False|False'
+    Remove-Item (Join-Path $dir 'YapTracker.exe')
+    Set-Content (Join-Path $dir 'release.txt') 'v1.3.0' -Encoding Ascii
+    Expect (Show (Get-Installed $dir)) 'v1.3.0|True|False'  # a stable one: stable again
+} finally {
+    Remove-Item -Recurse -Force $dir
+}
+
+Write-Host "Bar lines, release choice and missing exe OK on PowerShell $($PSVersionTable.PSVersion)"
 

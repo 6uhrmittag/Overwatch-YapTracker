@@ -99,7 +99,10 @@ var
 procedure LookAround;
 begin
   if Known then Exit;
-  Fresh := not FileExists(AddBackslash(WizardDirValue) + 'YapTracker.exe');
+  { Only the exe gone (a virus scanner took it, #737) is a repair, not a first install: the app
+    keeps its autostart answer in the data folder. }
+  Fresh := not FileExists(AddBackslash(WizardDirValue) + 'YapTracker.exe') and
+    not FileExists(AddBackslash(WizardDirValue) + 'release.txt');
   IconNew := not RegValueExists(HKCU, 'Software\YapTracker', 'DesktopIconOffered');
   Known := True;
 end;
@@ -216,8 +219,9 @@ begin
     Result := 'YapTracker installs only into a folder YapTracker\app, not ' + AppPath + '.';
     Exit;
   end;
-  { Never a step back by itself, like update.ps1: an old setup.exe left in Downloads. }
-  if LoadStringFromFile(AppPath + '\release.txt', Raw) then begin
+  { Never a step back by itself, like update.ps1: an old setup.exe left in Downloads. Without
+    YapTracker.exe (#737) there's nothing to keep: it installs. }
+  if FileExists(AppPath + '\YapTracker.exe') and LoadStringFromFile(AppPath + '\release.txt', Raw) then begin
     Installed := Trim(String(Raw));
     if (VersionKey(Installed) > VersionKey('{#AppVersion}')) and
        (SuppressibleMsgBox('YapTracker ' + Installed + ' is installed, newer than this setup ({#AppVersion}). ' +

@@ -63,6 +63,22 @@ jobs:
         run: |
           $out = ./tools/update.ps1 -InstallRoot $env:ROOT -NoStart -NoSelfUpdate 6>&1 | Out-String
           if ($out -notmatch 'already the newest') { throw "expected 'already the newest', got: $out" }
+          if ($out -notmatch 'To reinstall: update\.ps1 -Force') { throw "no reinstall hint, got: $out" }
+      - name: A missing YapTracker.exe is installed again (#737)
+        run: |
+          # release.txt says it's the newest, but a virus scanner took the exe
+          Remove-Item "$env:ROOT\app\YapTracker.exe"
+          $out = ./tools/update.ps1 -InstallRoot $env:ROOT -NoStart -NoSelfUpdate 6>&1 | Out-String
+          if ($out -notmatch 'YapTracker\.exe is missing') { throw "expected a reinstall, got: $out" }
+          if (-not (Test-Path "$env:ROOT\app\YapTracker.exe")) { throw "YapTracker.exe still missing: $out" }
+          # It was a test version: test versions again without -PreRelease, no step back to stable
+          Set-Content "$env:ROOT\app\release.txt" 'v1.4.0-pre.1' -Encoding Ascii
+          Remove-Item "$env:ROOT\app\YapTracker.exe"
+          $out = ./tools/update.ps1 -InstallRoot $env:ROOT -NoStart -NoSelfUpdate 6>&1 | Out-String
+          if ($out -notmatch 'newest YapTracker test version') { throw "expected the newest test version, got: $out" }
+          if (-not (Test-Path "$env:ROOT\app\YapTracker.exe")) { throw "YapTracker.exe still missing: $out" }
+          # Back to the stable release for the next steps (-Force steps back from a test version)
+          ./tools/update.ps1 -InstallRoot $env:ROOT -NoStart -NoSelfUpdate -Force
       - name: An old saved copy replaces itself (#246)
         run: |
           $copy = "$env:RUNNER_TEMP\update.ps1"

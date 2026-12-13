@@ -343,6 +343,14 @@ jobs:
               if ((Get-Content "$root\app\release.txt" -Raw).Trim() -ne 'v99.0.0' -or -not (Test-Path $exe)) { throw 'the newer YapTracker was touched' }
               if (Test-Path "$root\app.old") { throw 'app.old left behind after the refusal' }
             }
+            # The exe gone under a newer release.txt (a virus scanner took it, #737): nothing to keep, it installs
+            if (Select-String -Path packaging/yaptracker.iss -Pattern '#737' -Quiet) {
+              Set-Content "$root\app\release.txt" 'v99.0.0' -Encoding Ascii
+              Remove-Item $exe
+              Install-Silently
+              if (-not (Test-Path $exe)) { throw 'the setup did not put the missing YapTracker.exe back' }
+              if ((Get-Content "$root\app\release.txt" -Raw).Trim() -ne "v$env:VERSION") { throw 'release.txt not renewed' }
+            }
             # What Windows Settings -> Apps -> Uninstall runs
             New-ItemProperty -Path $run -Name YapTracker -Value "`"$exe`" --background" -Force | Out-Null
             $cmd = (Get-ItemProperty $apps).UninstallString
