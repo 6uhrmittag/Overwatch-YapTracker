@@ -4,6 +4,12 @@ What changed in YapTracker, newest first, in plain words. Every merge is a pre-r
 
 ## v1.4: on the way to v1.4.0
 
+### 2026-12-13 · A missing YapTracker.exe goes back in (#737)
+- If Windows Defender (or anything else) took `YapTracker.exe` away, `update.ps1` installs it again, even though the version looks current. On a test version you get the newest test version back, not the stable one.
+- The setup.exe puts a missing `YapTracker.exe` back, too, also over a newer version's leftovers.
+- "Already the newest version" now says how to reinstall anyway: `update.ps1 -Force`.
+- README: what to do when Defender removes YapTracker (allow it, exclude the app folder, reinstall).
+
 ### 2026-12-11 · The setup.exe keeps what works (#44)
 - A cancelled or failed setup puts the YapTracker you had back in place, instead of leaving an empty app folder.
 - An older setup.exe asks before replacing a newer YapTracker (and, run silently, leaves it alone), like `update.ps1`.
