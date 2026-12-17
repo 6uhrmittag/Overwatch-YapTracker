@@ -22,7 +22,7 @@ CHEVRON = (
     '<path d="M6 9l6 6 6-6"/></svg>'
 )
 TOGGLE_HINT = "Everybody who wrote in this match. Give stickers here."
-LEAD = "In the order they first wrote. Click a name for a sticker or a note."
+LEAD = "In the order they first wrote, not you or your crew. Click a name for a sticker or a note."
 EMPTY = "Nobody else wrote yet. Everybody who writes in chat shows up here."
 
 
