@@ -23,7 +23,8 @@ CHEVRON = (
 )
 TOGGLE_HINT = "Everybody who wrote in this match. Give stickers here."
 LEAD = "In the order they first wrote, not you or your crew. Click a name for a sticker or a note."
-EMPTY = "Nobody else wrote yet. Everybody who writes in chat shows up here."
+EMPTY = "Nobody else wrote yet. Everybody who writes in chat shows up here."  # Live
+EMPTY_AFTER = "Nobody else wrote in this match."  # a transcript: the match is over
 
 
 def yap_words(messages) -> str:
@@ -47,7 +48,7 @@ def writers(messages) -> dict[int, int]:
 class WhoWrote:
     """The yap count as a button (made here), and the strip it opens (made by `strip()`)."""
 
-    def __init__(self) -> None:
+    def __init__(self, empty: str = EMPTY) -> None:
         with ui.element("button").classes("yt-wrote-toggle").mark("who-wrote-toggle") as toggle:
             self.count = ui.label("0 yaps").classes("yt-meta").mark("yap-count")
             ui.html(CHEVRON, sanitize=False).classes("yt-wrote-chevron")
@@ -57,12 +58,12 @@ class WhoWrote:
         self._open = False
         self._match: int | None = None
         self._entries: dict[int, dict] = {}  # player id -> its entry, in first-wrote order
-        self._seen = quick_verdict.changes()
+        self._seen, self._empty = quick_verdict.changes(), empty
 
     def strip(self) -> None:
         """The strip, here; hidden until the button opens it."""
         with ui.element("div").classes("yt-wrote yt-hidden").mark("who-wrote") as self._strip:
-            self._lead = ui.label(EMPTY).classes("yt-hint").mark("who-wrote-lead")
+            self._lead = ui.label(self._empty).classes("yt-hint").mark("who-wrote-lead")
             self._row = ui.element("div").classes("yt-wrote-row")
             ui.timer(1.0, self._stickers)  # a sticker given meanwhile, here or in the chat
 
@@ -84,7 +85,7 @@ class WhoWrote:
                 entry["n"].set_text(str(yaps) if yaps else "")
                 said = count(yaps, "yap", "yaps") if yaps else "Only comms wheel lines"
                 entry["el"].props(f'title="{said}. Click for a sticker or a note."')
-        self._lead.set_text(LEAD if found else EMPTY)
+        self._lead.set_text(LEAD if found else self._empty)
 
     def _add(self, pid: int, verdict: str | None) -> dict:
         name = runtime.store.player_name(pid) if runtime.store else None

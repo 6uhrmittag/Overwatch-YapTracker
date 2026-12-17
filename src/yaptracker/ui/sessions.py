@@ -36,7 +36,7 @@ from yaptracker.ui.views import (
     same_callout,
     show_picture,
 )
-from yaptracker.ui.who_wrote import WhoWrote
+from yaptracker.ui.who_wrote import EMPTY_AFTER, WhoWrote
 
 _GAP_WHY = {
     **_WHY,
@@ -313,7 +313,7 @@ def _transcript(match, number: int, back, line_id: int | None = None,
                 f"yt-outcome yt-outcome--{match.outcome}"
             )
         Heart(lambda _: _title(match, number), hearted).show(match.id)  # love it afterwards (#282)
-        who = WhoWrote()  # "80 yaps · 11 yappers": opens who wrote, for stickers (#752)
+        who = WhoWrote(EMPTY_AFTER)  # "80 yaps · 11 yappers": who wrote, for stickers (#752)
         ui.element("div").classes("yt-grow")
         toggle_slot = ui.element("div")  # the Callouts switch (#289)
         again = button("Read again, best quality", lambda: read_again(), "quiet")
