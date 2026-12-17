@@ -226,17 +226,22 @@ def title_map(text: str) -> str | None:
     return game_lists.map_at_start(found[1]) if found else None
 
 
-# DEFEAT reads "DEEEAT" (#744): one wrong letter of its six is 83.3; DRAW's four stay exact (75).
+# DEFEAT reads "DEEEAT" (#744): one wrong letter of its six is 83.3. Only while it still ends in
+# "AT": hero select's side word DEFEND ("DEFENT", "DEFEAD") shows under the title strip.
 OUTCOME_FIRST = 83
 
 
 def _outcome_first(text: str) -> tuple[str, str] | None:
-    """(outcome, what follows it) when the title starts with VICTORY, DEFEAT or DRAW. What
-    follows keeps its digits ("ROUTE 66") and loses its accents, for the map (#744)."""
-    key, letters = game_lists.plain_letters(text).upper(), _letters(text)
+    """(outcome, what follows it) when the title starts with VICTORY, DEFEAT or DRAW. The word
+    on its letters only, as before #744 ("10 VICTORY ..."); what follows keeps its digits
+    ("ROUTE 66") and loses its accents, for the map (#744)."""
+    key = game_lists.plain_letters(text).upper()
+    places = [i for i, ch in enumerate(key) if ch.isalpha()]  # where each letter sits
     for word, outcome in OUTCOMES.items():  # the map name follows the outcome
-        if len(letters) > len(word) + 2 and fuzz.ratio(key[: len(word)], word) >= OUTCOME_FIRST:
-            return outcome, key[len(word) :]
+        head = "".join(key[i] for i in places[: len(word)])
+        need = OUTCOME_FIRST if word == "DEFEAT" and head.endswith("AT") else 85
+        if len(places) > len(word) + 2 and fuzz.ratio(head, word) >= need:
+            return outcome, key[places[len(word) - 1] + 1 :]
     return None
 
 

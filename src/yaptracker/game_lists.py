@@ -130,6 +130,25 @@ def _plain_maps() -> dict[str, str]:
 
 TITLE_MATCH = 85  # a map name at the start of the end screen's title, junk after it (#744)
 SHORT_NAME = 5  # letters: a name this short never fits with a letter lost ("PARA" isn't Paris)
+LOST_LETTERS = 2  # another map's name this much longer may be it with letters lost
+
+
+@cache
+def _inside_another() -> frozenset[str]:
+    """Maps whose letters lie in order in another map's name at most LOST_LETTERS longer: Paris
+    in Paraíso. Read with junk after it, it may be the other one with letters lost (#744)."""
+
+    def inside(short: str, long: str) -> bool:
+        letters = iter(long)
+        return all(ch in letters for ch in short)
+
+    maps = _plain_maps()
+    return frozenset(
+        name
+        for name, own in maps.items()
+        for other in maps.values()
+        if 0 < len(other) - len(own) <= LOST_LETTERS and inside(own, other)
+    )
 
 
 def map_at_start(text: str | None) -> str | None:
@@ -140,6 +159,9 @@ def map_at_start(text: str | None) -> str | None:
     junk, or Paraíso with a letter lost), or at all when the best isn't exact ("PARAIS" is
     Paris with a letter added, or Paraíso with one lost). Then it's none: never a wrong map for
     one letter lost, added or misread (tests/test_end_title_744.py).
+
+    An exact name inside a slightly longer one (_inside_another) counts only with nothing but
+    digits after it: "PARISETOO" is Paris and junk, or Paraíso with two letters lost.
 
     Nothing fits at the start: the whole read, digits left out, at MATCH, as before #744 ("NEPOL",
     "EICHANWOLDE"); none when two maps get there ("PASIS": Paris or Oasis)."""
@@ -156,6 +178,9 @@ def map_at_start(text: str | None) -> str | None:
         read = re.sub(r"\d", "", key)
         close = [name for name, own in _plain_maps().items() if fuzz.ratio(read, own) >= MATCH]
         return close[0] if len(close) == 1 else None
+    after = key[len(_plain_maps()[best]) :]
+    if fits[best] == 100 and best in _inside_another() and after and not after.isdigit():
+        return None
     others = (whole[name] if fits[best] == 100 else fits[name] for name in fits if name != best)
     return None if max(others) >= TITLE_MATCH else best  # two maps fit: no guess
 
