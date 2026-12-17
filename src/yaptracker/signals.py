@@ -209,7 +209,7 @@ def title_end(text: str) -> tuple[bool, str | None]:
         return True, None
     if fuzz.ratio(letters[:14], "SUMMARYREWARDS") >= MATCH:
         return True, None
-    if found := _outcome_first(letters):
+    if found := _outcome_first(text):
         return True, found[0]
     return False, None
 
@@ -221,16 +221,27 @@ def is_potg(letters: str) -> bool:
 
 def title_map(text: str) -> str | None:
     """The map after the outcome in the title strip: "VICTORY ESPERANCA" -> Esperança (#383),
-    matched against the game lists like hero select's."""
-    found = _outcome_first(_letters(text))
-    return game_lists.map_name(found[1]) if found else None
+    junk after it allowed: "VICTORY NEPAL IE MO" -> Nepal (#744)."""
+    found = _outcome_first(text)
+    return game_lists.map_at_start(found[1]) if found else None
 
 
-def _outcome_first(letters: str) -> tuple[str, str] | None:
-    """(outcome, the letters after it) when the title starts with VICTORY, DEFEAT or DRAW."""
+# DEFEAT reads "DEEEAT" (#744): one wrong letter of its six is 83.3. Only while it still ends in
+# "AT": hero select's side word DEFEND ("DEFENT", "DEFEAD") shows under the title strip.
+OUTCOME_FIRST = 83
+
+
+def _outcome_first(text: str) -> tuple[str, str] | None:
+    """(outcome, what follows it) when the title starts with VICTORY, DEFEAT or DRAW. The word
+    on its letters only, as before #744 ("10 VICTORY ..."); what follows keeps its digits
+    ("ROUTE 66") and loses its accents, for the map (#744)."""
+    key = game_lists.plain_letters(text).upper()
+    places = [i for i, ch in enumerate(key) if ch.isalpha()]  # where each letter sits
     for word, outcome in OUTCOMES.items():  # the map name follows the outcome
-        if len(letters) > len(word) + 2 and fuzz.ratio(letters[: len(word)], word) >= 85:
-            return outcome, letters[len(word) :]
+        head = "".join(key[i] for i in places[: len(word)])
+        need = OUTCOME_FIRST if word == "DEFEAT" and head.endswith("AT") else 85
+        if len(places) > len(word) + 2 and fuzz.ratio(head, word) >= need:
+            return outcome, key[places[len(word) - 1] + 1 :]
     return None
 
 
