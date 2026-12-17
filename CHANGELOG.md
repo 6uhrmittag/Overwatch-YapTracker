@@ -4,6 +4,10 @@ What changed in YapTracker, newest first, in plain words. Every merge is a pre-r
 
 ## v1.4: on the way to v1.4.0
 
+### 2026-12-17 · Map known more often (#744)
+- A match whose hero select was too bright to read now gets its map from the end screen far more often: a "DEFEAT" read a little wrong, junk after the map name and maps like Paraíso, Esperança or Route 66 no longer stop it.
+- After a defeat, the result is now read from the end screen's title too, not only from the big banner.
+
 ### 2026-12-13 · Fewer false virus alarms (#738)
 - YapTracker.exe now says who made it and which version it is (right-click → Properties → Details).
 - Behind the scenes: its start-up part is built by us instead of the one shared by every PyInstaller app, so Windows Defender is less likely to take it for malware.
