@@ -5,6 +5,7 @@ nothing is none rather than garbage ("INRONKED ALU9CK"). Never online at runtime
 import json
 import re
 import string
+import unicodedata
 from functools import cache
 from pathlib import Path
 
@@ -114,6 +115,49 @@ def map_name(text: str | None) -> str | None:
         if found := _best(" ".join(words[:n]), lists()["maps"]):
             return found
     return None
+
+
+def plain_letters(text: str) -> str:
+    """Lower-case letters and digits, accents folded instead of dropped: "Grímsvötn" ->
+    "grimsvotn", as the end screen's title reads it (#744). Hero select keeps _letters."""
+    return re.sub(r"[^0-9a-z]", "", unicodedata.normalize("NFKD", text.casefold()))
+
+
+@cache
+def _plain_maps() -> dict[str, str]:
+    return {name: plain_letters(name) for name in lists()["maps"]}
+
+
+TITLE_MATCH = 85  # a map name at the start of the end screen's title, junk after it (#744)
+SHORT_NAME = 5  # letters: a name this short never fits with a letter lost ("PARA" isn't Paris)
+
+
+def map_at_start(text: str | None) -> str | None:
+    """The map a read starts with, whatever junk follows: the end screen's title reads "NEPAL IE
+    MO", "PARAISOETOO", "BUSAN IME SMO" after the outcome (#744). Each name is compared with the
+    read's start at its own length and one letter more or less (a letter lost or added); the
+    best fit wins, unless another map fits too: at its own length ("PARISO..." is Paris and
+    junk, or Paraíso with a letter lost), or at all when the best isn't exact ("PARAIS" is
+    Paris with a letter added, or Paraíso with one lost). Then it's none: never a wrong map for
+    one letter lost, added or misread (tests/test_end_title_744.py).
+
+    Nothing fits at the start: the whole read, digits left out, at MATCH, as before #744 ("NEPOL",
+    "EICHANWOLDE"); none when two maps get there ("PASIS": Paris or Oasis)."""
+    key = plain_letters(text or "")
+    fits: dict[str, float] = {}
+    whole: dict[str, float] = {}
+    for name, own in _plain_maps().items():
+        size = len(own)
+        low = size - 1 if size > SHORT_NAME else size
+        scores = {n: fuzz.ratio(key[:n], own) for n in range(low, size + 2)}
+        fits[name], whole[name] = max(scores.values()), scores[size]
+    best = max(fits, key=lambda name: (fits[name], len(_plain_maps()[name])))
+    if fits[best] < TITLE_MATCH:
+        read = re.sub(r"\d", "", key)
+        close = [name for name, own in _plain_maps().items() if fuzz.ratio(read, own) >= MATCH]
+        return close[0] if len(close) == 1 else None
+    others = (whole[name] if fits[best] == 100 else fits[name] for name in fits if name != best)
+    return None if max(others) >= TITLE_MATCH else best  # two maps fit: no guess
 
 
 def hero(text: str | None) -> str | None:

@@ -209,7 +209,7 @@ def title_end(text: str) -> tuple[bool, str | None]:
         return True, None
     if fuzz.ratio(letters[:14], "SUMMARYREWARDS") >= MATCH:
         return True, None
-    if found := _outcome_first(letters):
+    if found := _outcome_first(text):
         return True, found[0]
     return False, None
 
@@ -221,16 +221,22 @@ def is_potg(letters: str) -> bool:
 
 def title_map(text: str) -> str | None:
     """The map after the outcome in the title strip: "VICTORY ESPERANCA" -> Esperança (#383),
-    matched against the game lists like hero select's."""
-    found = _outcome_first(_letters(text))
-    return game_lists.map_name(found[1]) if found else None
+    junk after it allowed: "VICTORY NEPAL IE MO" -> Nepal (#744)."""
+    found = _outcome_first(text)
+    return game_lists.map_at_start(found[1]) if found else None
 
 
-def _outcome_first(letters: str) -> tuple[str, str] | None:
-    """(outcome, the letters after it) when the title starts with VICTORY, DEFEAT or DRAW."""
+# DEFEAT reads "DEEEAT" (#744): one wrong letter of its six is 83.3; DRAW's four stay exact (75).
+OUTCOME_FIRST = 83
+
+
+def _outcome_first(text: str) -> tuple[str, str] | None:
+    """(outcome, what follows it) when the title starts with VICTORY, DEFEAT or DRAW. What
+    follows keeps its digits ("ROUTE 66") and loses its accents, for the map (#744)."""
+    key, letters = game_lists.plain_letters(text).upper(), _letters(text)
     for word, outcome in OUTCOMES.items():  # the map name follows the outcome
-        if len(letters) > len(word) + 2 and fuzz.ratio(letters[: len(word)], word) >= 85:
-            return outcome, letters[len(word) :]
+        if len(letters) > len(word) + 2 and fuzz.ratio(key[: len(word)], word) >= OUTCOME_FIRST:
+            return outcome, key[len(word) :]
     return None
 
 
