@@ -11,7 +11,9 @@ Shapes seen on real 2560x1440 screenshots (brackets wrap the name, not the chann
   [Name] text                           any other phrase: typed chat, OCR lost the colon
   You have joined a group!              system without a name (_NAMELESS_SYSTEM)
   Name switched to Ashe (was Sierra).   system: a hero switch (#262, hero_switches)
-  [Match] ...                           input line of the open chat box -> ignored
+  Your report was successfully received.  system: the game's answer to a report (#755)
+  [Match] ...                           input line of the open chat box -> ignored; with a
+                                        colon too, where it stands apart under the chat (#755)
 Long messages wrap onto a closer-spaced line without icon; those are joined.
 """
 
@@ -73,6 +75,11 @@ _NAMELESS_SYSTEM = (
     r"\S+'s group wants to stay as a team",
 )
 _SYSTEM_PLAIN = re.compile(r"^(?:" + "|".join(_NAMELESS_SYSTEM) + ")")
+# The game's answer once you've reported a player (#755): a system row of its own, without a
+# name, under the line it came after; also misread ("Vour renort was successfully received").
+# Every reading in Marv's samples is this English one; no German client sample yet.
+REPORT_ANSWER = "Your report was successfully received."
+_ANSWER_SAME = 85  # fuzzy ratio, as for the chat field's hint
 # Comms-wheel callouts that end with an icon (#259; seen in Marv's samples: 👍, the group-up
 # arrows, the fall-back arrow, a health cross). "Hello!" and "Enemy X!" have none.
 ICON_CALLOUTS = frozenset({"thanks!", "group up!", "fall back!", "i need healing!"})
@@ -108,8 +115,35 @@ class ChatLine:
         return reading_quality(self.text, self.confidence)
 
 
+def _answer_ratio(text: str) -> float:
+    from rapidfuzz import fuzz
+
+    plain = " ".join(text.replace(GLYPH, " ").split()).rstrip(".").lower()
+    return fuzz.ratio(plain, REPORT_ANSWER.rstrip(".").lower())
+
+
+def _report_answer(text: str) -> bool:
+    """The game's answer to a report, as all of the row's text (#755)."""
+    return _answer_ratio(text) >= _ANSWER_SAME
+
+
+def _without_report_answer(text: str) -> str:
+    """The row without the report answer OCR read onto its end (#755): "[Bo]: gg Your report
+    was successfully received." is "[Bo]: gg". Only after a line's start with something said:
+    a player who types the sentence said it."""
+    starts = [m.start() for m in re.finditer(r"\S+", text)][1:]  # a word stays before it
+    tails = starts[-len(REPORT_ANSWER.split()) - 1 :]  # its words; OCR may split one
+    ratio, start = max(((_answer_ratio(text[s:]), s) for s in tails), default=(0.0, 0))
+    before = text[:start].rstrip()
+    if ratio < _ANSWER_SAME or not _starts_line(before) or before[-1] in ":：;":
+        return text
+    return before
+
+
 def _starts_line(text: str) -> bool:
     if hero_switches.line(text):  # "Name switched to Ashe (was Sierra)." (#262)
+        return True
+    if _report_answer(text):  # its own row, never a wrap of the line above (#755)
         return True
     return any(p.match(text) for p in (_TYPED, _TYPED_NO_BRACKET, _TYPED_MISREAD, _TYPED_UNREAD,
                                        _COMMS_START, _SYSTEM_NAMED, _SYSTEM_PLAIN,
@@ -163,6 +197,7 @@ def is_input_hint(text: str) -> bool:
 
 
 def _classify(text: str, confidence: float, box: Region) -> ChatLine:
+    text = _without_report_answer(text)  # first: a [Report] link may stand before it
     flagged = bool(_REPORT.search(text))
     text = _REPORT.sub("", text)
     line = ChatLine("unknown", "unknown", text, confidence, box, flagged=flagged)
@@ -205,6 +240,8 @@ def _classify(text: str, confidence: float, box: Region) -> ChatLine:
         return replace(line, kind="system", channel="system", speaker=switch.name, text=text)
     if _SYSTEM_PLAIN.match(text):
         return replace(line, kind="system", channel="system", text=_TRAILING_GLYPH.sub("", text))
+    if _report_answer(text):  # as the game says it, however it was read (#755)
+        return replace(line, kind="system", channel="system", text=REPORT_ANSWER)
     return line
 
 
@@ -214,6 +251,9 @@ def _classify(text: str, confidence: float, box: Region) -> ChatLine:
 WRAP_FROM, WRAP_DOUBT, WRAP_SURE, WRAP_TO = 0.8, 0.95, 1.2, 1.4
 WRAP_ALIGNED = 0.5  # row heights left or right of the row above
 TALL_FRAME = 1.25  # the frame's row height against the two rows' own: above it, no sure wrap
+# The open chat's input field is a box of its own under the chat: its prompt row stood 1.9-2.9
+# row heights under the row above it in 255 real frames, lines 1.2-1.7 under theirs (#755).
+PROMPT_APART = 1.8
 
 
 def _middle(box: Region) -> float:
@@ -291,6 +331,13 @@ def parse(
         for line in group[1:]:
             box = _union(box, line.box)
         parsed = replace(_classify(text, confidence, box), head=group[0].box)
+        # The prompt read with a colon (#755): a typed ":3" ("[Match]  :3"), or the border of a
+        # player card opened over the field. A player called Match, at a line's distance under
+        # the chat or with nothing above to tell, still speaks.
+        if (i and parsed.kind == "message" and parsed.speaker in _PROMPTS
+                and _middle(group[0].box) - _middle(groups[i - 1][-1].box)
+                >= PROMPT_APART * height):  # fmt: skip
+            parsed = replace(parsed, kind="input")
         # Said nothing yet: "Name (Hero) to Other (Hero):" before its next row shows up, or
         # "[Name]:" with the rest unread. Not a line until a read has its text (#424).
         empty = parsed.kind in ("message", "comms") and not parsed.text.strip()
