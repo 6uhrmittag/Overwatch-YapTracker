@@ -323,7 +323,7 @@ def parse(
         else:
             groups.append([line])
 
-    result = []
+    result: list[ChatLine] = []
     for i, group in enumerate(groups):
         text = " ".join(line.text for line in group)
         confidence = min(line.confidence for line in group)
@@ -333,10 +333,11 @@ def parse(
         parsed = replace(_classify(text, confidence, box), head=group[0].box)
         # The prompt read with a colon (#755): a typed ":3" ("[Match]  :3"), or the border of a
         # player card opened over the field. A player called Match, at a line's distance under
-        # the chat or with nothing above to tell, still speaks.
+        # the chat or with no chat above to tell (scenery far above), still speaks.
         if (i and parsed.kind == "message" and parsed.speaker in _PROMPTS
                 and _middle(group[0].box) - _middle(groups[i - 1][-1].box)
-                >= PROMPT_APART * height):  # fmt: skip
+                >= PROMPT_APART * height
+                and any(r.kind in ("message", "comms", "system") for r in result)):  # fmt: skip
             parsed = replace(parsed, kind="input")
         # Said nothing yet: "Name (Hero) to Other (Hero):" before its next row shows up, or
         # "[Name]:" with the rest unread. Not a line until a read has its text (#424).
