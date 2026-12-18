@@ -4,7 +4,7 @@ import time
 
 from yaptracker import yapped_ai
 from yaptracker.ui.yapped_people import Extras, Line
-from yaptracker.yapped import Loudest, Person, Yapped
+from yaptracker.yapped import Loudest, Person, Yapped, note_line
 from yaptracker.yapped_ai import Encore, Finale
 
 _HOURS = (120, 40, 6, 0, 0, 0, 0, 0, 0, 0, 10, 14) + (
@@ -45,8 +45,10 @@ def year() -> Yapped:
         cute_lines=603, caps_lines=49, first_yap_id=1, last_yap_id=2,
         yappers_met=1350, returners=72, met_once=1278, reunions=84,
         verdicts=(("avoid", 4), ("friend", 9), ("fun", 51), ("neutral", 4)),
-        podium=(Person(1, "PixelPanda", "friend", 3, 24), Person(2, "TofuTank", "friend", 3, 18),
-                Person(3, "MoiraLisa", "friend", 2, 23)),
+        podium=(Person(1, "PixelPanda", "friend", 3, 24,
+                       note_line("healed me through a whole Junkrat ult\nand then left")),
+                Person(2, "TofuTank", "friend", 3, 18),
+                Person(3, "MoiraLisa", "friend", 2, 23, note_line("says uwu back"))),
         nopes=(Person(4, "SaltShaker", "avoid", 1, 9), Person(5, "RageQuitRon", "avoid", 1, 4),
                Person(6, "xX_Toxic_Xx", "avoid", 2, 12), Person(7, "BackseatBob", "avoid", 1, 3)),
         spicy_lines=55,

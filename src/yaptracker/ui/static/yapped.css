@@ -118,6 +118,11 @@
   .yp-podium--people .yp-step--1 { height: clamp(130px, 23vh, 190px); }
   .yp-podium--people .yp-step--2 { height: clamp(105px, 18vh, 150px); }
   .yp-podium--people .yp-step--3 { height: clamp(90px, 15vh, 125px); }
+  /* The first line of your note under a name (#754): one line, the steps a line taller */
+  .yp-step-note { flex: none; max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 13px; font-style: italic; font-weight: 700; opacity: .85; }
+  .yp-podium--noted .yp-step--1 { height: clamp(155px, 27vh, 215px); }
+  .yp-podium--noted .yp-step--2 { height: clamp(130px, 22vh, 175px); }
+  .yp-podium--noted .yp-step--3 { height: clamp(115px, 19vh, 150px); }
 
   /* The Nope wall: red stickers on bricks, names blurred until clicked */
   .yp-wall { position: relative; display: flex; flex-wrap: wrap; justify-content: center; gap: 16px 20px; max-width: 44em; padding: 26px 30px 40px; border-radius: 16px; cursor: default; background-color: #5a2a26; background-image: linear-gradient(rgba(0,0,0,.35) 3px, transparent 3px), linear-gradient(90deg, rgba(0,0,0,.35) 3px, transparent 3px), linear-gradient(90deg, rgba(0,0,0,.35) 3px, transparent 3px); background-size: 100% 32px, 96px 64px, 96px 64px; background-position: 0 0, 0 0, 48px 32px; box-shadow: inset 0 0 60px rgba(0,0,0,.55), 0 6px 0 rgba(0,0,0,.4); }

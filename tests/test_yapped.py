@@ -259,6 +259,50 @@ def test_three_besties_fill_the_podium_alone(db):
     assert [p.name for p in y.podium] == ["PixelPanda", "TofuTank", "MoiraLisa"]  # met first
 
 
+def test_the_podium_breaks_ties_by_a_note_then_by_lines_traded(db):
+    """#754: nearly everybody is met once. Among equal matches together: a note of yours
+    first, then the lines you traded, then the old tie-breaks. More matches still win."""
+    m = [match(db, EVENING + 1000 * n, mine=mine) for n, mine in enumerate((1, 2, 0))]
+    bob = stranger(db, "BackseatBob", "friend", m[:2])  # 2 matches, no note: still first
+    panda = stranger(db, "PixelPanda", "friend", m[2:])  # a note, but nothing traded
+    db.set_notes(panda, "\n  healed me through a whole Junkrat ult, then left\r\nsecond line")
+    tofu = stranger(db, "TofuTank", "friend", m[1:2], yaps=3)  # 2 traded: I wrote 2 there
+    moira = stranger(db, "MoiraLisa", "friend", m[2:], yaps=5)  # most yaps, none traded
+    db.set_notes(moira, "  \n\t")  # only blanks: no note
+    salt = stranger(db, "SaltShaker", "fun", m, yaps=2)  # a note and 3 matches, but Fun
+    db.set_notes(salt, "fun one")
+    y = yapped.compute(db.path, 2026)
+    assert [p.player_id for p in y.podium] == [bob, panda, tofu]  # before: bob, moira, tofu
+    assert [p.note for p in y.podium] == ["", "healed me through a whole\u2026", ""]
+    db.set_notes(panda, "")
+    y = yapped.compute(db.path, 2026)
+    assert [p.player_id for p in y.podium] == [bob, tofu, moira]  # traded, then the most yaps
+
+
+def test_lines_traded_need_both_sides_in_one_match(db):
+    """Per match the smaller of their typed lines and mine, summed: somebody who said one line
+    in my loudest match traded 1 line with me there, not all of mine."""
+    m = [match(db, EVENING + 1000 * n, mine=mine) for n, mine in enumerate((4, 1, 0))]
+    tofu = stranger(db, "TofuTank", "friend", m, yaps=2)
+    say(db, EVENING + 30, "Hello!", m[0], role=None, who="TofuTank", hero="Mei", player=tofu)
+    say(db, EVENING + 5000, "anyone for a group?", None, role=None, who="TofuTank", player=tofu)
+    say(db, EVENING + 5001, "me")  # mine, outside a match too: nothing shared
+    quiet = stranger(db, "MoiraLisa", "fun", m[:1])
+    conn = yapped.open_read_only(db.path)
+    try:
+        traded = yapped._traded(yapped._Year(conn, 2026))
+    finally:
+        conn.close()
+    assert traded == {tofu: 2 + 1, quiet: 1}  # min(2, 4) + min(2, 1); I wrote nothing in m[2]
+
+
+def test_the_first_line_of_a_note():
+    assert yapped.note_line(None) == yapped.note_line(" \r\n ") == ""
+    assert yapped.note_line("\r\n  met on Ilios \r\nmore") == "met on Ilios"
+    long = yapped.note_line("x" * 60)
+    assert len(long) == yapped.NOTE_CHARS and long.endswith("\u2026")
+
+
 def test_the_loudest_match(db):
     assert yapped.compute(db.path, 2026).loudest is None
     quiet = match(db, EVENING, "victory", "ILIOS", mine=2)
