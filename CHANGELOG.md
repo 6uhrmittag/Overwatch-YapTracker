@@ -4,6 +4,10 @@ What changed in YapTracker, newest first, in plain words. Every merge is a pre-r
 
 ## v1.4: on the way to v1.4.0
 
+### 2026-12-18 · Theories on a match (#751)
+- A match in Sessions can have a theory now: "TofuTank and SaltShaker answered each other 9 times. Hmm." It shows when two yappers kept writing right after each other in that match, and only then.
+- Only who wrote counts: you, your crew and stickers never do. Click a name in it for a sticker or a note, like a name in the chat.
+
 ### 2026-12-18 · YAPPED: the podium picks the people you remember (#754)
 - YAPPED: among people you met equally often, the podium now puts the ones you wrote a note about first, then the ones you traded the most lines with in your matches together.
 - YAPPED: the first line of your note about someone shows under their name on the podium. It stays on that slide: never on the share picture, never sent to the AI.
