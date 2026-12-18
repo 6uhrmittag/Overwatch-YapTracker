@@ -62,6 +62,7 @@ files = [
     "src/yaptracker/parser.py",
     "src/yaptracker/dedup.py",
     "src/yaptracker/matches.py",
+    "src/yaptracker/theories.py",
     "src/yaptracker/store",
 ]
 python_version = "3.12"
