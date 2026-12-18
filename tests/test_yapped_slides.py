@@ -292,6 +292,11 @@ async def test_the_people_slides_draw_names_as_text_and_pictures_when_there_are(
         (podium,) = user.find(marker="yapped-podium").elements
         names = [next(iter(s.default_slot.children)).text for s in podium.default_slot.children]
         assert names == ["TofuTank", "PixelPanda", "MoiraLisa"]  # second, first, third
+        # the first line of your note under the name (#754), only for those you wrote one about
+        notes = {n.text for n in user.find(marker="yapped-podium-note").elements}
+        assert notes == {"\u201chealed me through a whole\u2026\u201d",
+                         "\u201csays uwu back\u201d"}  # fmt: skip
+        assert "yp-podium--noted" in podium.classes  # steps a line taller
         await user.should_see("Bestie")
         (wall,) = user.find(marker="yapped-wall").elements
         assert "data-yp-own-click" in wall.props  # a click on a name doesn't turn the slide
@@ -370,6 +375,8 @@ def test_the_share_picture_has_four_numbers_the_game_strip_and_no_name():
     words += yapped_share.subtitle(YEAR, None)
     for person in (*YEAR.podium, *YEAR.nopes):
         assert person.name not in words
+        assert not person.note or person.note not in words  # a note can hold a name (#754)
+    assert any(person.note for person in YEAR.podium)
     assert yapped_demo.CREW not in words
 
 

@@ -65,6 +65,9 @@ class Person:
     verdict: str | None
     together: int  # matches with a line of theirs
     yaps: int  # typed
+    # The first line of your note about them, cut short; "" without one. It may hold a name:
+    # it is shown only where their name is, and never leaves the app (#754).
+    note: str = ""
 
 
 @dataclass(frozen=True)
@@ -382,22 +385,53 @@ def _crew(q: _Year) -> dict:
     return {"crew_typed": len(texts), "crew_gg": sum(1 for t in texts if _GG.search(t))}
 
 
+NOTE_CHARS = 28  # the note's first line under a name on the podium: what fits on a step
+
+
+def note_line(note: str | None) -> str:
+    """The first line of a note that has text, cut at a word to NOTE_CHARS; "" when there is
+    none."""
+    line = next((part.strip() for part in (note or "").splitlines() if part.strip()), "")
+    if len(line) <= NOTE_CHARS:
+        return line
+    return line[: NOTE_CHARS - 1].rsplit(" ", 1)[0].rstrip(" ,;:-") + "\u2026"
+
+
+def _traded(q: _Year) -> dict[int, int]:
+    """Lines traded with me, per player (#754): in every match where both of us typed, the
+    smaller of their typed lines and mine (an exchange takes two), summed over those matches."""
+    return dict(q(
+        "WITH mine AS (SELECT l.match_id, count(*) AS n FROM live_messages l "
+        "WHERE {lines} AND {typed} AND l.role = 'me' AND l.match_id IS NOT NULL GROUP BY 1), "
+        "theirs AS (SELECT l.player_id, l.match_id, count(*) AS n FROM live_messages l "
+        "WHERE {lines} AND {typed} AND l.player_id IS NOT NULL AND l.match_id IS NOT NULL "
+        "GROUP BY 1, 2) "
+        "SELECT t.player_id, sum(min(t.n, m.n)) FROM theirs t JOIN mine m USING (match_id) "
+        "GROUP BY 1"
+    ))  # fmt: skip
+
+
 def _people(q: _Year) -> dict:
     """Strangers: who came back, the verdicts, the podium and the Nope wall. `together` counts
     the matches with a line of theirs, wheel lines too."""
     rows = q(
         "SELECT p.id, p.display_name, p.verdict, count(DISTINCT l.match_id), "
-        "sum({typed}), p.first_seen, p.last_seen FROM live_messages l "
+        "sum({typed}), p.first_seen, p.last_seen, p.notes FROM live_messages l "
         "JOIN players p ON p.id = l.player_id WHERE {lines} AND l.player_id NOT IN "
         "(SELECT r.player_id FROM live_messages r WHERE r.role IS NOT NULL "
         "AND r.player_id IS NOT NULL) GROUP BY p.id"
     )
-    people = [(Person(*row[:5]), row[5] or 0.0, row[6] or 0.0) for row in rows]
+    people = [(Person(*row[:5], note=note_line(row[7])), row[5] or 0.0, row[6] or 0.0)
+              for row in rows]  # fmt: skip
+    traded = _traded(q)
 
     def ranked(verdict: str) -> list[Person]:
+        """Most matches together first; among equals (#754) the ones you wrote a note about,
+        then the ones you traded the most lines with, then the most yaps, met first, id."""
         of = [(p, first) for p, first, _ in people if p.verdict == verdict]
-        return [p for p, _ in sorted(of, key=lambda x: (-x[0].together, -x[0].yaps, x[1],
-                                                        x[0].player_id))]  # fmt: skip
+        return [p for p, _ in sorted(of, key=lambda x: (
+            -x[0].together, not x[0].note, -traded.get(x[0].player_id, 0), -x[0].yaps, x[1],
+            x[0].player_id))]  # fmt: skip
 
     besties = ranked("friend")
     nopes = sorted((x for x in people if x[0].verdict == "avoid"),

@@ -172,7 +172,8 @@ Variant when no map is under 45 %: "Lucky map: {lucky_map}. {lucky_winrate} % wi
 **11 · `bestie_podium`** — "Your Bestie podium 🥇🥈🥉" / "Your longest friendship lasted **{podium_top_matches}** matches. It was beautiful."
 Variant ≥ 10 matches: "{podium_top_matches} matches together. That's commitment."
 - Visual: three steps rise, names drop on them with their verdict stickers. Example: PixelPanda, TofuTank, MoiraLisa.
-- Source: `STRANGER` with `verdict = 'friend'`. Order: `together` desc, typed yaps desc, `first_seen` asc, `id` asc. Fewer than 3 Besties: fill with `fun`, same order (headline "Your podium").
+  Under a name, in quotes, the first line of your note about them (#754): the first line with text, cut at a word to 28 characters (what fits on a step), one line. Shown only here, next to the name; a note can hold a name, so it is never on the share card or in the AI encore.
+- Source: `STRANGER` with `verdict = 'friend'`. Order: `together` desc; among equals (#754: nearly everybody is met once) the ones with a note first (`players.notes` with text), then `traded` desc (section 7), then typed yaps desc, `first_seen` asc, `id` asc. Fewer than 3 Besties: fill with `fun`, same order (headline "Your podium"): a Bestie always comes before a Fun.
 - Skip: fewer than 3 strangers with verdict `friend` or `fun`.
 
 **12 · `look_whos_back`** — "**{reunions}** reunions. 🔁" / "{met_once} people met you exactly once. They're fine. Probably."
@@ -256,7 +257,7 @@ Words and shapes of our own: no logo, art, icon or font of the game.
 - **Centring rule (Marv):** the text of every tag and strip is centred by its visible glyphs, and
   the chevrons' tips sit on the same line. A test checks it to ±1 px.
 - **Hide names** (on by default) only matters with it off: then "with {crew_name}" is added under
-  the title. No other player's name is ever on the card, and nothing from the Nope wall.
+  the title. No other player's name is ever on the card, nothing from the Nope wall, and no note.
 
 ## 7. Stats spec for `yapped.py`
 
@@ -291,7 +292,8 @@ field is limited to `YEAR`. A field a slide needs is `None` when its source is e
 | `chatty` , `quiet` | (int matches, int wins) | slide 9's buckets |
 | `crew_typed`, `my_gg`, `crew_gg` | int | slide 10; gg counted in lines |
 | `my_gg_matches` | int | matches with a typed gg of yours |
-| `podium` | list[(player_id, verdict, int together, int yaps)] | up to 3, slide 11's order |
+| `podium` | list[(player_id, verdict, int together, int yaps, str note)] | up to 3, slide 11's order. `note`: the first line of `players.notes` that has text, cut at a word to 28 characters (`note_line`), `""` without one |
+| (`traded`) | int per player | used only to order the podium: lines traded with you. Per match where both of you typed this year, the smaller of their `TYPED` lines and your `TYPED AND MINE` lines there (an exchange takes two: somebody who wrote once in your loudest match traded 1 line, not all of yours), summed over those matches. Wheel lines and lines outside a match don't count |
 | `yappers_met`, `returners`, `met_once`, `reunions` | int | slide 12 |
 | `verdicts` | dict[str, int] | strangers per verdict |
 | `nope_ids` | list[int] | strangers with `avoid`, by `last_seen` desc |
@@ -322,7 +324,7 @@ a click, kept for the year in `data/yapped_ai.json`; "roll again" makes one more
   and so does every line with a known name in it, however it is written (a speaker, a player,
   an alias, a name from the game's own rows). Own and crew: only speakers that are exactly a
   name in Settings. A nickname nobody ever had as a name can't be known.
-- **Never:** a name, another player's line, a picture, an id.
+- **Never:** a name, another player's line, a note (the podium's, #754: it can hold a name), a picture, an id.
 - Without a key, over the monthly cap, offline or with an odd answer: the **template** finale,
   the same shape from the numbers. YAPPED never depends on the AI.
 - The answer is made drawable for the share picture: plain Latin text, no emoji, cut to length.

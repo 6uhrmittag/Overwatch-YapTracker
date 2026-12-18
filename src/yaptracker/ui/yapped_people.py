@@ -69,13 +69,18 @@ def _line(line: Line) -> None:
 def _bestie_podium(y: Yapped, x: Extras) -> Slide:
     first, rest = y.podium[0], y.podium[1:]
     besties = all(p.verdict == "friend" for p in y.podium)
+    noted = " yp-podium--noted" if any(p.note for p in y.podium) else ""  # taller steps
 
     def podium() -> None:
-        with ui.element("div").classes("yp-podium yp-podium--people").mark("yapped-podium"):
+        with ui.element("div").classes("yp-podium yp-podium--people" + noted).mark("yapped-podium"):
             for person in [*rest[:1], first, *rest[1:2]]:  # second, first, third
                 place = 1 + y.podium.index(person)
                 with ui.element("div").classes(f"yp-step yp-step--{place}"):
                     ui.label(person.name).classes("yp-step-name")
+                    if person.note:  # your note's first line (#754): only here, with the name
+                        ui.label(f"\u201c{person.note}\u201d").classes("yp-step-note").mark(
+                            "yapped-podium-note"
+                        )
                     if person.verdict:
                         sticker(person.verdict).classes("yt-sticker--mini")
                     ui.label(_matches(person.together)).classes("yp-step-sub")

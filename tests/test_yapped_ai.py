@@ -118,6 +118,24 @@ def test_the_facts_are_picked_one_by_one_and_have_no_names():
     assert yapped_ai.facts(y)["personality_card"] == "The UwU Diplomat"
 
 
+def test_a_note_on_the_podium_never_goes_to_the_ai(db):
+    """#754: the podium shows the first line of your note. It can hold a name: never sent."""
+    store, path = db
+    fill(store)
+    tofu = store.add_player("TofuTank", 0)
+    store.set_verdict(tofu, "friend")
+    store.set_notes(tofu, "zebracornflakes carried us\nsecond line")
+    store.add_message(ts=EVENING + 900, channel="match", text="hi there all", hero=None,
+                      speaker_raw="TofuTank", role=None, player_id=tofu)  # fmt: skip
+    y = yapped.compute(path, 2026)
+    assert [p.note for p in y.podium] == ["zebracornflakes carried us"]
+    for level2 in ([], yapped_ai.lines(path, y, ME, CREW)):
+        sent = yapped_ai.request("sk-test", yapped_ai.facts(y), level2).data.decode("utf-8")
+        assert "zebracornflakes" not in sent.casefold()
+    demo = json.dumps(yapped_ai.facts(yapped_demo.year()))
+    assert all(p.note not in demo for p in yapped_demo.year().podium if p.note)
+
+
 def test_lines_are_spread_over_the_year_not_just_the_first(db):
     store, path = db
     for n in range(200):
