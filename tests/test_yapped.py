@@ -303,22 +303,59 @@ def test_the_first_line_of_a_note():
     assert len(long) == yapped.NOTE_CHARS and long.endswith("\u2026")
 
 
+def lobby(store, start, people, yaps, outcome=None, map_name=None, ended=True):
+    """A match where `people` take turns typing `yaps` lines, one a second."""
+    match_id = match(store, start, outcome, map_name, ended=ended)
+    for n in range(yaps):
+        say(store, start + 1 + n, f"yap {n}", match_id, role=None, who=people[n % len(people)])
+    return match_id
+
+
 def test_the_loudest_match(db):
     assert yapped.compute(db.path, 2026).loudest is None
-    quiet = match(db, EVENING, "victory", "ILIOS", mine=2)
-    loud = match(db, EVENING + 1000, "defeat", "KING'S ROW", mine=3)
-    say(db, EVENING + 1100, "noise", loud, role=None, who="TofuTank")
-    say(db, EVENING + 1101, "Hello!", loud, role=None, who="Wheely", hero="Mei")  # no yap
-    say(db, EVENING + 1102, "You endorsed TofuTank!", loud, role=None, channel="system")
-    for n in range(3):
-        say(db, EVENING + 100 + n, "more", quiet, role=None, who="TofuTank")  # 5 now: the top
+    played = lobby(db, EVENING, ("PixelPanda", "TofuTank"), 20, "victory", "ILIOS")
     y = yapped.compute(db.path, 2026).loudest
     assert (y.match_id, y.yaps, y.yappers, y.minutes, y.outcome, y.map) == (
-        quiet, 5, 2, 10.0, "victory", "Ilios")  # fmt: skip
-    assert len(y.line_ids) == 5
-    open_one = match(db, EVENING + 5000, mine=9, ended=False)
+        played, 20, 2, 10.0, "victory", "Ilios")  # fmt: skip
+    assert len(y.line_ids) == 20 and list(y.line_ids) == sorted(y.line_ids)
+    open_one = lobby(db, EVENING + 5000, ("PixelPanda", "TofuTank", "SaltShaker"), 20, ended=False)
     y = yapped.compute(db.path, 2026).loudest
     assert (y.match_id, y.minutes, y.map) == (open_one, None, None)
+
+
+def test_the_loudest_match_is_where_the_most_people_typed(db):
+    """#754: two people with 60 yaps for each other lose to six with 30 between them. You and
+    your crew count; the wheel and the game's own rows don't."""
+    two = lobby(db, EVENING, ("PixelPanda", "TofuTank"), 60)
+    for n, who in enumerate(("SaltShaker", "BackseatBob", "MoiraLisa", "RageQuitRon")):
+        say(db, EVENING + 100 + n, "Hello!", two, role=None, who=who, hero="Mei")
+        say(db, EVENING + 110 + n, f"You endorsed {who}!", two, role=None, who=who,
+            channel="system")  # fmt: skip
+    six = lobby(db, EVENING + 1000, ("PixelPanda", "TofuTank", "SaltShaker", "BackseatBob"), 26)
+    for n in range(2):
+        say(db, EVENING + 1100 + n, "gg", six)  # mine
+        say(db, EVENING + 1110 + n, "gg wp", six, role="crew", who="Biscuit")
+    y = yapped.compute(db.path, 2026).loudest
+    assert (y.match_id, y.yaps, y.yappers) == (six, 30, 6)
+
+
+def test_as_many_people_goes_by_yaps_then_the_earlier_match(db):
+    trio = ("PixelPanda", "TofuTank", "SaltShaker")
+    lobby(db, EVENING, trio, 25)
+    more = lobby(db, EVENING + 1000, trio, 30)
+    assert yapped.compute(db.path, 2026).loudest.match_id == more
+    lobby(db, EVENING + 2000, trio, 30)  # as many people and yaps: the earlier one stays
+    assert yapped.compute(db.path, 2026).loudest.match_id == more
+
+
+def test_a_match_under_the_minimum_is_never_the_loudest(db):
+    crowd = ("PixelPanda", "TofuTank", "SaltShaker", "BackseatBob", "MoiraLisa", "RageQuitRon")
+    lobby(db, EVENING, crowd, yapped.LOUDEST_MIN - 1)  # six people, one yap short
+    assert yapped.compute(db.path, 2026).loudest is None
+    assert "chattiest_match" not in yapped.slides(full_year(loudest=None))
+    two = lobby(db, EVENING + 1000, ("PixelPanda", "TofuTank"), yapped.LOUDEST_MIN)
+    assert yapped.compute(db.path, 2026).loudest.match_id == two
+    assert "chattiest_match" in yapped.slides(full_year())
 
 
 def test_spicy_languages_endorsements_and_switches(db):

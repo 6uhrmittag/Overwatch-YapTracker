@@ -187,11 +187,11 @@ Small print: "Overwatch offered a Report link on {spicy_lines} yaps this year."
 - Source: `STRANGER` with `verdict = 'avoid'`. `spicy_lines = COUNT(flagged = 'overwatch')`; no small print at 0.
 - Skip: `nope_count = 0`.
 
-**14 · `chattiest_match`** — "Your loudest match: **{loudest_yaps}** yaps in {loudest_minutes} minutes. 🔥" / "{loudest_yappers} people. Nobody touched the objective."
+**14 · `chattiest_match`** — "Your loudest match: **{loudest_yaps}** yaps in {loudest_minutes} minutes. 🔥" / "{loudest_yappers} people typed in it. Nobody touched the objective." (1: "1 person typed in it.")
 Variant by outcome: victory "And you still won." · defeat "You lost. Obviously." · unknown: nothing.
 - Visual: the match's lines scroll by fast as their real pictures (`lines/<yyyy-mm>/<id>.webp`), like the in-game chat. Calm version: the first 6 lines, still. A line without a picture file shows as text in the chat colours.
-- Source: `PLAYED` match with the most `TYPED` lines (ties: earlier). Yappers = distinct `COALESCE(role, player_id, speaker_raw)`. Minutes from `ended_at - started_at`, left out if unknown.
-- Skip: `loudest_yaps < 20`.
+- Source (#754): among `PLAYED` matches with at least 20 `TYPED` lines (`LOUDEST_MIN`), the one where the **most different people typed** (`loudest_yappers`); ties: more `TYPED` lines, then earlier. Until #754 it was the most `TYPED` lines, and a match where two people had a lot to say to each other beat a whole lobby talking. Counting voices favours a lively lobby without the app judging any match or line (no verdicts, flags or words are looked at). Yappers = distinct `COALESCE(role, player_id, speaker_raw)`: you count, your crew counts (as one), wheel and system lines don't. Minutes from `ended_at - started_at`, left out if unknown.
+- Skip: no match with 20 `TYPED` lines.
 
 **15 · `personality`** — "You are…" (drum roll) → the card, section 5.
 - Visual: all ten cards shuffle like a slot machine, slow down, yours flips with confetti and one screen shake. Calm version: the card fades in.
@@ -298,7 +298,7 @@ field is limited to `YEAR`. A field a slide needs is `None` when its source is e
 | `verdicts` | dict[str, int] | strangers per verdict |
 | `nope_ids` | list[int] | strangers with `avoid`, by `last_seen` desc |
 | `spicy_lines` | int | lines with `flagged = 'overwatch'` |
-| `loudest` | (match_id, int yaps, int yappers, float minutes or None, outcome, map) | slide 14 |
+| `loudest` | (match_id, int yaps, int yappers, float minutes or None, outcome, map) | slide 14, `None` without a match of 20 `TYPED` lines. Picked by `yappers` (distinct typed speakers, slide 14's key) desc, then `yaps` (its `TYPED` lines) desc, `started_at`, `id` (#754) |
 | `loudest_line_ids` | list[int] | its typed line ids in order, for the pictures |
 | `cute_lines`, `caps_lines` | int | card rules 1 and 7 |
 | `foreign_lines`, `languages_heard` | int, int | `translation IS NOT NULL AND translation_from != translation_to`; distinct `translation_from` (card 6, reserve R3) |

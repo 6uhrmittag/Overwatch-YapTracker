@@ -72,11 +72,11 @@ class Person:
 
 @dataclass(frozen=True)
 class Loudest:
-    """The match with the most typed yaps."""
+    """The match where the most people typed (#754), among those with LOUDEST_MIN typed yaps."""
 
     match_id: int
     yaps: int
-    yappers: int
+    yappers: int  # who typed in it: the number it was picked by
     minutes: float | None  # None while it has no end
     outcome: str | None
     map: str | None
@@ -447,12 +447,20 @@ def _people(q: _Year) -> dict:
     }
 
 
+LOUDEST_MIN = 20  # typed yaps a match needs to be the loudest: enough lines to scroll by
+
+
 def _loudest(q: _Year) -> Loudest | None:
+    """The match where the most different people typed (#754): a full lobby talking beats two
+    people with a lot to say to each other. You and your crew count, the wheel doesn't; ties go
+    to more typed yaps, then the earlier match. Only a match with LOUDEST_MIN typed yaps."""
     top = q(
         "SELECT m.id, count(*), count(DISTINCT coalesce(l.role, 'p' || l.player_id, "
         "'s' || l.speaker_raw)), (m.ended_at - m.started_at) / 60.0, m.outcome, m.map "
         "FROM live_messages l JOIN matches m ON m.id = l.match_id "
-        "WHERE {matches} AND {typed} GROUP BY m.id ORDER BY 2 DESC, m.started_at, m.id LIMIT 1"
+        "WHERE {matches} AND {typed} GROUP BY m.id HAVING count(*) >= ? "
+        "ORDER BY 3 DESC, 2 DESC, m.started_at, m.id LIMIT 1",
+        LOUDEST_MIN,
     )
     if not top:
         return None
@@ -567,7 +575,7 @@ _SLIDES: tuple[tuple[str, Callable[[Yapped], bool]], ...] = (
     # right before the reveal (it would give the card away). For every other card a reserve.
     ("languages", lambda y: card(y) == "translator" and _heard_enough(y)),
     ("nope_wall", lambda y: bool(y.nopes)),
-    ("chattiest_match", lambda y: y.loudest is not None and y.loudest.yaps >= 20),
+    ("chattiest_match", lambda y: y.loudest is not None),  # it has LOUDEST_MIN yaps
 )
 # Only shown while fewer than MIN_SLIDES are left, in this order, right before the card.
 # A reserve already in the show (The Translator's languages) isn't shown twice.

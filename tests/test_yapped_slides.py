@@ -245,8 +245,10 @@ def test_the_nope_wall_counts_people_and_report_links():
 def test_the_loudest_match_and_how_it_ended(outcome, ending):
     loud = slide("chattiest_match", loudest=replace(YEAR.loudest, outcome=outcome))
     assert (loud.big, loud.count) == ("{n} yaps in 13 minutes. \U0001f525", 94)
-    assert loud.line.startswith("9 people.") and loud.line.endswith(ending)
+    assert loud.line.startswith("9 people typed in it. ") and loud.line.endswith(ending)
     assert loud.kicker == "Your loudest match · King's Row"
+    alone = slide("chattiest_match", loudest=replace(YEAR.loudest, yappers=1))
+    assert alone.line.startswith("1 person typed in it. ")
 
 
 def test_one_minute_is_one_minute():
