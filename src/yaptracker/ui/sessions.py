@@ -25,6 +25,8 @@ from yaptracker.ui.components import (
 from yaptracker.ui.heart import Heart
 from yaptracker.ui.name_marks import NameMarks
 from yaptracker.ui.picker import LinePicker
+from yaptracker.ui.receipt_dialog import HINT as RECEIPT_HINT
+from yaptracker.ui.receipt_dialog import receipt_dialog
 from yaptracker.ui.snap_dialog import snap_dialog
 from yaptracker.ui.views import (
     _OUTCOMES,
@@ -178,13 +180,18 @@ def _badge() -> ui.label:
 
 def _match_list(key: str, back, open_match, state: dict, redraw) -> None:
     store = runtime.store
+    blocks = days.blocks(store.played_matches(key, _reading()))
     with ui.element("header").classes("yt-header"):
         button("\u2190 All days", back, "quiet").mark("back-to-sessions")
         ui.label(days.title(key)).classes("yt-h1")
+        if any(m.yaps for _, block in blocks for m in block):  # something to print (#750)
+            ui.element("div").classes("yt-grow")
+            printer = button("Print the receipt", lambda: receipt_dialog(
+                key, store.played_matches(key, _reading())), "quiet")  # fmt: skip
+            printer.mark("print-receipt").props(f'title="{RECEIPT_HINT}"')
     ui.label("Open a match to read it back or make a yap snap.").classes("yt-hint").mark(
         "matches-hint"
     )  # snaps are in the match, in Search and in Live (#325)
-    blocks = days.blocks(store.played_matches(key, _reading()))
     only = state["loved"]
     if blocks:
         _loved_filter(state, redraw)

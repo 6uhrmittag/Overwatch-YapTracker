@@ -6,7 +6,9 @@ for each snap was the annoying part). Switch it on for a snap you post anywhere.
 """
 
 import re
+from collections.abc import Callable
 from dataclasses import replace
+from pathlib import Path
 
 from nicegui import ui
 
@@ -35,6 +37,26 @@ _COPY = (
     ".then(b => navigator.clipboard.write([new ClipboardItem({'image/png': b})]))"
     ".then(() => emit('ok'), () => emit('no')); }"
 )
+
+
+def copy_button(say: Callable[[str], None], marker: str) -> ui.element:
+    """Copy (#155): the dialog's `.yt-snap-preview` picture to the clipboard. `say` gets what
+    happened, in words. Its dialog deletes itself when closed, so only one preview is there."""
+    copy = ui.element("button").classes("yt-btn yt-btn--secondary")
+    copy.props('type="button"').mark(marker)
+    with copy:
+        ui.label("Copy").classes("yt-btn-label")
+    copy.on("click", lambda e: say("Copied: paste it into Discord or WhatsApp." if e.args == "ok"
+                                   else "Couldn't copy here, but Save PNG works."),
+            js_handler=_COPY)  # fmt: skip
+    return copy
+
+
+def tell_saved(label: ui.label, path: Path) -> None:
+    """Where the picture went; on Windows its folder opens."""
+    label.set_text(f"Saved to {path}")
+    if logs.folder_opens():
+        logs.open_folder(path.parent)
 
 
 def snap_dialog(messages: list, footer: str, started_at: float | None = 0.0) -> None:  # noqa: C901 - a page builder: its handlers need the page's elements (#311)
@@ -68,11 +90,7 @@ def snap_dialog(messages: list, footer: str, started_at: float | None = 0.0) -> 
                 looks = ui.element("div").classes("yt-snap-looks").mark("snap-looks")
             with ui.element("div").classes("yt-row yt-snap-actions").mark("snap-actions"):
                 button("Save PNG", lambda: keep(), "primary").mark("snap-save")
-                copy = ui.element("button").classes("yt-btn yt-btn--secondary")
-                copy.props('type="button"').mark("snap-copy")
-                with copy:
-                    ui.label("Copy").classes("yt-btn-label")
-                copy.on("click", lambda e: copied(e.args), js_handler=_COPY)
+                copy_button(lambda said: saved.set_text(said), "snap-copy")
                 saved = ui.label().classes("yt-hint yt-mono").mark("snap-saved")
                 ui.element("div").classes("yt-grow")
                 button("Close", dialog.close, "quiet")
@@ -154,15 +172,8 @@ def snap_dialog(messages: list, footer: str, started_at: float | None = 0.0) -> 
         allow_switch(crew, on, _CREW_WHY)
         flip("hide", on)
 
-    def copied(result) -> None:
-        saved.set_text("Copied: paste it into Discord or WhatsApp." if result == "ok"
-                       else "Couldn't copy here, but Save PNG works.")  # fmt: skip
-
     def keep() -> None:
-        path = save(state["image"], paths.pictures_dir())
-        saved.set_text(f"Saved to {path}")
-        if logs.folder_opens():
-            logs.open_folder(path.parent)
+        tell_saved(saved, save(state["image"], paths.pictures_dir()))
 
     dialog.on_value_change(lambda e: None if e.value else dialog.delete())  # gone once closed
     controls()
