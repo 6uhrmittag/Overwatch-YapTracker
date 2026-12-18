@@ -160,8 +160,9 @@ def _chattiest_match(y: Yapped, x: Extras) -> Slide:
         "chattiest_match",
         "{n} yaps in " + f"{minutes} {_plural(minutes, 'minute', 'minutes')}. \U0001f525" if minutes
         else "{n} yaps in one match. \U0001f525",
-        f"{loud.yappers} people. Nobody touched the objective."
-        + _AFTER.get(loud.outcome or "", ""),
+        # what it was picked by (#754): how many typed in it, not its yaps alone
+        f"{loud.yappers} {_plural(loud.yappers, 'person', 'people')} typed in it. "
+        "Nobody touched the objective." + _AFTER.get(loud.outcome or "", ""),
         kicker="Your loudest match" + (f" · {loud.map}" if loud.map else ""),
         count=loud.yaps, mood="orange", shake=True, extra=replay if lines else None,
     )  # fmt: skip

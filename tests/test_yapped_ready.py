@@ -112,10 +112,11 @@ def test_quotes_are_the_loudest_match_and_my_first_and_last_yap(db):
     first = say(EVENING + 1, "hello there")
     other = say(EVENING + 2, "tank diff", role=None, who="SaltShaker")
     say(EVENING + 3, "Hello!", hero="Mercy")  # the wheel: no yap
+    rest = [say(EVENING + 10 + n, "ok") for n in range(yapped.LOUDEST_MIN - 2)]  # enough yaps
     last = say(EVENING + 500, "gn", match_id=None)
     y = yapped.compute(path, 2026)
     q = yapped.quotes(path, y)
-    assert [s.id for s in q.loudest] == [first, other]
+    assert [s.id for s in q.loudest] == [first, other, *rest]
     assert (q.loudest[1].who, q.loudest[1].text, q.loudest[1].channel) == (
         "SaltShaker", "tank diff", "match")  # fmt: skip
     assert (q.first.id, q.last.id) == (first, last)
