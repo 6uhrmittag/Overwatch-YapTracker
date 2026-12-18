@@ -4,6 +4,15 @@ What changed in YapTracker, newest first, in plain words. Every merge is a pre-r
 
 ## v1.4: on the way to v1.4.0
 
+### 2026-12-18 · Reporting someone no longer doubles a line (#755)
+- "Your report was successfully received." shows as a game line of its own, no longer stuck onto the end of somebody's yap and stored a second time.
+- The chat box's own "Match:" prompt no longer turns up as a line, also when a player card is open over it.
+
+### 2026-12-18 · Who wrote, all in one place (#752)
+- Click the "yaps · yappers" count above Live's chat: everybody who wrote in the match shows up once, in the order they first wrote, with their number of yaps and your sticker.
+- Click a name there for the same menu as a name in the chat: a sticker, a quick note or their profile. No scrolling through the chat to find them.
+- A match in Sessions has the same count and strip. You and your crew aren't in it.
+
 ### 2026-12-17 · Map known more often (#744)
 - A match whose hero select was too bright to read now gets its map from the end screen far more often: a "DEFEAT" read a little wrong, junk after the map name and maps like Paraíso, Esperança or Route 66 no longer stop it.
 - After a defeat, the result is now read from the end screen's title too, not only from the big banner.
