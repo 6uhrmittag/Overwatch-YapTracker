@@ -54,7 +54,7 @@ def find(messages: Sequence) -> Theory | None:
 
 def pieces(theory: Theory, names: Mapping[int, str | None]) -> list[tuple[str, int | None]]:
     """The line after its "Theory" kicker, as (text, player id or None) pieces, so the names
-    can be clickable: 'TofuTank and SaltShaker answered each other 9 times. A duo? Or fate.'"""
+    can be clickable: 'TofuTank and SaltShaker answered each other 9 times. Hmm.'"""
     a, b = theory.players
     return [(names.get(a) or "?", a), (" and ", None), (names.get(b) or "?", b),
-            (f" answered each other {theory.answers} times. A duo? Or fate.", None)]  # fmt: skip
+            (f" answered each other {theory.answers} times. Hmm.", None)]  # fmt: skip

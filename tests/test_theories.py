@@ -43,9 +43,7 @@ def text(found: Theory) -> str:
 def test_a_pair_that_answered_each_other_often():
     found = find(chat(SALT, TOFU, MIN_ANSWERS))
     assert found == Theory((SALT, TOFU), MIN_ANSWERS)  # who wrote first in the match first
-    assert text(found) == (
-        f"SaltShaker and TofuTank answered each other {MIN_ANSWERS} times. A duo? Or fate."
-    )
+    assert text(found) == (f"SaltShaker and TofuTank answered each other {MIN_ANSWERS} times. Hmm.")
 
 
 def test_below_the_threshold_or_too_slow_nothing():
@@ -157,7 +155,7 @@ async def test_a_transcript_shows_the_theory_and_its_names_open_the_menu(user: U
                  "BackseatBob")  # fmt: skip
     await open_match(user, match)
     await until(lambda: theory(user) != "")
-    assert theory(user) == "SaltShaker and TofuTank answered each other 5 times. A duo? Or fate."
+    assert theory(user) == "SaltShaker and TofuTank answered each other 5 times. Hmm."
     el = user.find(marker="theory").elements.pop()
     assert not any(c.startswith("yt-mark") for e in el.descendants() for c in e.classes)
     user.find(marker=f"theory-{tofu}").click()
