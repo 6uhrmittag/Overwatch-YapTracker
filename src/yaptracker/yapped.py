@@ -544,6 +544,11 @@ def card(y: Yapped) -> str:
     return best if scores[best] >= 1 else CERTIFIED
 
 
+def _heard_enough(y: Yapped) -> bool:
+    """The languages slide's own skip rule; The Translator's guard always meets it."""
+    return y.languages_heard >= 3
+
+
 # The show, in order (docs/yapped.md, section 4): each slide with what makes its data too thin.
 _SLIDES: tuple[tuple[str, Callable[[Yapped], bool]], ...] = (
     ("opener", lambda y: True),
@@ -558,14 +563,18 @@ _SLIDES: tuple[tuple[str, Callable[[Yapped], bool]], ...] = (
     ("crew_chemistry", lambda y: y.crew_typed >= 20),
     ("bestie_podium", lambda y: len(y.podium) >= 3),
     ("look_whos_back", lambda y: y.returners >= 3),
+    # The Translator's own slide (#754): always in for that card, here among the people and not
+    # right before the reveal (it would give the card away). For every other card a reserve.
+    ("languages", lambda y: card(y) == "translator" and _heard_enough(y)),
     ("nope_wall", lambda y: bool(y.nopes)),
     ("chattiest_match", lambda y: y.loudest is not None and y.loudest.yaps >= 20),
 )
 # Only shown while fewer than MIN_SLIDES are left, in this order, right before the card.
+# A reserve already in the show (The Translator's languages) isn't shown twice.
 _RESERVES: tuple[tuple[str, Callable[[Yapped], bool]], ...] = (
     ("endorse_ledger", lambda y: y.endorsed >= 20),
     ("switch_aholics", lambda y: y.switches >= 20),
-    ("languages", lambda y: y.languages_heard >= 3),
+    ("languages", _heard_enough),
     ("first_and_last", lambda y: y.my_typed >= 2),
 )
 _ENDING = ("personality", "encore", "share_card")
@@ -580,7 +589,7 @@ def slides(y: Yapped) -> list[str]:
     for key, enough in _RESERVES:
         if len(show) + len(_ENDING) >= MIN_SLIDES:
             break
-        if enough(y):
+        if enough(y) and key not in show:
             show.append(key)
     return [*show, *_ENDING]
 

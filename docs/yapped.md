@@ -99,6 +99,12 @@ reveal (15) → encore (16, section 8) → share (17). A slide whose skip rule f
 remain, the reserves at the end of this section fill in, in their order, right before slide 15. Every slide shows its number as
 plain text first, so the calm version (reduced motion) loses nothing.
 
+**The Translator's slide (#754):** when the card (section 5) is The Translator, reserve R3
+`languages` is no reserve: it is always in, right after slide 12 (among the people: the languages
+they wrote in), not right before the reveal, where it would give the card away. It counts like any
+slide toward the 13, and the fill-in doesn't add it a second time. Its skip rule stays; the card's
+guard (≥ 3 languages) always meets it. For every other card it stays a reserve, as before.
+
 **1 · `opener`** — *YAPPED {year}* / "Your year in yaps. All **{days_tracked}** days of it. 🎉"
 Small print: "YapTracker was born on {first_day}. Before that, your yaps were lost to science."
 - Visual: logo slams in tilted, confetti, the day count ticks up and stops far too early.
@@ -195,7 +201,7 @@ Variant by outcome: victory "And you still won." · defeat "You lost. Obviously.
 **Reserves** (only shown to fill up to 12):
 - **R1 · `endorse_ledger`** — "You endorsed **{endorsed}** people. 🫶" / "You got {endorsements_received} back. Generous. Or needy." Two piles of coins. Source: `SYSTEM` lines `LIKE 'You endorsed %'` and `LIKE 'Endorsement Received%'`. Skip: `endorsed < 20`.
 - **R2 · `switch_aholics`** — "**{switches}** hero switches seen. 🔀" / "Most abandoned hero: {most_left_hero}. It's not you. It's them." A revolving door. Source: `hero_switches.find` over `repo.switch_lines()`, the same switch within 20 s once; most common `was` (ties: alphabet). Skip: `switches < 20`.
-- **R3 · `languages`** — "Yaps in **{languages_heard}** languages. 🌍" / "You understood {foreign_lines} of them. With help." Flags-free: language names as stickers. Source: `translation_from != translation_to`. Skip: `languages_heard < 3`.
+- **R3 · `languages`** — "Yaps in **{languages_heard}** languages. 🌍" / "You understood {foreign_lines} of them. With help." Flags-free: language names as stickers. Source: `translation_from != translation_to`. Skip: `languages_heard < 3`. With The Translator's card always in, after slide 12 (see the top of this section).
 - **R4 · `first_and_last`** — "It began with this." / "And this is where {year} left you." The two line pictures, big. Source: first and last `TYPED AND MINE` line. Skip: `my_typed < 2`.
 
 ## 5. Personality cards

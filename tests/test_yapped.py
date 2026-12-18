@@ -397,17 +397,22 @@ def test_a_tiny_database_is_a_fresh_spawn_with_the_short_show():
         assert yapped.slides(tiny) == ["opener", "personality", "encore", "share_card"]
 
 
-def test_thin_slides_are_skipped_and_reserves_fill_up():
-    assert yapped.slides(year()) == ["opener", "total_yaps", "yap_clock", "first_and_last",
-                                     "personality", "encore", "share_card"]  # fmt: skip
+def full_year(**numbers) -> yapped.Yapped:
+    """Every slide of the show has its data: 14 of them, no reserve needed."""
     person = yapped.Person(1, "PixelPanda", "friend", 3, 9)
-    full = year(
+    return year(**{**dict(
         speakers=50, my_rank=1, top_words=(("uwu", 40),), my_hellos=30, hero_lines=80,
         matches_with_map=30, chatty=(40, 20), quiet=(50, 20), crew_typed=500,
         podium=(person,) * 3, returners=5, nopes=(person,),
         loudest=yapped.Loudest(1, 94, 9, 13.0, "defeat", None, ()), endorsed=99, switches=99,
         languages_heard=5,
-    )  # fmt: skip
+    ), **numbers})  # fmt: skip
+
+
+def test_thin_slides_are_skipped_and_reserves_fill_up():
+    assert yapped.slides(year()) == ["opener", "total_yaps", "yap_clock", "first_and_last",
+                                     "personality", "encore", "share_card"]  # fmt: skip
+    full = full_year()
     assert len(yapped.slides(full)) == 17 and "endorse_ledger" not in yapped.slides(full)
     # three slides too thin: 14 are left, still no reserve
     thinner = replace(full, nopes=(), returners=0, my_hellos=0)
@@ -420,6 +425,29 @@ def test_thin_slides_are_skipped_and_reserves_fill_up():
         "personality", "encore", "share_card",
     ]  # fmt: skip
     assert len(yapped.slides(thin)) == 13
+
+
+def test_the_translator_always_gets_the_languages_slide():
+    """#754: a reserve for everybody else, but The Translator's own slide, among the people."""
+    other = full_year()
+    assert yapped.card(other) != "translator" and "languages" not in yapped.slides(other)
+    translator = full_year(foreign_lines=10)  # 10 a match in 100: the card at 2.0
+    assert yapped.card(translator) == "translator"
+    show = yapped.slides(translator)
+    assert len(show) == len(yapped.slides(other)) + 1 == 18  # 14 others qualify, it's still in
+    assert show[show.index("look_whos_back") + 1] == "languages"
+    # a thin year: there once, among the people, not again with the reserves
+    thin = replace(translator, speakers=3, top_words=(), hero_lines=0, matches_with_map=0,
+                   crew_typed=0, nopes=(), returners=0, my_hellos=0)  # fmt: skip
+    assert yapped.card(thin) == "translator"
+    show = yapped.slides(thin)
+    assert show.count("languages") == 1
+    assert show[show.index("bestie_podium") + 1] == "languages"
+    assert show[-6:] == ["endorse_ledger", "switch_aholics", "first_and_last",
+                         "personality", "encore", "share_card"]  # fmt: skip
+    # the same thin year without the card: the reserves as before, languages among them
+    assert yapped.slides(replace(thin, foreign_lines=0))[-7:-3] == [
+        "endorse_ledger", "switch_aholics", "languages", "first_and_last"]  # fmt: skip
 
 
 def test_win_rate_slide_needs_both_buckets():
