@@ -4,6 +4,13 @@ What changed in YapTracker, newest first, in plain words. Every merge is a pre-r
 
 ## v1.4: on the way to v1.4.0
 
+### 2026-12-18 · YAPPED: The Translator always gets the languages slide (#754)
+- YAPPED: if your card is The Translator, the "Yaps in N languages" slide is always in the show, right after the reunions. Before, it only showed up when too few other slides had data.
+
+### 2026-12-18 · The Yap Receipt (#750)
+- A day in Sessions has a "Print the receipt" button: the whole evening as a shop receipt picture. Matches, wins and losses, your Hello!s and ggs, and the total yaps.
+- No names on it, so you can share it as it is. Save PNG puts it next to your yap snaps, Copy puts it on the clipboard.
+
 ### 2026-12-18 · Reporting someone no longer doubles a line (#755)
 - "Your report was successfully received." shows as a game line of its own, no longer stuck onto the end of somebody's yap and stored a second time.
 - The chat box's own "Match:" prompt no longer turns up as a line, also when a player card is open over it.
