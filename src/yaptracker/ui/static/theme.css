@@ -463,6 +463,15 @@ html, body { background: var(--yt-night); }
   .yt-theory-name { font-size: 16px; font-weight: 800; color: var(--yt-text); }
   .yt-undo { position: fixed; left: 0; right: 0; margin: 0 auto; width: fit-content; bottom: 24px; z-index: 6000; display: flex; align-items: center; gap: 12px; padding: 8px 10px 8px 14px; border-radius: 16px; background: var(--yt-panel-raised); border: 1px solid var(--yt-line-strong); box-shadow: 0 6px 0 rgba(0,0,0,.35); animation: yt-pop .3s ease-out; }
   .yt-undo-text { font-weight: 700; }
+  /* The Antidote (#747): "Anyway…" after a Nope opens one remembered line in the Saved bar */
+  .yt-undo.is-open { flex-wrap: wrap; width: min(560px, calc(100vw - 48px)); box-sizing: border-box; padding: 10px 12px 12px 16px; }
+  .yt-undo.is-open .yt-undo-text { flex: 1; min-width: 0; }
+  .yt-anyway { flex-basis: 100%; display: flex; flex-direction: column; gap: 8px; padding-top: 4px; border-top: 1px solid var(--yt-line); animation: yt-pop .3s ease-out; }
+  .yt-anyway-lead { padding-top: 6px; font: italic 800 16px var(--yt-display); letter-spacing: 1px; text-transform: uppercase; color: var(--yt-accent); }
+  .yt-anyway-quote { padding: 10px 14px; border-radius: 12px; background: var(--yt-panel-inset); font-size: 16px; line-height: 1.45; overflow-wrap: anywhere; }
+  .yt-anyway-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+  .yt-anyway-facts { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .yt-anyway-meta { font-size: 15px; font-weight: 700; color: var(--yt-muted); overflow-wrap: anywhere; }
 
   /* Narrow windows (#226): half of a 1920 screen next to OverLooker is normal; works from 720 px. */
   @media (max-width: 1199px) {

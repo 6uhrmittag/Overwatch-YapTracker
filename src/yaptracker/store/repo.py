@@ -573,6 +573,32 @@ class Store:
             (player_id, match_id, limit),
         )
 
+    def good_lines(
+        self, verdicts: tuple[str, ...], limit: int = -1
+    ) -> list[tuple[int, int, int | None, float, str, str, str, str | None]]:
+        """(id, player, match, time, text, name, verdict, map) of typed lines by players with one
+        of these verdicts (the Antidote, #747): not you or crew, no callout or system line, not
+        flagged or deleted, at least 3 words split by spaces. In no order; limit -1: all. Only
+        those players' lines are read (the player index), so a small limit is cheap."""
+        marks = ", ".join("?" * len(verdicts))
+        return self._read(
+            "SELECT m.id, m.player_id, m.match_id, m.ts, m.text, p.display_name, p.verdict, "
+            "mt.map FROM live_messages m JOIN players p ON p.id = m.player_id "
+            "LEFT JOIN matches mt ON mt.id = m.match_id "
+            f"WHERE m.player_id IN (SELECT id FROM players WHERE verdict IN ({marks})) "
+            "AND m.hero IS NULL AND m.role IS NULL AND m.channel != 'system' "
+            "AND m.flagged IS NULL "
+            "AND length(trim(m.text)) - length(replace(trim(m.text), ' ', '')) >= 2 LIMIT ?",
+            (*verdicts, limit),
+        )
+
+    def my_lines(self) -> list[tuple[int, float]]:
+        """(match, time) of every line you typed in a match: what a reply answers (#747)."""
+        return self._read(
+            "SELECT match_id, ts FROM live_messages WHERE role = 'me' AND hero IS NULL "
+            "AND channel != 'system' AND match_id IS NOT NULL"
+        )
+
     def player_heroes(self, player_id: int) -> list[str]:
         """The heroes their callouts named, most used first ("Seen as Kiriko, Lucio", #182)."""
         rows = self._read(

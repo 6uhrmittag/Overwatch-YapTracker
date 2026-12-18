@@ -180,6 +180,12 @@ and an Overwatch icon YapTracker knows shows as its emoji (`glyphs.EMOJI`).
   closes it): orange banner "LOOK WHO'S BACK!", name, verdict sticker, "Last seen … · N matches
   together · N yaps", first line of notes as a quote, the same last 3 lines as the chip's
   tooltip (#740), *Open profile*. Nope players: a compact card with a red border, the lines too.
+- **Saved bar** (#220): "Saved · name: sticker · Undo" at the bottom for a few seconds. After a
+  Nope with a line to show, one quiet button more, *Anyway…* (#747). Only its click opens a card
+  in the bar: "Anyway. This also happened:", one line from a Fun or Bestie yapper with its small
+  facts, *Another*, *Close*. No other words: nothing that sums up the evening or gives advice.
+  An open card stays until Close or the next Saved message; Undo goes after its few seconds
+  all the same.
 - **Keycap chip:** small dark rounded label, e.g. `Ctrl Alt F`. Only shown when the user set that hotkey: none are set by default (#328).
 - **Yap-o-meter:** striped orange bar, levels *Silent type · Casual yapper ·
   Certified yapper · Yap lord* (by yaps per match, thresholds are a detail).
