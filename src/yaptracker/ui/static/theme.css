@@ -440,6 +440,21 @@ html, body { background: var(--yt-night); }
   .yt-who-body { display: flex; flex-direction: column; gap: 10px; padding: 14px 16px; min-width: 300px; }
   .yt-who-name { font: 800 italic 22px var(--yt-display); text-transform: uppercase; }
   .yt-who-note { padding: 0 10px; border-radius: 12px; background: var(--yt-panel-inset); border: 1px solid var(--yt-line-strong); }
+  /* Who wrote (#752): the yap count opens everybody who wrote, first writer first */
+  .yt-wrote-toggle { display: inline-flex; align-items: center; gap: 4px; height: 32px; margin: 0 -6px; padding: 0 6px; border: 0; border-radius: 10px; background: transparent; color: var(--yt-muted); white-space: nowrap; cursor: pointer; }
+  .yt-wrote-toggle:hover, .yt-wrote-toggle.is-open { background: var(--yt-line); }
+  .yt-wrote-toggle:focus-visible, .yt-wrote-entry:focus-visible { outline: 2px solid var(--yt-accent); outline-offset: 2px; }
+  .yt-wrote-chevron { display: inline-flex; transition: transform .15s; }
+  .yt-wrote-toggle.is-open .yt-wrote-chevron { transform: rotate(180deg); }
+  .yt-wrote { flex-shrink: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; max-height: 160px; overflow-y: auto; padding: 10px 20px; border-bottom: 1px solid var(--yt-line); }
+  .yt-wrote > .yt-hint { flex-basis: 100%; }  /* the names start on a row of their own */
+  .yt-wrote-row { display: contents; }
+  .yt-wrote-entry { box-sizing: border-box; height: 34px; display: inline-flex; align-items: center; gap: 6px; padding: 0 12px; border-radius: 999px; border: 2px solid var(--yt-line-strong); background: var(--yt-panel-raised); color: var(--yt-text); cursor: pointer; }
+  .yt-wrote-entry:hover { background: #2a303d; }
+  .yt-wrote-entry > .yt-mark { display: inline-flex; pointer-events: none; }  /* the entry's own title */
+  .yt-wrote-name { max-width: 16ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 800 17px/1 var(--yt-display); text-transform: uppercase; }
+  .yt-wrote-n { font: 700 13px var(--yt-body); color: var(--yt-muted); font-variant-numeric: tabular-nums; }
+  .yt-wrote-n:empty { display: none; }
   .yt-undo { position: fixed; left: 0; right: 0; margin: 0 auto; width: fit-content; bottom: 24px; z-index: 6000; display: flex; align-items: center; gap: 12px; padding: 8px 10px 8px 14px; border-radius: 16px; background: var(--yt-panel-raised); border: 1px solid var(--yt-line-strong); box-shadow: 0 6px 0 rgba(0,0,0,.35); animation: yt-pop .3s ease-out; }
   .yt-undo-text { font-weight: 700; }
 

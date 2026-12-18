@@ -36,6 +36,7 @@ from yaptracker.ui.views import (
     same_callout,
     show_picture,
 )
+from yaptracker.ui.who_wrote import EMPTY_AFTER, WhoWrote
 
 _GAP_WHY = {
     **_WHY,
@@ -312,6 +313,7 @@ def _transcript(match, number: int, back, line_id: int | None = None,
                 f"yt-outcome yt-outcome--{match.outcome}"
             )
         Heart(lambda _: _title(match, number), hearted).show(match.id)  # love it afterwards (#282)
+        who = WhoWrote(EMPTY_AFTER)  # "80 yaps · 11 yappers": who wrote, for stickers (#752)
         ui.element("div").classes("yt-grow")
         toggle_slot = ui.element("div")  # the Callouts switch (#289)
         again = button("Read again, best quality", lambda: read_again(), "quiet")
@@ -330,10 +332,11 @@ def _transcript(match, number: int, back, line_id: int | None = None,
         with ui.element("div").classes("yt-meter"):
             done = ui.element("div").classes("yt-meter-fill")
     with ui.element("section").classes("yt-card yt-card--list"):
+        who.strip()
         body = ui.element("div").classes("yt-card-body yt-transcript").mark("transcript")
     with toggle_slot:
         callouts = callout_toggle(body)  # hidden by default (#289)
-    shown = {"lines": _draw(match, body, rows, picker, clicked, callouts), "read": None}
+    shown = {"lines": _draw(match, body, rows, picker, clicked, callouts, who), "read": None}
 
     def follow() -> None:
         """While the match's chat is read after it (#501): the banner, and new lines at once."""
@@ -346,7 +349,7 @@ def _transcript(match, number: int, back, line_id: int | None = None,
         if read != shown["read"]:  # its last picture read, too: better readings show
             shown["read"] = read
             if len(lines := store.messages(match.id)) != shown["lines"] or said is None:
-                shown["lines"] = _draw(match, body, rows, picker, clicked, callouts, lines)
+                shown["lines"] = _draw(match, body, rows, picker, clicked, callouts, who, lines)
 
     follow()
     ui.timer(backlog.FOLLOW_S, follow)
@@ -361,7 +364,7 @@ def _point_at(line: ui.element) -> None:
     ui.timer(0.1, lambda: ui.run_javascript(js), once=True)
 
 
-def _draw(match, body, rows: dict, picker, clicked, callouts, messages=None) -> int:
+def _draw(match, body, rows: dict, picker, clicked, callouts, who, messages=None) -> int:
     """The transcript's lines, gaps and dividers into body (again); returns how many lines."""
     store = runtime.store
     body.clear()
@@ -410,4 +413,5 @@ def _draw(match, body, rows: dict, picker, clicked, callouts, messages=None) -> 
                 picker.add(item, row["line"])
                 last = (item, row)
     callouts(sum(1 for m in messages if m.hero))
+    who.show(match.id, messages)  # the strip isn't drawn again: an open menu stays (#752)
     return len(messages)

@@ -58,6 +58,7 @@ from yaptracker.ui.setup import setup_wizard, startup_card
 from yaptracker.ui.snap_dialog import snap_dialog
 from yaptracker.ui.translate_card import translate_card
 from yaptracker.ui.updates import update_banner, update_section
+from yaptracker.ui.who_wrote import WhoWrote
 
 
 def _header(title: str) -> None:
@@ -450,7 +451,7 @@ def _live() -> None:
             with ui.element("div").classes("yt-card-head"):
                 card_title = ui.label("This match").classes("yt-h2").mark("match-card-title")
                 heart = Heart(lambda match_id: match_heart_title())  # (#282)
-                yap_count = ui.label("0 yaps").classes("yt-meta").mark("yap-count")
+                who = WhoWrote()  # "80 yaps · 11 yappers": opens who wrote (#752)
                 ui.element("div").classes("yt-grow")
                 picker = LinePicker(lambda chosen: open_snap(chosen))  # snaps from Live (#325)
                 snap_these = button("Snap these", lambda: open_snap(chat["selected"]), "quiet")
@@ -460,6 +461,7 @@ def _live() -> None:
                     for channel in ("Team", "Match", "Group", "System"):
                         ui.label(channel).classes(f"yt-ch-{channel.lower()}")
                     toggle_slot = ui.element("div")  # the Callouts switch, once the feed exists
+            who.strip()
             picker.bar()
             with ui.element("div").classes("yt-card-body yt-feed"):
                 # follows new yaps in the browser (static/follow.js, #166) until you scroll up;
@@ -509,7 +511,7 @@ def _live() -> None:
             show_picture(message, chat["rows"].get(message.id))
 
     def refresh_chat() -> None:
-        _refresh_chat(chat, lines, picker, yap_count, count_callouts, clicked)
+        _refresh_chat(chat, lines, picker, who, count_callouts, clicked)
 
     def toggle_pause() -> None:
         runtime.pause.toggle()
@@ -641,7 +643,7 @@ def record_chat_row() -> None:
     ui.timer(10.0, lambda: (fill(), state.set_text(words())))
 
 
-def _refresh_chat(chat: dict, lines, picker, yap_count, count_callouts, clicked) -> None:
+def _refresh_chat(chat: dict, lines, picker, who, count_callouts, clicked) -> None:
     """The match's lines into Live's feed: new ones added, better readings filled in (#311: out
     of _live)."""
     match_id = runtime.matches.match_id if runtime.matches else None
@@ -655,7 +657,7 @@ def _refresh_chat(chat: dict, lines, picker, yap_count, count_callouts, clicked)
         if picker.on:
             picker.pick(False)
     if match_id is None or runtime.store is None:
-        yap_count.set_text("0 yaps")
+        who.show(None, [])
         count_callouts(0)
         return
     messages = runtime.store.messages(match_id)
@@ -686,10 +688,7 @@ def _refresh_chat(chat: dict, lines, picker, yap_count, count_callouts, clicked)
             chat["last"] = (message, row)
             chat["dom"][f"c{row['line'].id}"] = message
             picker.add(message, row["line"])
-    typed = [m for m in messages if not m.hero]  # callouts aren't yaps (#182)
-    yappers = {m.speaker_raw for m in typed if m.channel != "system" and m.speaker_raw}
-    yaps, people = count(len(typed), "yap", "yaps"), count(len(yappers), "yapper", "yappers")
-    yap_count.set_text(f"{yaps} \u00b7 {people}")
+    who.show(match_id, messages)  # the yap count and who wrote (#752)
 
 
 def _live_marks(chat: dict, match_id: int, messages: list) -> NameMarks:
