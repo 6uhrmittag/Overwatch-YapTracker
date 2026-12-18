@@ -4,6 +4,10 @@ What changed in YapTracker, newest first, in plain words. Every merge is a pre-r
 
 ## v1.4: on the way to v1.4.0
 
+### 2026-12-18 · YAPPED: the podium picks the people you remember (#754)
+- YAPPED: among people you met equally often, the podium now puts the ones you wrote a note about first, then the ones you traded the most lines with in your matches together.
+- YAPPED: the first line of your note about someone shows under their name on the podium. It stays on that slide: never on the share picture, never sent to the AI.
+
 ### 2026-12-18 · YAPPED: The Translator always gets the languages slide (#754)
 - YAPPED: if your card is The Translator, the "Yaps in N languages" slide is always in the show, right after the reunions. Before, it only showed up when too few other slides had data.
 
