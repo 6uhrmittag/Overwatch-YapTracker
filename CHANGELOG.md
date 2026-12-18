@@ -4,6 +4,10 @@ What changed in YapTracker, newest first, in plain words. Every merge is a pre-r
 
 ## v1.4: on the way to v1.4.0
 
+### 2026-12-18 · YAPPED: the loudest match is where the most people typed (#754)
+- YAPPED's loudest match is now the one where the most people typed, not the one with the most lines: a whole lobby talking beats two people with a lot to say to each other. Ties go to the match with more yaps.
+- YAPPED: the loudest match slide says how many people typed in it.
+
 ### 2026-12-18 · Theories on a match (#751)
 - A match in Sessions can have a theory now: "TofuTank and SaltShaker answered each other 9 times. Hmm." It shows when two yappers kept writing right after each other in that match, and only then.
 - Only who wrote counts: you, your crew and stickers never do. Click a name in it for a sticker or a note, like a name in the chat.
