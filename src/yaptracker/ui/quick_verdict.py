@@ -7,6 +7,7 @@ from collections.abc import Callable
 from nicegui import ui
 
 from yaptracker import runtime
+from yaptracker.ui.antidote import Anyway, offered
 from yaptracker.ui.components import VERDICTS, button, saved_chip
 
 UNDO_S = 5.0
@@ -22,33 +23,40 @@ def changes() -> int:
 
 
 class UndoBar:
-    """'Saved · Pickle: Bestie · Undo' at the bottom of the window, for a few seconds."""
+    """'Saved · Pickle: Bestie · Undo' at the bottom of the window, for a few seconds. After a
+    Nope with a line to show, also "Anyway…" (#747): its card keeps the bar until closed."""
 
     def __init__(self) -> None:
         with ui.element("div").classes("yt-undo yt-hidden").mark("undo-bar") as self._bar:
             saved_chip()
             self._text = ui.label().classes("yt-undo-text").mark("undo-text")
             button("Undo", self._undo, variant="quiet").mark("undo")
+            self._anyway = Anyway(self._bar, self._close)
         self._on_undo: Callable[[], None] | None = None
         self._shown = 0  # a newer message outlives the timer of an older one
 
-    def show(self, text: str, on_undo: Callable[[], None]) -> None:
+    def show(self, text: str, on_undo: Callable[[], None], anyway: bool = False) -> None:
         self._shown += 1
         shown, self._on_undo = self._shown, on_undo
         self._text.set_text(text)
+        self._anyway.reset(anyway)
         self._bar.classes(remove="yt-hidden")
         with self._bar:
             ui.timer(UNDO_S, lambda: self._hide(shown), once=True)
 
     def _hide(self, shown: int) -> None:
-        if shown == self._shown:
-            self._bar.classes(add="yt-hidden")
-            self._on_undo = None
+        if shown == self._shown and not self._anyway.is_open:
+            self._close()
+
+    def _close(self) -> None:
+        self._anyway.reset(False)
+        self._bar.classes(add="yt-hidden")
+        self._on_undo = None
 
     def _undo(self) -> None:
         if self._on_undo is not None:
             self._on_undo()
-        self._hide(self._shown)
+        self._close()
 
 
 def _bar() -> UndoBar | None:
@@ -70,8 +78,10 @@ def set_verdict(player_id: int, value: str, after: Callable[[], None]) -> None:
         _changes[0] += 1
         after()
 
-    if bar is not None:
-        bar.show(f"{player.display_name}: {VERDICTS[new][0] if new else 'no verdict yet'}", undo)
+    if bar is not None:  # after a Nope: "Anyway…", only when there is a line to show (#747)
+        anyway = new == "avoid" and offered()
+        bar.show(f"{player.display_name}: {VERDICTS[new][0] if new else 'no verdict yet'}", undo,
+                 anyway)  # fmt: skip
 
 
 def add_note(player_id: int, note: str) -> None:
