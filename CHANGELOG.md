@@ -4,6 +4,10 @@ What changed in YapTracker, newest first, in plain words. Every merge is a pre-r
 
 ## v1.4: on the way to v1.4.0
 
+### 2026-12-19 · Anyway… after a Nope (#747)
+- After a Nope, the Saved bar has an "Anyway…" button. It shows a line from somebody you gave a Fun or Bestie, with their name, hero, map and day. "Another" shows the next one.
+- Nothing opens by itself: without a click, the bar is the same as before. With no such line yet, there is no button.
+
 ### 2026-12-18 · YAPPED: the loudest match is where the most people typed (#754)
 - YAPPED's loudest match is now the one where the most people typed, not the one with the most lines: a whole lobby talking beats two people with a lot to say to each other. Ties go to the match with more yaps.
 - YAPPED: the loudest match slide says how many people typed in it.
