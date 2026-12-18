@@ -102,7 +102,8 @@ def rows(key: str, matches: Sequence, counted: Tally) -> list[Row]:
     if counted.yaps or counted.mine:
         out.append(Row("rule"))
     if counted.yaps:
-        out.append(Row("total", "TOTAL", f"{counted.yaps:,} yaps"))
+        word = "yap" if counted.yaps == 1 else "yaps"
+        out.append(Row("total", "TOTAL", f"{counted.yaps:,} {word}"))
     if counted.mine:
         out.append(Row("pair", "of which yours", f"{counted.mine:,}"))
     out += [Row("rule"), Row("thanks", "THANK YOU FOR YAPPING"),

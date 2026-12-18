@@ -96,7 +96,7 @@ def test_a_row_with_nothing_to_count_is_not_printed(store):
     session = store.start_session(at(0))
     match = store.start_match(session, at(1), "heroselect")
     store.add_message(ts=at(2), channel="match", text="hi", speaker_raw="TofuTank", match_id=match)
-    assert body(printed(store)) == [("1", "match", False), ("TOTAL", "1 yaps", False)]
+    assert body(printed(store)) == [("1", "match", False), ("TOTAL", "1 yap", False)]
 
 
 def test_the_evening_runs_until_5_am_like_sessions(store):
