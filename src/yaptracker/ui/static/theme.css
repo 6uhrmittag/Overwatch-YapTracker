@@ -456,6 +456,11 @@ html, body { background: var(--yt-night); }
   .yt-wrote-name { max-width: 16ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 800 17px/1 var(--yt-display); text-transform: uppercase; }
   .yt-wrote-n { font: 700 13px var(--yt-body); color: var(--yt-muted); font-variant-numeric: tabular-nums; }
   .yt-wrote-n:empty { display: none; }
+  /* The theory line (#751): a quiet line under a transcript's header, names clickable */
+  .yt-theory { font-size: 15px; font-weight: 700; color: var(--yt-muted); }
+  .yt-theory > * { display: inline; }
+  .yt-theory-kicker { margin-right: 8px; font: italic 800 16px var(--yt-display); letter-spacing: 1px; text-transform: uppercase; color: var(--yt-accent); }
+  .yt-theory-name { font-size: 16px; font-weight: 800; color: var(--yt-text); }
   .yt-undo { position: fixed; left: 0; right: 0; margin: 0 auto; width: fit-content; bottom: 24px; z-index: 6000; display: flex; align-items: center; gap: 12px; padding: 8px 10px 8px 14px; border-radius: 16px; background: var(--yt-panel-raised); border: 1px solid var(--yt-line-strong); box-shadow: 0 6px 0 rgba(0,0,0,.35); animation: yt-pop .3s ease-out; }
   .yt-undo-text { font-weight: 700; }
 
