@@ -30,7 +30,7 @@ class UndoBar:
         with ui.element("div").classes("yt-undo yt-hidden").mark("undo-bar") as self._bar:
             saved_chip()
             self._text = ui.label().classes("yt-undo-text").mark("undo-text")
-            button("Undo", self._undo, variant="quiet").mark("undo")
+            self._undo_button = button("Undo", self._undo, variant="quiet").mark("undo")
             self._anyway = Anyway(self._bar, self._close)
         self._on_undo: Callable[[], None] | None = None
         self._shown = 0  # a newer message outlives the timer of an older one
@@ -39,13 +39,19 @@ class UndoBar:
         self._shown += 1
         shown, self._on_undo = self._shown, on_undo
         self._text.set_text(text)
+        self._undo_button.classes(remove="yt-hidden")
         self._anyway.reset(anyway)
         self._bar.classes(remove="yt-hidden")
         with self._bar:
             ui.timer(UNDO_S, lambda: self._hide(shown), once=True)
 
     def _hide(self, shown: int) -> None:
-        if shown == self._shown and not self._anyway.is_open:
+        if shown != self._shown:
+            return
+        if self._anyway.is_open:  # the card stays, Undo's few seconds are over all the same
+            self._undo_button.classes(add="yt-hidden")
+            self._on_undo = None
+        else:
             self._close()
 
     def _close(self) -> None:

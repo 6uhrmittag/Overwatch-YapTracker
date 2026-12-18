@@ -237,13 +237,20 @@ async def test_a_nope_offers_anyway_and_only_a_click_shows_the_line(user: User, 
     assert card_texts(user) == [card.LEAD, "\u201chello small healer friend\u201d",
                                 f"PixelPanda \u00b7 Reinhardt \u00b7 King's Row \u00b7 {day}",
                                 "Fun", card.ANOTHER, card.CLOSE]  # fmt: skip
-    fire_timer(user)  # its few seconds are over: an open card stays
-    assert shown(user, "undo-bar") and shown(user, "anyway-card")
+    fire_timer(user)  # its few seconds are over: an open card stays, Undo goes
+    assert shown(user, "undo-bar") and shown(user, "anyway-card") and not shown(user, "undo")
     user.find(marker="anyway-another").click()
     second = card_texts(user)[1]
     assert second != "\u201chello small healer friend\u201d"
     assert second.strip("\u201c\u201d") in ("that boop was pure art", "lets keep it friendly here")
-    user.find(marker="undo").click()  # Undo works as before, card and all
+    user.find(marker="anyway-close").click()
+    assert not shown(user, "undo-bar") and not shown(user, "anyway-card")
+    assert store.player(store.ids["RageQuitRon"]).verdict == "avoid"
+    user.find(marker="quick-avoid").click()  # cleared ...
+    user.find(marker="quick-avoid").click()  # ... and a Nope again: Undo is back
+    user.find(marker="anyway").click()
+    assert shown(user, "undo")
+    user.find(marker="undo").click()  # within its seconds Undo works, card and all
     assert store.player(store.ids["RageQuitRon"]).verdict is None
     assert not shown(user, "undo-bar") and not shown(user, "anyway-card")
 
