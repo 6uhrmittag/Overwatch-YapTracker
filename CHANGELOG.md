@@ -4,6 +4,9 @@ What changed in YapTracker, newest first, in plain words. Every merge is a pre-r
 
 ## v1.4: on the way to v1.4.0
 
+### 2026-12-19 · Development rules follow the newer Claude Code (#771)
+- Behind the scenes: the development rules name the review level and hold two rules that lived only in notes.
+
 ### 2026-12-19 · Anyway… after a Nope (#747)
 - After a Nope, the Saved bar has an "Anyway…" button. It shows a line from somebody you gave a Fun or Bestie, with their name, hero, map and day. "Another" shows the next one.
 - Nothing opens by itself: without a click, the bar is the same as before. With no such line yet, there is no button.
