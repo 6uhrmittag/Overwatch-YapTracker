@@ -81,15 +81,17 @@ Comments from the planning chat end with _(planning chat)_.
 5. **Push and merge yourself, unattended (hard rule).** Before you push, review the branch's
    diff and fix what it finds, so CI runs once per PR:
    - docs-only PRs (`*.md`, `docs/**`): no review
-   - full `/code-review` only for capture, threads/concurrency, storage migrations/schema and the
+   - `/code-review high` only for capture, threads/concurrency, storage migrations/schema and the
      update/release pipeline, and for any PR over ~400 changed lines
    - everything else (reader, dedup, parser, UI, translation included): `/code-review low`
      (Marv, 2026-11-23, #592)
 
+   Always type the level: a bare `/code-review` reuses the level typed last, so after a `low`
+   PR it would review capture or a migration at `low` too.
+
    Fix every high-confidence finding before pushing; anything bigger becomes a `bug` issue in the
    current milestone. Note the review level and result in the PR under "Decisions I made".
-   If `/code-review` can only review an opened PR, open the PR as a draft first, review, fix, then
-   mark it ready: CI only counts the final push. Then push the branch, open the PR, and once CI is
+   Then push the branch, open the PR, and once CI is
    green (and the closing checklist below is done), squash-merge it with
    `gh pr merge <PR> --squash --delete-branch`.
    Don't hand the merge back to Marv and don't wait for his review: he reviews the
@@ -421,6 +423,13 @@ development without the game running.
   use `-InputObject` / `,@(...)`).
 - A "faster"/"lower latency"/"less CPU" option ships only after measuring it beats the default;
   put the numbers in the PR.
+- Review agents never `git checkout`/`switch`/`stash` in the shared checkout (they read with
+  `git show origin/<branch>:<path>` or `gh pr diff`); check `git branch --show-current` before
+  committing after an agent ran.
+- Push only on pytest's own exit code (`pytest -q ... && git push`), never behind a pipe such as
+  `| tail`, which hides a failure.
+- No new Python packages without Marv's OK (app size, supply chain): look for a way without one,
+  else ask him in one batched question.
 
 ---
 
