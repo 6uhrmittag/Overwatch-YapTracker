@@ -4,6 +4,10 @@ What changed in YapTracker, newest first, in plain words. Every merge is a pre-r
 
 ## v1.4: on the way to v1.4.0
 
+### 2026-12-20 · A proper uninstaller (#780)
+- Windows Settings → Apps → YapTracker → Uninstall now runs a normal uninstaller, no PowerShell window. It asks whether to delete your data too; No (the default) keeps it.
+- The next update cleans up the old way to uninstall by itself.
+
 ### 2026-12-20 · Install and update with the setup.exe only (#773)
 - The setup.exe is the one way in: download it from the release, double-click, done. Updates come from YapTracker itself (Update now).
 - No more PowerShell script for updating: if YapTracker can't start (say a virus scanner took it), run the setup.exe again.
