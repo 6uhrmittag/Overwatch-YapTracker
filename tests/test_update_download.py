@@ -1,0 +1,321 @@
+"""Update now's download (#773), against a local server that can stall, crawl and forget ranges."""
+
+import contextlib
+import hashlib
+import os
+import re
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+import pytest
+
+from yaptracker.update_download import Download, _Part, allowed, clean
+
+DATA = os.urandom(700_000)  # enough for four parts
+WAIT_S = 60  # generous: CI runners are loaded
+
+
+class Handler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+    disable_nagle_algorithm = True  # or every answer waits ~40 ms for an ACK
+
+    def log_message(self, *args):
+        pass
+
+    def do_GET(self):
+        s = self.server
+        asked = self.headers.get("Range")
+        with s.lock:
+            s.seen.append((self.path, asked))
+            number = len(s.seen)
+        if self.path == "/asset":  # like GitHub: the release's URL sends on to a signed one
+            self.send_response(302)
+            self.send_header("Location", "/signed")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+        if self.path != "/signed":
+            self.send_error(404)
+            return
+        data, first, status = s.data, 0, 200
+        match = re.fullmatch(r"bytes=(\d+)-(\d*)", asked or "")
+        probe = bool(match) and match[2] == "0"
+        with s.lock:
+            forget = s.forget_ranges and not probe and s.forget_ranges.pop()
+        if match and s.ranges and not forget:
+            first = int(match[1])
+            last = int(match[2]) if match[2] else len(data) - 1
+            status, data = 206, data[first : last + 1]
+        self.send_response(status)
+        if status == 206:
+            self.send_header(
+                "Content-Range", f"bytes {first}-{first + len(data) - 1}/{len(s.data)}"
+            )
+        if s.says_size:
+            self.send_header("Content-Length", str(len(data)))
+        else:
+            self.send_header("Connection", "close")
+            self.close_connection = True
+        self.end_headers()
+        if probe:  # the stall and the crawl are for the download itself
+            with contextlib.suppress(OSError):
+                self.wfile.write(data)
+            return
+        with s.lock:
+            stall = s.stalls > 0
+            s.stalls -= stall
+            crawl = not stall and s.crawls > 0
+            s.crawls -= crawl
+        try:
+            if stall:  # half of it, then nothing more, the connection stays open
+                self.wfile.write(data[: len(data) // 2])
+                self.wfile.flush()
+                s.over.wait(WAIT_S)
+                return
+            if crawl:  # it arrives, but far too slowly
+                for at in range(0, len(data), 512):
+                    self.wfile.write(data[at : at + 512])
+                    self.wfile.flush()
+                    if s.over.wait(0.02):
+                        return
+                return
+            self.wfile.write(data)
+        except OSError:
+            pass  # the client dropped this connection: that's the point
+        finally:
+            s.served.append(number)
+
+
+@pytest.fixture
+def server():
+    s = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    s.daemon_threads = True
+    s.lock, s.over = threading.Lock(), threading.Event()
+    s.data, s.seen, s.served = DATA, [], []
+    s.ranges, s.says_size = True, True
+    s.stalls = s.crawls = 0
+    s.forget_ranges = []
+    s.url = f"http://127.0.0.1:{s.server_address[1]}"
+    threading.Thread(target=s.serve_forever, daemon=True).start()
+    yield s
+    s.over.set()
+    s.shutdown()
+    s.server_close()
+
+
+def fetch(server, tmp_path, path="/asset", **options):
+    options.setdefault("stall_s", 2.0)  # far above what a healthy local answer takes
+    options.setdefault("stall_bytes", 1)  # only a connection that brings nothing is dropped
+    target = tmp_path / "YapTracker-update" / "YapTracker-1.4.0-setup.exe"
+    download = Download(server.url + path, target, allow=lambda url: True, **options)
+    download.start()
+    assert download.wait(WAIT_S), "the download never ended"
+    return download
+
+
+def same(path, data):
+    return hashlib.sha256(path.read_bytes()).digest() == hashlib.sha256(data).digest()
+
+
+def ranges(server):
+    return [asked for path, asked in server.seen if path == "/signed"]
+
+
+def test_four_parts_at_once_when_the_server_knows_ranges(server, tmp_path):
+    download = fetch(server, tmp_path)
+
+    assert download.state == "done" and download.error is None
+    assert same(download.target, DATA)
+    assert not download.partial.exists()
+    progress = download.progress()
+    assert (progress.done, progress.total, progress.parts) == (len(DATA), len(DATA), 4)
+    step = len(DATA) // 4
+    assert sorted(ranges(server)) == sorted(
+        ["bytes=0-0"]
+        + [f"bytes={i * step}-{(i + 1) * step - 1 if i < 3 else len(DATA) - 1}" for i in range(4)]
+    )
+
+
+def test_a_stalled_part_reconnects_and_resumes_from_its_bytes_on_disk(server, tmp_path):
+    server.stalls = 1
+
+    download = fetch(server, tmp_path)
+
+    assert download.state == "done"
+    assert same(download.target, DATA)  # byte-identical
+    assert download.progress().reconnects == 1
+    asked = ranges(server)
+    assert len(asked) == 6  # the probe, four parts, and the stalled one again
+    step = len(DATA) // 4
+    resumed = [a for a in asked if int(a[6:].split("-")[0]) % step and a != "bytes=0-0"]
+    assert len(resumed) == 1, asked  # from the middle of its part, not from the part's start
+    # every connection started at the release's own URL again: the signed one expires
+    assert sum(path == "/asset" for path, _ in server.seen) == 6
+
+
+def test_a_crawling_connection_is_dropped_too(server, tmp_path):
+    server.crawls = 1
+
+    download = fetch(server, tmp_path, parts=1, stall_s=0.3, stall_bytes=10_000_000)
+
+    assert download.state == "done"
+    assert same(download.target, DATA)
+    assert download.progress().reconnects >= 1
+
+
+def test_the_last_try_may_crawl_as_long_as_something_arrives(server, tmp_path):
+    server.data = DATA[:100_000]  # about four seconds at the server's crawl
+    server.crawls = 99
+
+    download = fetch(server, tmp_path, tries=2, stall_bytes=10_000_000)
+
+    assert download.state == "done"  # a slow line still gets its update
+    assert same(download.target, server.data)
+
+
+def test_one_stream_when_the_server_knows_no_ranges(server, tmp_path):
+    server.ranges = False
+
+    download = fetch(server, tmp_path)
+
+    assert download.state == "done"
+    assert same(download.target, DATA)
+    assert download.progress().parts == 1
+    assert ranges(server) == ["bytes=0-0", None]
+
+
+def test_one_stream_that_stalls_starts_over_when_200_answers_the_range(server, tmp_path):
+    server.ranges = False
+    server.stalls = 1
+
+    download = fetch(server, tmp_path)
+
+    assert download.state == "done"
+    assert same(download.target, DATA)
+    assert ranges(server) == ["bytes=0-0", None, f"bytes={len(DATA) // 2}-{len(DATA) - 1}"]
+
+
+def test_a_part_starts_over_when_200_answers_its_range(server, tmp_path):
+    server.forget_ranges = [True]  # one part's request gets the whole file instead
+
+    download = fetch(server, tmp_path)
+
+    assert download.state == "done"
+    assert same(download.target, DATA)
+
+
+def test_no_size_from_the_server_is_one_stream_to_the_end(server, tmp_path):
+    server.ranges = server.says_size = False
+
+    download = fetch(server, tmp_path)
+
+    assert download.state == "done"
+    assert same(download.target, DATA)
+    assert download.progress().total is None
+
+
+def test_a_404_is_a_clean_error_and_leaves_nothing_behind(server, tmp_path):
+    download = fetch(server, tmp_path, path="/gone")
+
+    assert download.state == "failed"
+    assert download.error == "GitHub answered 404"
+    assert not download.target.exists() and not download.partial.exists()
+    assert len(server.seen) == 1  # no point in asking again
+
+
+def test_it_gives_up_after_its_tries_and_leaves_nothing_behind(server, tmp_path):
+    server.stalls = 99
+
+    download = fetch(server, tmp_path, parts=1, tries=3, stall_s=1.0)
+
+    assert download.state == "failed"
+    assert download.error == "the connection is too slow"
+    assert not download.target.exists() and not download.partial.exists()
+    assert len(ranges(server)) == 1 + 3  # the probe and three tries
+
+
+def test_no_connection_says_so(tmp_path):
+    target = tmp_path / "setup.exe"
+    download = Download("http://127.0.0.1:9/asset", target, allow=lambda url: True, tries=2)
+
+    download.run()
+
+    assert (download.state, download.error) == ("failed", "no connection")
+
+
+def test_a_wrong_size_is_refused_before_anything_is_downloaded(server, tmp_path):
+    download = fetch(server, tmp_path, expect=len(DATA) + 1)
+
+    assert download.state == "failed"
+    assert download.error == "the file on GitHub has an unexpected size"
+    assert ranges(server) == ["bytes=0-0"]
+
+
+def test_cancel_deletes_the_temp_files(server, tmp_path):
+    server.stalls = 99
+    target = tmp_path / "YapTracker-update" / "setup.exe"
+    download = Download(server.url + "/asset", target, allow=lambda url: True, stall_s=0.3)
+    download.start()
+    deadline = time.monotonic() + WAIT_S
+    while download.progress().done == 0 and time.monotonic() < deadline:
+        time.sleep(0.01)
+    assert download.partial.exists()
+
+    download.cancel()
+
+    assert download.wait(WAIT_S)
+    assert download.state == "cancelled" and download.error is None
+    assert not download.target.exists() and not download.partial.exists()
+
+
+def test_only_github_and_its_release_cdn_over_https(server, tmp_path):
+    assert allowed("https://github.com/6uhrmittag/Overwatch-YapTracker/releases/download/v1/x.exe")
+    assert allowed("https://release-assets.githubusercontent.com/github-production/x?sig=1")
+    assert allowed("https://objects.githubusercontent.com/x")
+    assert not allowed("http://github.com/x")
+    assert not allowed("https://github.com.evil.example/x")
+    assert not allowed("https://notgithub.com/x")
+    assert not allowed("https://example.com/github.com/x")
+
+    target = tmp_path / "setup.exe"
+    elsewhere = Download(server.url + "/asset", target)  # the real rule: not GitHub
+    elsewhere.run()
+    assert (elsewhere.state, elsewhere.error) == ("failed", "the download isn't on GitHub")
+    assert server.seen == []  # never asked
+
+    # GitHub's URL may only send on to GitHub's hosts
+    moved = Download(server.url + "/asset", target, allow=lambda url: url.endswith("/asset"))
+    moved.run()
+    assert (moved.state, moved.error) == ("failed", "the download was sent somewhere unexpected")
+    assert [path for path, _ in server.seen] == ["/asset"]
+
+
+def test_the_speed_is_that_of_the_last_three_seconds(tmp_path):
+    now = [100.0]
+    download = Download("https://github.com/x", tmp_path / "x", clock=lambda: now[0])
+    part = _Part(0, 99_999_999)
+    download._parts = [part]
+    download._samples.append((now[0], 0))
+    for _ in range(10):  # ten fast seconds: 1 MB a second
+        now[0] += 1
+        download._add(part, 1_000_000)
+    assert download.progress().speed == pytest.approx(1_000_000)
+    for _ in range(3):  # then a crawl: 10 kB a second
+        now[0] += 1
+        download._add(part, 10_000)
+    assert download.progress().speed == pytest.approx(10_000)  # not the average since the start
+    now[0] += 30  # and nothing at all
+    assert download.progress().speed < 1_000
+
+
+def test_old_downloads_are_cleaned_out(tmp_path):
+    old, keep = tmp_path / "YapTracker-1.3.0-setup.exe", tmp_path / "YapTracker-1.4.0-setup.exe"
+    old.write_bytes(b"old")
+    keep.write_bytes(b"new")
+    (tmp_path / "folder").mkdir()
+
+    clean(tmp_path, keep=keep)
+    clean(tmp_path / "not there")
+
+    assert not old.exists() and keep.exists() and (tmp_path / "folder").exists()
