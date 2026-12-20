@@ -4,6 +4,9 @@ What changed in YapTracker, newest first, in plain words. Every merge is a pre-r
 
 ## v1.4: on the way to v1.4.0
 
+### 2026-12-21 · Update now, tested for real (#773)
+- Behind the scenes: every build now runs Update now's whole way once: download from a local server that stalls on purpose, silent setup, YapTracker back as the new version, data untouched.
+
 ### 2026-12-20 · A proper uninstaller (#780)
 - Windows Settings → Apps → YapTracker → Uninstall now runs a normal uninstaller, no PowerShell window. It asks whether to delete your data too; No (the default) keeps it.
 - The next update cleans up the old way to uninstall by itself.
