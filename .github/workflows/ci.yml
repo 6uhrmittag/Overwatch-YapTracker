@@ -396,6 +396,27 @@ jobs:
             Get-Process YapTracker -ErrorAction SilentlyContinue | Stop-Process -Force
             Remove-ItemProperty $run -Name YapTracker -ErrorAction SilentlyContinue
           }
+      - name: What weighs most in the app (top 15 into the summary, #773)
+        # The download is as big as this: look here before and after a change to the packages.
+        env:
+          SETUP: ${{ steps.setup.outputs.file }}
+        run: |
+          function MB($bytes) { ([double]$bytes / 1MB).ToString('0.0', [Globalization.CultureInfo]::InvariantCulture) }
+          function Weight($item) {
+            if (-not $item.PSIsContainer) { return $item.Length }
+            return (Get-ChildItem $item.FullName -Recurse -File | Measure-Object Length -Sum).Sum
+          }
+          $inside = Get-Item dist/YapTracker/_internal
+          $lines = @('### App size', '', "Unpacked: $(MB (Weight (Get-Item dist/YapTracker))) MB")
+          if ($env:SETUP) { $lines += "$($env:SETUP): $(MB (Get-Item "dist/$env:SETUP").Length) MB" }
+          $lines += @('', '| In _internal | MB |', '|---|---:|')
+          $lines += Get-ChildItem $inside | ForEach-Object { [pscustomobject]@{ Name = $_.Name; Bytes = [long](Weight $_) } } |
+            Sort-Object Bytes -Descending | Select-Object -First 15 | ForEach-Object { "| $($_.Name) | $(MB $_.Bytes) |" }
+          $lines += @('', '| Biggest files | MB |', '|---|---:|')
+          $lines += Get-ChildItem $inside -Recurse -File | Sort-Object Length -Descending | Select-Object -First 15 |
+            ForEach-Object { "| $($_.FullName.Substring($inside.FullName.Length + 1)) | $(MB $_.Length) |" }
+          $lines
+          $lines | Add-Content $env:GITHUB_STEP_SUMMARY
       - name: SHA-256 for a false-positive report (#738)
         # Microsoft's form (microsoft.com/wdsi/filesubmission) asks for each file's SHA-256
         env:
