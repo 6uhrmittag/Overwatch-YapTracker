@@ -119,17 +119,18 @@ def bar_texts(progress: Progress, reconnecting: bool) -> tuple[str, str, float]:
     return what, numbers, share
 
 
-def said_text(state: str, problem: str | None) -> str:
-    """The line under Update now, per state: short and plain."""
+def said_text(state: str, problem: str | None, before: str | None = None) -> str:
+    """The line under Update now, per state: short and plain. `before`: the last update didn't
+    go through (said until the next click)."""
     if state == "downloading":
         return "YapTracker keeps reading chat meanwhile."
     if state == "ready":
         return "Ready. YapTracker closes for a moment and comes back."
     if state == "failed":
-        return f"Download failed: {problem}. YapTracker stays as it is."
+        return f"{problem or 'Download failed.'} YapTracker stays as it is."
     if state == "installing":
         return "GG. YapTracker closes now and is back in a minute."
-    return ""
+    return before or ""
 
 
 def start_setup() -> str | None:
@@ -144,7 +145,7 @@ def start_setup() -> str | None:
     try:
         updater.install()
     except Exception as error:
-        return f"Couldn't start the update: {error}. YapTracker stays as it is."
+        return said_text("failed", updater.problem or f"Couldn't start the update: {error}.")
     return None
 
 
@@ -203,7 +204,10 @@ def update_now_button() -> Callable[[], None]:
         show(bar, state == "downloading")
         show(restart, state == "ready")
         show(again, state == "failed")
-        said.set_text(said_text(state, updater.problem if updater is not None else None))
+        if updater is None:
+            said.set_text("")
+        else:
+            said.set_text(said_text(state, updater.problem, updater.before))
 
     def go() -> None:
         if runtime.updater is None or updates.cannot_update_now():

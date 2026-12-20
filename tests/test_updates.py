@@ -199,6 +199,9 @@ def test_update_now_runs_from_the_install_root_only(monkeypatch, tmp_path):
     monkeypatch.setattr(updates.sys, "executable", "/x/YapTracker/app/YapTracker.exe")
     assert updates.install_root() == Path("/x/YapTracker")
     assert updates.cannot_update_now() is None
+    # an install by hand somewhere else: the setup only installs into ...\YapTracker\app
+    monkeypatch.setattr(updates.sys, "executable", "/x/Games/YT/app/YapTracker.exe")
+    assert "needs YapTracker in a folder named YapTracker" in updates.cannot_update_now()
     monkeypatch.setattr(updates.sys, "executable", "/x/Downloads/YapTracker/YapTracker.exe")
     assert updates.install_root() is None  # unpacked somewhere else: update.ps1 by hand
     assert "Only in the installed YapTracker" in updates.cannot_update_now()
@@ -259,7 +262,8 @@ def updater(monkeypatch, tmp_path):
     started = []
     made = Updater(check, root=lambda: Path("/x/YapTracker"), directory=lambda: tmp_path,
                    start=lambda setup, root: started.append((setup, root)),
-                   make=FakeDownload)  # fmt: skip
+                   make=FakeDownload, tried=tmp_path / "data" / "update_tried.json",
+                   cannot=lambda: None)  # fmt: skip
     made.started = started
     monkeypatch.setattr(runtime, "updates", check)
     monkeypatch.setattr(runtime, "updater", made)
@@ -303,7 +307,7 @@ def test_a_failed_download_says_why_and_can_be_tried_again(updater):
     updater.begin()
     first = FakeDownload.made[0]
     first.state, first.error = "failed", "no connection"
-    assert (updater.state, updater.problem) == ("failed", "no connection")
+    assert (updater.state, updater.problem) == ("failed", "Download failed: no connection.")
     updater.begin()  # Try again
     assert len(FakeDownload.made) == 2 and updater.state == "downloading"
     assert updater.problem is None
@@ -320,10 +324,81 @@ def test_cancel_goes_back_to_update_now_at_once(updater):
     assert FakeDownload.made[1].cancelled
 
 
+def test_a_setup_that_cant_start_can_be_downloaded_again(updater):
+    def scanner_took_it(setup, root):
+        raise FileNotFoundError(2, "The system cannot find the file specified")
+
+    updater._start = scanner_took_it
+    updater.begin()
+    FakeDownload.made[0].state = "done"
+    with pytest.raises(FileNotFoundError):
+        updater.install()
+    assert updater.state == "failed"
+    assert updater.problem == "The setup couldn't start: the setup.exe is gone (a virus scanner?)."
+    assert not updater.restart_by_itself(in_match=False)
+    updater.begin()  # Try again: a fresh download
+    assert len(FakeDownload.made) == 2 and updater.state == "downloading"
+
+
+def test_update_now_only_where_the_setup_installs(updater):
+    updater._cannot = lambda: "Update now needs YapTracker in a folder named YapTracker"
+    updater.begin()
+    FakeDownload.made[0].state = "done"
+    with pytest.raises(RuntimeError):
+        updater.install()
+    assert updater.started == [] and updater.state == "failed"
+
+
+def test_a_downloaded_setup_survives_a_failed_check_but_not_a_newer_version(updater):
+    updater.begin()
+    FakeDownload.made[0].state = "done"
+    check = updater._check
+    check._fetch = lambda: (_ for _ in ()).throw(OSError("offline"))
+    check.check()  # the next daily look fails: no news
+    assert check.newest is None and updater.state == "ready"
+    newer = [{**WITH_SETUP[0], "tag_name": "v0.5.413"}, *WITH_SETUP]
+    check._fetch = lambda: newer
+    check.check()  # an even newer one is out: that's the one to get now
+    assert updater.state == "idle"
+
+
+def test_the_next_start_says_when_the_setup_didnt_go_through(updater, tmp_path):
+    from yaptracker.update_download import after_setup
+
+    tried, setup_log = tmp_path / "data" / "update_tried.json", tmp_path / "setup.log"
+    updater.begin()
+    FakeDownload.made[0].state = "done"
+    updater.install()
+    assert json.loads(tried.read_text(encoding="utf-8"))["to"] == "v0.5.412"
+
+    # It went through: the new version runs, nothing to say
+    assert after_setup("0.5.412", tried, setup_log) is None
+    assert not tried.exists()  # read once
+
+    # The old one came back: say so, with what the setup logged
+    tried.write_text(json.dumps({"from": "0.5.405", "to": "v0.5.412"}), encoding="utf-8")
+    setup_log.write_text(
+        "2026-12-20 22:00:01.123   Log opened.\n"
+        "2026-12-20 22:00:02.456   PrepareToInstall failed: Couldn't move the old YapTracker in"
+        " C:\\x\\app aside. Is it still running? Close it and try again.\n",
+        encoding="utf-8",
+    )
+    said = after_setup("0.5.405", tried, setup_log)
+    assert said == (
+        "The update to v0.5.412 didn't go through: you still have v0.5.405. The setup said: "
+        "Couldn't move the old YapTracker in C:\\x\\app aside. Is it still running? Close it "
+        "and try again."
+    )
+    assert after_setup("0.5.405", tried, setup_log) is None  # said once
+    tried.write_text("{broken", encoding="utf-8")
+    assert after_setup("0.5.405", tried, tmp_path / "none.log") is None
+
+
 def test_a_release_without_a_setup_says_so(updater):
     updater._check.found.setup = None
     updater.begin()
-    assert (updater.state, updater.problem) == ("failed", "v0.5.412 has no setup.exe")
+    assert updater.state == "failed"
+    assert updater.problem == "Download failed: v0.5.412 has no setup.exe."
     assert FakeDownload.made == []
 
 
@@ -332,7 +407,7 @@ def test_the_setup_runs_silently_and_starts_yaptracker_again(monkeypatch, tmp_pa
 
     setup, root = tmp_path / "YapTracker-update" / "YapTracker-1.4.0-setup.exe", Path("C:/Y T")
     assert update_download.setup_command(setup, root) == [
-        str(setup), "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/RELAUNCH",
+        str(setup), "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/RELAUNCH", "/UPDATE",
         f"/DIR={root / 'app'}", f"/LOG={setup.parent / 'setup.log'}",
     ]  # fmt: skip
     started = []
@@ -460,3 +535,28 @@ async def test_cancel_and_a_failed_download_in_the_app(user: User, monkeypatch, 
     user.find(marker="update-again").click()
     await user.should_see("Pushing the payload")
     assert len(FakeDownload.made) == 3
+
+
+async def test_the_app_says_when_an_update_didnt_go_through(user: User, monkeypatch, updater):
+    from yaptracker import updates
+
+    config.save_setup_state("done")
+    monkeypatch.setattr(updates, "cannot_update_now", lambda: None)
+    updater.before = "The update to v0.5.412 didn't go through: you still have v0.5.405."
+    await user.open("/")
+    await user.should_see("YapTracker v0.5.412 is out.")
+    await said(user, updater.before)  # the last try, after the old one came back
+
+    def blocked(setup, root):
+        raise PermissionError(13, "Access is denied")
+
+    updater._start = blocked
+    user.find(marker="update-now").click()
+    await said(user, "YapTracker keeps reading chat meanwhile.")
+    FakeDownload.made[0].state = "done"  # outside a match the restart is tried by itself: fails
+    await said(
+        user,
+        "The setup couldn't start: Windows didn't let it start (a virus scanner?). "
+        "YapTracker stays as it is.",
+    )
+    assert not hidden(user, "update-again")  # and Try again downloads it anew

@@ -35,7 +35,7 @@ def test_the_setup_starts_detached_with_its_switches_and_a_clean_environment(tmp
     run_setup(setup, root)  # returns at once: the app quits next
 
     told = wait_for(said)
-    for switch in ("/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/RELAUNCH"):
+    for switch in ("/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/RELAUNCH", "/UPDATE"):
         assert switch in told
     assert f"/DIR={root / 'app'}" in told  # where this YapTracker is installed
     assert f"/LOG={folder / 'setup.log'}" in told

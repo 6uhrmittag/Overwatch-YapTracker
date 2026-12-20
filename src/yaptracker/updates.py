@@ -322,7 +322,7 @@ def after_update(installed: str, last_run: str | None, notes_file: Path, cache: 
 
 
 def install_root() -> Path | None:
-    """<root>\\app\\YapTracker.exe -> <root>, the folder update.ps1 installs into. None when this
+    """<root>\\app\\YapTracker.exe -> <root>, the folder the setup installs into. None when this
     isn't an installed YapTracker (run from source, --dev, or unpacked somewhere else)."""
     if not getattr(sys, "frozen", False) or sys.platform != "win32":
         return None
@@ -333,6 +333,10 @@ def install_root() -> Path | None:
 def cannot_update_now() -> str | None:
     """Why Update now can't run here, or None when it can. A running match doesn't stop it
     (Marv, #416): you decide when to update."""
-    if install_root() is None:
-        return "Only in the installed YapTracker. Here: run update.ps1 from the tools folder."
+    root = install_root()
+    if root is None:
+        return "Only in the installed YapTracker. To install it: the setup.exe from GitHub."
+    if root.name.lower() != "yaptracker":  # the setup installs only into ...\YapTracker\app
+        return (f"Update now needs YapTracker in a folder named YapTracker, not {root}. "
+                "Run the newest setup.exe instead.")  # fmt: skip
     return None
