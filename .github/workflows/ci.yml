@@ -441,6 +441,47 @@ jobs:
             Get-Process YapTracker -ErrorAction SilentlyContinue | Stop-Process -Force
             Remove-ItemProperty $run -Name YapTracker -ErrorAction SilentlyContinue
           }
+      - name: Update now's real flow (#773), from a local server into a throwaway install
+        # tools/update_flow_check.py: the app's own downloader (4 parts, one stall, a reconnect)
+        # fetches this build's setup.exe from a local server, then starts it the way Update now
+        # does (silent, /RELAUNCH /UPDATE, detached) over an install that says it's older.
+        if: steps.setup.outcome == 'success' && hashFiles('tools/update_flow_check.py') != ''
+        timeout-minutes: 8
+        env:
+          SETUP: ${{ steps.setup.outputs.file }}
+        run: |
+          $env:LOCALAPPDATA = "$env:RUNNER_TEMP\flow-test"
+          $root = "$env:LOCALAPPDATA\YapTracker"
+          $exe = "$root\app\YapTracker.exe"
+          New-Item -ItemType Directory -Force "$root\data" | Out-Null
+          Set-Content "$root\data\keep.txt" 'my notes'
+          $setup = (Resolve-Path "dist/$env:SETUP").Path
+          try {
+            # the install to update: this build, said to be an older one
+            $p = Start-Process $setup -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/DIR=`"$root\app`"" -PassThru
+            $null = $p.Handle
+            $p.WaitForExit()
+            if ($p.ExitCode -ne 0) { throw "the first install exited with $($p.ExitCode)" }
+            Set-Content "$root\app\release.txt" 'v1.3.0' -Encoding Ascii
+            python tools/update_flow_check.py $setup $root
+            if ($LASTEXITCODE -ne 0) { throw "the download went wrong ($LASTEXITCODE)" }
+            # the setup goes on by itself: YapTracker comes back, as the new version
+            $back = $false
+            for ($i = 0; $i -lt 120 -and -not $back; $i++) {
+              Start-Sleep -Seconds 1
+              $back = [bool](Get-Process YapTracker -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe })
+            }
+            if (-not $back) {
+              Get-Content "$env:TEMP\YapTracker-update\setup.log" -ErrorAction SilentlyContinue
+              throw 'YapTracker did not come back after the update'
+            }
+            $release = (Get-Content "$root\app\release.txt" -Raw).Trim()
+            if ($release -ne "v$env:VERSION") { throw "release.txt says $release, not v$env:VERSION" }
+            if ((Get-Content "$root\data\keep.txt") -ne 'my notes') { throw 'the data folder was touched' }
+          } finally {
+            Get-Process YapTracker -ErrorAction SilentlyContinue | Stop-Process -Force
+            Remove-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name YapTracker -ErrorAction SilentlyContinue
+          }
       - name: What weighs most in the app (top 15 into the summary, #773)
         # The download is as big as this: look here before and after a change to the packages.
         env:
