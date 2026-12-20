@@ -24,7 +24,8 @@ _SECTION = re.compile(r"^##\s+What you can see now\s*$(.*?)(?=^##\s|\Z)", re.M |
 _COMMENT = re.compile(r"<!--.*?-->", re.S)
 UPDATE = (
     "Install: double-click the setup.exe below (#44). "
-    "Update: run `tools/update.ps1`, your data stays where it is."
+    "Update: Update now in YapTracker (Settings -> About), or a newer setup.exe; your data "
+    "stays where it is."
 )
 STABLE_CAP = 15  # bullets in a stable release's notes, like What's new in the app
 

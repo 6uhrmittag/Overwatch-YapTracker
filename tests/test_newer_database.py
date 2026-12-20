@@ -35,5 +35,5 @@ async def test_the_window_says_it_in_words(user: User, monkeypatch):
                         "YapTracker only knows v8. Update the app.")  # fmt: skip
     await user.open("/")
     await user.should_see("Your data is from a newer YapTracker")
-    await user.should_see("Run tools/update.ps1")
+    await user.should_see("Run the newest setup.exe")
     await user.should_not_see(marker="nav-live")  # nothing else runs
