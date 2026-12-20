@@ -4,6 +4,12 @@ What changed in YapTracker, newest first, in plain words. Every merge is a pre-r
 
 ## v1.4: on the way to v1.4.0
 
+### 2026-12-20 · Update now inside the app: what weighs most in the download (#773)
+- Behind the scenes: every build now lists the 15 biggest parts of the app, so the download can get smaller.
+
+### 2026-12-20 · Update now inside the app, part 1: the downloader (#773)
+- Behind the scenes: YapTracker can download its own update now, in 4 parts at once, and reconnects when the line crawls. Update now uses it in a later step.
+
 ### 2026-12-19 · Development rules follow the newer Claude Code (#771)
 - Behind the scenes: the development rules name the review level and hold two rules that lived only in notes.
 
