@@ -46,7 +46,7 @@ Both ways install into the same place, so each one updates what the other instal
 
 ### Uninstall
 
-**Windows Settings → Apps → YapTracker → Uninstall.** It closes YapTracker and removes the app, its shortcuts and "Start with Windows". Then it asks whether to delete your data too: **No (the default) keeps it** in `%LOCALAPPDATA%\YapTracker\data`, in case you come back. Want a copy before you delete it? **Settings → Your data → Back up now** in YapTracker, before uninstalling.
+**Windows Settings → Apps → YapTracker → Uninstall.** It closes YapTracker and removes the app, its shortcuts and "Start with Windows". Then it asks whether to delete your data too: **No (the default) keeps it** in `%LOCALAPPDATA%\YapTracker\data`, in case you come back. Want a copy before you delete it? In YapTracker, **Settings → Your data → Back up now**, then **Open data folder** and copy the `backups` folder somewhere else: Yes deletes the whole data folder, backups included.
 
 ### Updates: stable or test versions
 

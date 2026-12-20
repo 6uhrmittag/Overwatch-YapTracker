@@ -90,9 +90,13 @@ Filename: "{app}\YapTracker.exe"; Parameters: "--autostart off"; WorkingDir: "{a
 Filename: "{app}\YapTracker.exe"; WorkingDir: "{app}"; Flags: nowait skipifsilent; Check: StartWith('')
 
 [Code]
+const
+  { Inno's own Apps entry (#780): AppId + _is1 }
+  InnoKey = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{6B0F3C2E-4A7D-4E59-9C1B-2D8E5F7A9C31}_is1';
+
 var
-  Known, Fresh, IconNew, Moved, Done, HadApp, DropData: Boolean;
-  AppPath, OldPath: String;
+  Known, Fresh, IconNew, Moved, Done, HadApp, HadEntry, DropData: Boolean;
+  AppPath, OldPath, OldVersion: String;
 
 { What was there before anything was copied: asked first on the tasks page, kept for [Run]. }
 procedure LookAround;
@@ -255,6 +259,7 @@ begin
     Exit;
   end;
   HadApp := FileExists(AppPath + '\YapTracker.exe');  { a YapTracker to go back to (StartOldApp) }
+  HadEntry := RegQueryStringValue(HKCU, InnoKey, 'DisplayVersion', OldVersion);  { PutEntryBack }
   { Never a step back by itself: an old setup.exe left in Downloads. Without
     YapTracker.exe (#737) there's nothing to keep: it installs. }
   if not FromApp and FileExists(AppPath + '\YapTracker.exe') and LoadStringFromFile(AppPath + '\release.txt', Raw) then begin
@@ -338,6 +343,17 @@ begin
   Exec(AppPath + '\YapTracker.exe', '', AppPath, SW_SHOWNORMAL, ewNoWait, Code);
 end;
 
+{ Inno writes its Apps entry before ssPostInstall: when the old app goes back in, the entry
+  must match it again. An app from before #780 has no unins000.exe of its own, so the entry
+  goes (its own entry and uninstall.ps1 are still there); otherwise the old version number. }
+procedure PutEntryBack;
+begin
+  if not FileExists(AppPath + '\unins000.exe') then
+    RegDeleteKeyIncludingSubkeys(HKCU, InnoKey)
+  else if HadEntry then
+    RegWriteStringValue(HKCU, InnoKey, 'DisplayVersion', OldVersion);
+end;
+
 procedure DeinitializeSetup;
 var
   Attempt: Integer;
@@ -354,6 +370,7 @@ begin
       DelTree(AppPath, True, True, True);
     if not DirExists(AppPath) then
       if RenameFile(OldPath, AppPath) then begin
+        PutEntryBack;
         StartOldApp;
         Exit;
       end;
@@ -390,7 +407,8 @@ end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var
-  App, Base, Data, Entry, RunKey, Desktop: String;
+  App, Base, Data, Entry, RunKey, Desktop, Probe: String;
+  Attempt, Back: Integer;
 begin
   App := RemoveBackslash(ExpandConstant('{app}'));
   if not IsAppFolder(App) then Exit;  { only ever ...\YapTracker\app and what's next to it }
@@ -398,11 +416,23 @@ begin
   Data := Base + '\data';
   if CurUninstallStep = usUninstall then begin
     CloseYapTrackerIn(App, True);
+    { WebView2's helpers can hold the folder for a moment after the app is gone (as in
+      PrepareToInstall): wait until it can be moved, up to 10 s, before Inno deletes it. }
+    Probe := App + '.closing';
+    for Attempt := 1 to 20 do begin
+      if RenameFile(App, Probe) then begin
+        for Back := 1 to 20 do
+          if not RenameFile(Probe, App) then Sleep(250) else Break;
+        Break;
+      end;
+      Sleep(500);
+    end;
     DropData := False;
     if DirExists(Data) and not UninstallSilent then
       DropData := MsgBox('Delete your YapTracker data too?' + #13#10#13#10 +
-        'Your chat log, players and notes are in ' + Data + '. Yes deletes them for good. ' +
-        'No keeps them, in case you come back.', mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES;
+        'Your chat log, players and notes are in ' + Data + '. Yes deletes them for good, ' +
+        'with the backups in it. No keeps them, in case you come back.',
+        mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES;
   end else if CurUninstallStep = usPostUninstall then begin
     RunKey := 'Software\Microsoft\Windows\CurrentVersion\Run';
     if RegQueryStringValue(HKCU, RunKey, 'YapTracker', Entry) and
@@ -413,6 +443,13 @@ begin
     if PointsInto(Desktop, App) then
       DeleteFile(Desktop);
     RegDeleteKeyIncludingSubkeys(HKCU, 'Software\YapTracker');  { the desktop-icon mark }
+    { what was still held when Inno deleted, and what an interrupted update left }
+    for Attempt := 1 to 10 do begin
+      if DirExists(App) then DelTree(App, True, True, True);
+      if DirExists(App + '.closing') then DelTree(App + '.closing', True, True, True);
+      if not DirExists(App) and not DirExists(App + '.closing') then Break;
+      Sleep(500);
+    end;
     if DirExists(Base + '\app.old') then
       DelTree(Base + '\app.old', True, True, True);
     if DropData then
