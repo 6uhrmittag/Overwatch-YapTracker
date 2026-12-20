@@ -9,7 +9,7 @@ Every request starts again from the release's own URL: its redirect target is si
 A 200 where a 206 was asked for starts that part over.
 
 Only this repo's release downloads on github.com, and from there only GitHub's release CDN (CDN),
-https only: the hosts update.ps1 talks to, nothing new. Nothing is sent but the requests. The file
+https only: GitHub, as the update check, nothing new. Nothing is sent but the requests. The file
 is run afterwards, so its size and, when the release list names one, its SHA-256 are checked.
 
 Its own threads, never the UI's or the reader's. Cancel and every failure delete the temp file.

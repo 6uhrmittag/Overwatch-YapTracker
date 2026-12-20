@@ -203,7 +203,7 @@ def test_update_now_runs_from_the_install_root_only(monkeypatch, tmp_path):
     monkeypatch.setattr(updates.sys, "executable", "/x/Games/YT/app/YapTracker.exe")
     assert "needs YapTracker in a folder named YapTracker" in updates.cannot_update_now()
     monkeypatch.setattr(updates.sys, "executable", "/x/Downloads/YapTracker/YapTracker.exe")
-    assert updates.install_root() is None  # unpacked somewhere else: update.ps1 by hand
+    assert updates.install_root() is None  # unpacked somewhere else: the setup.exe by hand
     assert "Only in the installed YapTracker" in updates.cannot_update_now()
 
 

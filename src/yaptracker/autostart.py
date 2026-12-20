@@ -59,7 +59,7 @@ def apply_at_start(choice_from_installer: bool | None = None) -> None:
     """On every start: default on the first time, and re-point the entry at this exe.
 
     After an update or a move the exe path may differ; writing it again keeps it right.
-    `choice_from_installer` is update.ps1's one-time question (--autostart on|off).
+    `choice_from_installer` is the setup's one-time question (--autostart on|off).
     """
     if not supported():
         return

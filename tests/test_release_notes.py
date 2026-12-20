@@ -31,7 +31,7 @@ def test_the_prs_own_words_with_update_and_links():
     assert text.startswith("### What's new\n- Chat lines can be fixed or deleted right in the chat")
     assert "Pushing the payload" in text  # code blocks stay
     assert "Done when" not in text  # developer details stay out
-    assert "Update: run `tools/update.ps1`" in text
+    assert "Update: Update now in YapTracker" in text
     compare = "https://github.com/o/r/compare/v0.5.259...v0.5.260"
     links = f"[#242](https://github.com/o/r/pull/242) · [All changes since v0.5.259]({compare})"
     assert text.rstrip().endswith(links)
