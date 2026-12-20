@@ -4,6 +4,10 @@ What changed in YapTracker, newest first, in plain words. Every merge is a pre-r
 
 ## v1.4: on the way to v1.4.0
 
+### 2026-12-20 · Install and update with the setup.exe only (#773)
+- The setup.exe is the one way in: download it from the release, double-click, done. Updates come from YapTracker itself (Update now).
+- No more PowerShell script for updating: if YapTracker can't start (say a virus scanner took it), run the setup.exe again.
+
 ### 2026-12-20 · A smaller download (#773)
 - The download is smaller: parts YapTracker never used (a video plugin, an image codec, chart libraries) no longer come along.
 
