@@ -416,6 +416,15 @@ jobs:
               if ($code -eq 0) { throw 'the setup replaced a newer YapTracker' }
               if (-not (Wait-App)) { Get-Content $log; throw 'a refused setup with /RELAUNCH did not start the old YapTracker again' }
               Stop-App
+              # /UPDATE: Update now already found this version newer, in an order the setup can't
+              # see (a stamped v1.4.0 comes before v1.4.0-pre.513, #515): no refusal then
+              if (Select-String -Path packaging/yaptracker.iss -Pattern 'FromApp' -Quiet) {
+                $code = Invoke-Setup '/RELAUNCH', '/UPDATE'
+                if ($code -ne 0) { Get-Content $log; throw "setup /RELAUNCH /UPDATE exited with $code" }
+                if ((Get-Content "$root\app\release.txt" -Raw).Trim() -ne "v$env:VERSION") { throw '/UPDATE did not install over the newer release.txt' }
+                if (-not (Wait-App)) { Get-Content $log; throw '/UPDATE did not start YapTracker' }
+                Stop-App
+              }
               Set-Content "$root\app\release.txt" "v$env:VERSION" -Encoding Ascii
             }
             # What Windows Settings -> Apps -> Uninstall runs

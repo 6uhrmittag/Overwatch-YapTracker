@@ -121,16 +121,31 @@ begin
   Result := IconNew;
 end;
 
-{ /RELAUNCH on the command line: Update now in the app (#773) runs the setup silently and wants
-  YapTracker started again afterwards, the new one or, if the setup didn't finish, the old one. }
-function Relaunch: Boolean;
+{ A switch on the setup's command line, e.g. /RELAUNCH. }
+function HasSwitch(Name: String): Boolean;
 var
   I: Integer;
 begin
   Result := False;
   for I := 1 to ParamCount do
-    if CompareText(ParamStr(I), '/RELAUNCH') = 0 then
+    if CompareText(ParamStr(I), Name) = 0 then
       Result := True;
+end;
+
+{ /RELAUNCH on the command line: Update now in the app (#773) runs the setup silently and wants
+  YapTracker started again afterwards, the new one or, if the setup didn't finish, the old one. }
+function Relaunch: Boolean;
+begin
+  Result := HasSwitch('/RELAUNCH');
+end;
+
+{ /UPDATE: Update now in the app (#773) chose this version as newer by the release list's order,
+  which this setup can't see: a stable release built from a test version sorts right after that
+  one (#515), so a later test version is newer although its name says less. No step-back
+  question then. }
+function FromApp: Boolean;
+begin
+  Result := HasSwitch('/UPDATE');
 end;
 
 function StartWith(Choice: String): Boolean;
@@ -246,7 +261,7 @@ begin
   HadApp := FileExists(AppPath + '\YapTracker.exe');  { a YapTracker to go back to (StartOldApp) }
   { Never a step back by itself, like update.ps1: an old setup.exe left in Downloads. Without
     YapTracker.exe (#737) there's nothing to keep: it installs. }
-  if FileExists(AppPath + '\YapTracker.exe') and LoadStringFromFile(AppPath + '\release.txt', Raw) then begin
+  if not FromApp and FileExists(AppPath + '\YapTracker.exe') and LoadStringFromFile(AppPath + '\release.txt', Raw) then begin
     Installed := Trim(String(Raw));
     if (VersionKey(Installed) > VersionKey('{#AppVersion}')) and
        (SuppressibleMsgBox('YapTracker ' + Installed + ' is installed, newer than this setup ({#AppVersion}). ' +

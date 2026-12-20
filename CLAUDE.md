@@ -308,6 +308,10 @@ of view, like OBS or the Snipping Tool.
 - **Local-only.** No telemetry, no cloud, no uploads. Only network calls allowed:
   the update script fetching GitHub releases, and the app's **update check** (#46: once a day,
   on by default, switchable; only `api.github.com/repos/6uhrmittag/Overwatch-YapTracker/releases`).
+  Since #773 (Marv, 2026-12-20): **Update now** downloads the new release's setup.exe inside the app
+  (`update_download.py`), only on the user's click and only from where update.ps1 gets it:
+  `github.com/6uhrmittag/Overwatch-YapTracker/releases/download/...` and GitHub's release CDN it
+  redirects to. Nothing is sent but the requests.
   Built exception (#263, v1.1): **optional** chat translation via DeepL API Free
   (`api-free.deepl.com/v2/translate`, `translate.py`) with the user's own key (only in local
   `config.json`), off by default, sending only the text of a line to translate: never names,
