@@ -85,14 +85,16 @@ Root: HKCU; Subkey: "Software\YapTracker"; ValueType: dword; ValueName: "Desktop
 
 [Run]
 ; Start it, like update.ps1. A fresh install passes the "Start with Windows?" answer on; the
-; app stores it itself (this setup never writes the data folder).
+; app stores it itself (this setup never writes the data folder). A silent run starts nothing
+; from here; with /RELAUNCH (the app's own Update now, #773) the code below starts it, and
+; checks that it did (CurStepChanged).
 Filename: "{app}\YapTracker.exe"; Parameters: "--autostart on"; WorkingDir: "{app}"; Flags: nowait skipifsilent; Check: StartWith('on')
 Filename: "{app}\YapTracker.exe"; Parameters: "--autostart off"; WorkingDir: "{app}"; Flags: nowait skipifsilent; Check: StartWith('off')
 Filename: "{app}\YapTracker.exe"; WorkingDir: "{app}"; Flags: nowait skipifsilent; Check: StartWith('')
 
 [Code]
 var
-  Known, Fresh, IconNew, Moved, Done: Boolean;
+  Known, Fresh, IconNew, Moved, Done, HadApp: Boolean;
   AppPath, OldPath: String;
 
 { What was there before anything was copied: asked first on the tasks page, kept for [Run]. }
@@ -117,6 +119,18 @@ function DesktopIconNew: Boolean;
 begin
   LookAround;
   Result := IconNew;
+end;
+
+{ /RELAUNCH on the command line: Update now in the app (#773) runs the setup silently and wants
+  YapTracker started again afterwards, the new one or, if the setup didn't finish, the old one. }
+function Relaunch: Boolean;
+var
+  I: Integer;
+begin
+  Result := False;
+  for I := 1 to ParamCount do
+    if CompareText(ParamStr(I), '/RELAUNCH') = 0 then
+      Result := True;
 end;
 
 function StartWith(Choice: String): Boolean;
@@ -144,22 +158,32 @@ begin
 end;
 
 { Close a running YapTracker of this install, as update.ps1's Stop-YapTracker does: politely,
-  then after 10 s for good. 64-bit PowerShell, or it can't see the 64-bit app's path. }
-procedure CloseYapTracker;
+  then after 10 s for good. 64-bit PowerShell, or it can't see the 64-bit app's path.
+  Dir: the app folder. AndClose False: only wait (up to 20 s) for one that is quitting by itself. }
+procedure CloseYapTrackerIn(Dir: String; AndClose: Boolean);
 var
-  Dir, Script: String;
+  Script, After: String;
   Code: Integer;
 begin
-  Dir := AddBackslash(ExpandConstant('{app}'));
+  Dir := AddBackslash(Dir);
   StringChangeEx(Dir, '''', '''''', True);
+  if AndClose then
+    After := 'foreach ($x in $p) { [void]$x.CloseMainWindow() }; ' +
+      'foreach ($x in $p) { if (-not $x.WaitForExit(10000)) { Stop-Process -Id $x.Id -Force } }'
+  else
+    After := 'foreach ($x in $p) { [void]$x.WaitForExit(20000) }';
   Script := '$d = ''' + Dir + '''; ' +
     '$p = @(Get-Process -Name YapTracker -ErrorAction SilentlyContinue | ' +
     'Where-Object { $_.Path -and $_.Path.StartsWith($d, [StringComparison]::OrdinalIgnoreCase) }); ' +
-    'foreach ($x in $p) { [void]$x.CloseMainWindow() }; ' +
-    'foreach ($x in $p) { if (-not $x.WaitForExit(10000)) { Stop-Process -Id $x.Id -Force } }';
+    After;
   Exec(ExpandConstant('{sysnative}\WindowsPowerShell\v1.0\powershell.exe'),
     '-NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "' + Script + '"',
     '', SW_HIDE, ewWaitUntilTerminated, Code);
+end;
+
+procedure CloseYapTracker;
+begin
+  CloseYapTrackerIn(ExpandConstant('{app}'), True);
 end;
 
 { Digits at the start of S, taken off it. }
@@ -219,6 +243,7 @@ begin
     Result := 'YapTracker installs only into a folder YapTracker\app, not ' + AppPath + '.';
     Exit;
   end;
+  HadApp := FileExists(AppPath + '\YapTracker.exe');  { a YapTracker to go back to (StartOldApp) }
   { Never a step back by itself, like update.ps1: an old setup.exe left in Downloads. Without
     YapTracker.exe (#737) there's nothing to keep: it installs. }
   if FileExists(AppPath + '\YapTracker.exe') and LoadStringFromFile(AppPath + '\release.txt', Raw) then begin
@@ -257,28 +282,65 @@ begin
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
+var
+  Choice: String;
+  Code: Integer;
 begin
   if CurStep = ssPostInstall then begin
     { The installed version, where update.ps1 looks for it. }
     SaveStringToFile(AppPath + '\release.txt', 'v{#AppVersion}' + #13#10, False);
+    { Update now's setup (silent, /RELAUNCH) starts the new YapTracker itself, and only calls it
+      done when that worked: a new exe that is gone or blocked (a virus scanner, #737) must not
+      cost the old app. Done stays False then: DeinitializeSetup puts the old one back and
+      starts it. }
+    if WizardSilent and Relaunch then begin
+      Choice := '';
+      if IsFresh then begin
+        if WizardIsTaskSelected('autostart') then Choice := '--autostart on' else Choice := '--autostart off';
+      end;
+      if not Exec(AppPath + '\YapTracker.exe', Choice, AppPath, SW_SHOWNORMAL, ewNoWait, Code) then begin
+        Log('Could not start the new YapTracker (' + SysErrorMessage(Code) + '): the old one comes back');
+        Exit;
+      end;
+    end;
     Done := True;
     if Moved then
       DelTree(OldPath, True, True, True);
   end;
 end;
 
+{ Update now's setup (/RELAUNCH) didn't finish: the YapTracker that quit for it starts again, so
+  nobody is left without one. Only the one that was there before (HadApp), never a half-copied
+  or a foreign exe. It may still be on its way out (a refusal comes within a second): waited
+  for first, or the new start would find the old one running and step aside. }
+procedure StartOldApp;
+var
+  Code: Integer;
+begin
+  if not (Relaunch and HadApp and FileExists(AppPath + '\YapTracker.exe')) then Exit;
+  CloseYapTrackerIn(AppPath, False);
+  Exec(AppPath + '\YapTracker.exe', '', AppPath, SW_SHOWNORMAL, ewNoWait, Code);
+end;
+
 procedure DeinitializeSetup;
 var
   Attempt: Integer;
 begin
+  if Done then Exit;
   { Cancelled or failed after the old app went aside: Inno took its own files back, the old app
     goes back in place. A virus scanner can hold a fresh file for a moment: try for 10 s. }
-  if not Moved or Done then Exit;
+  if not Moved then begin
+    StartOldApp;  { refused or failed before anything was touched }
+    Exit;
+  end;
   for Attempt := 1 to 20 do begin
     if DirExists(AppPath) then
       DelTree(AppPath, True, True, True);
     if not DirExists(AppPath) then
-      if RenameFile(OldPath, AppPath) then Exit;
+      if RenameFile(OldPath, AppPath) then begin
+        StartOldApp;
+        Exit;
+      end;
     Sleep(500);
   end;
   Log('Could not put the old app back from ' + OldPath);
