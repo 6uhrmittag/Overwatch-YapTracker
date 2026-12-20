@@ -8,7 +8,7 @@ from io import BytesIO
 
 import numpy as np
 from nicegui import background_tasks, events, run, ui
-from PIL import Image
+from PIL import Image, UnidentifiedImageError
 
 from yaptracker import config, demo, runtime
 from yaptracker.capture.black import SAY as BLACK_SAY
@@ -19,6 +19,20 @@ from yaptracker.ui.read_preview import ReadPreview
 
 # The screenshot shows ~900 px wide; overlay sizes are given in screen px and scaled by this.
 _DISPLAY_WIDTH = 900
+
+
+# What a screenshot file may be: the formats the app's Pillow reads (packaging/yaptracker.spec
+# leaves AVIF out, #773).
+SCREENSHOT_TYPES = ".png,.jpg,.jpeg,.webp,.bmp"
+UNREADABLE = "I can't read that picture. A PNG or JPG screenshot works."
+
+
+def read_screenshot(data: bytes) -> Image.Image | None:
+    """A screenshot file as an RGB picture; None when it isn't one this app can read."""
+    try:
+        return Image.open(BytesIO(data)).convert("RGB")
+    except (UnidentifiedImageError, OSError, ValueError):
+        return None
 
 
 def _overlay(editor: BoxEditor) -> str:
@@ -87,9 +101,10 @@ def calibrate(on_done: Callable[[bool], None], steps: Callable[[], None] | None 
             with ui.element("div").classes("yt-actions"):
                 upload = (
                     ui.upload(auto_upload=True, on_upload=lambda e: _load_upload(e))
-                    .props('accept="image/*"')
+                    .props(f'accept="{SCREENSHOT_TYPES}"')
                     .classes("yt-hidden")
                 )
+                unreadable = ui.label().classes("yt-hint").mark("upload-said")
                 if live:
                     button(
                         "Take a new one", lambda: background_tasks.create(take_screenshot())
@@ -158,8 +173,11 @@ def calibrate(on_done: Callable[[bool], None], steps: Callable[[], None] | None 
         show(Image.fromarray(np.ascontiguousarray(frame[:, :, ::-1])))
 
     async def _load_upload(e: events.UploadEventArguments) -> None:
-        show(Image.open(BytesIO(await e.file.read())).convert("RGB"))
+        image = read_screenshot(await e.file.read())
         upload.reset()
+        unreadable.set_text("" if image else UNREADABLE)
+        if image is not None:
+            show(image)
 
     def save() -> None:
         image, editor = state["image"], state["editor"]
