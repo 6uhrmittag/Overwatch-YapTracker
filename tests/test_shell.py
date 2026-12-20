@@ -153,7 +153,7 @@ async def test_start_with_windows_is_explained_outside_the_installed_app(user: U
     await user.open("/")
     user.find(marker="nav-settings").click()
     await user.should_see("Start with Windows")
-    await user.should_see("Only in the installed app (tools/update.ps1).")
+    await user.should_see("Only in the installed app (the setup.exe).")
 
 
 async def test_live_hints_once_when_the_window_size_changes(user: User, monkeypatch):

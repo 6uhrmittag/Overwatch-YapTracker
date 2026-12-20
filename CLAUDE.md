@@ -170,7 +170,7 @@ Comments from the planning chat end with _(planning chat)_.
 (UI changes: screenshot, compared against docs/ui/mockup)
 
 ## Test it in 60 seconds
-1. Download the artifact / latest pre-release (or run `tools/update.ps1`)
+1. Download the artifact / latest pre-release (or Update now in the app, with Get test versions on)
 2. ...
 
 ## Decisions I made
@@ -289,8 +289,8 @@ Marv, 2026-10-16 (#454):
   nothing new). Since #514 (Marv, 2026-11-07): a **stamped rebuild** of the tested pre-release's commit,
   the stable version in `_version.py`, full CI on it; refused if the code differs (only tests, docs and
   CHANGELOG may), no "Same build as" line (workflow "Promote pre-release to stable"). No release branches.
-- The app and `update.ps1` get stable releases by default; test versions (pre-releases) only with
-  Settings → About → "Get test versions" or `update.ps1 -PreRelease`.
+- The app gets stable releases by default; test versions (pre-releases) only with
+  Settings → About → "Get test versions".
 - You never publish a stable release on your own: promoting is Marv's call (one line from him is enough).
 
 ---
@@ -306,10 +306,10 @@ of view, like OBS or the Snipping Tool.
   Global hotkeys registered by our app (`RegisterHotKey`) are fine.
 - **No overlay on the game.** The UI is its own window (second monitor or alt-tab).
 - **Local-only.** No telemetry, no cloud, no uploads. Only network calls allowed:
-  the update script fetching GitHub releases, and the app's **update check** (#46: once a day,
+  the app's **update check** (#46: once a day,
   on by default, switchable; only `api.github.com/repos/6uhrmittag/Overwatch-YapTracker/releases`).
   Since #773 (Marv, 2026-12-20): **Update now** downloads the new release's setup.exe inside the app
-  (`update_download.py`), only on the user's click and only from where update.ps1 gets it:
+  (`update_download.py`), only on the user's click and only from
   `github.com/6uhrmittag/Overwatch-YapTracker/releases/download/...` and GitHub's release CDN it
   redirects to. Nothing is sent but the requests.
   Built exception (#263, v1.1): **optional** chat translation via DeepL API Free
