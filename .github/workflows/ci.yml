@@ -321,7 +321,12 @@ jobs:
           function Invoke-Setup {
             param([string[]]$More = @())
             $arguments = @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/DIR=`"$root\app`"", "/LOG=`"$log`"") + $More
-            (Start-Process $setup -ArgumentList $arguments -PassThru -Wait).ExitCode
+            # Not -Wait: that waits for everything the setup started too, and with /RELAUNCH
+            # that's YapTracker, which stays. The handle keeps ExitCode readable (PowerShell 5.1).
+            $p = Start-Process $setup -ArgumentList $arguments -PassThru
+            $null = $p.Handle
+            $p.WaitForExit()
+            $p.ExitCode
           }
           function Install-Silently {
             $code = Invoke-Setup
