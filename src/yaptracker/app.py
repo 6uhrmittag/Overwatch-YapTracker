@@ -460,6 +460,7 @@ def native_window_args(background: bool) -> dict:
 def _check_for_updates(smoke_test: bool) -> None:
     """Once a day: is a newer YapTracker out? (#46) The smoke test never goes online."""
     from yaptracker import __version__
+    from yaptracker.update_download import Updater
     from yaptracker.updates import UpdateCheck
 
     runtime.updates = UpdateCheck(
@@ -469,9 +470,11 @@ def _check_for_updates(smoke_test: bool) -> None:
         cache=paths.data_dir() / "releases.json",
         test_versions=config.test_versions,
     )
+    runtime.updater = Updater(runtime.updates)
     if not smoke_test:
         app.on_startup(runtime.updates.start)
         app.on_shutdown(runtime.updates.stop)
+        app.on_shutdown(runtime.updater.stop)
         threading.Thread(target=_whats_new_after_update, args=(__version__,), daemon=True,
                          name="whats new").start()  # fmt: skip
 

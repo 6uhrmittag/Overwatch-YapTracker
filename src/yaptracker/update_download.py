@@ -23,6 +23,7 @@ import http.client
 import logging
 import os
 import re
+import subprocess
 import tempfile
 import threading
 import time
@@ -35,7 +36,7 @@ from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
-from yaptracker.updates import REPO
+from yaptracker.updates import REPO, UpdateCheck, install_root
 
 log = logging.getLogger(__name__)
 
@@ -214,6 +215,11 @@ class Download:
         """Returns at once; the connections end within STALL_S and the temp files go then."""
         self._cancelled = True
         self._stop.set()
+
+    @property
+    def cancelled(self) -> bool:
+        """Cancel was asked for (state follows once the connections have ended)."""
+        return self._cancelled
 
     def wait(self, timeout: float | None = None) -> bool:
         if self._thread is not None:
@@ -451,3 +457,137 @@ class Download:
         """Keep the samples of the last SPEED_S, and one from just before."""
         while len(self._samples) > 1 and now - self._samples[1][0] >= SPEED_S:
             self._samples.popleft()
+
+
+# Update now: download, then the setup ------------------------------------------------------
+
+SETUP_FLAGS = ("/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/RELAUNCH")
+
+
+def setup_command(setup: Path, root: Path) -> list[str]:
+    """The setup, silent: no window, no questions, and /RELAUNCH so it starts YapTracker again
+    (packaging/yaptracker.iss), the old one if it doesn't go through. /DIR: where this
+    YapTracker is installed. Its log lands next to the download."""
+    return [str(setup), *SETUP_FLAGS, f"/DIR={root / 'app'}", f"/LOG={setup.parent / 'setup.log'}"]
+
+
+def run_setup(setup: Path, root: Path) -> None:
+    """Start the setup on its own (no console, not a child that dies with the app); the caller
+    quits YapTracker next. Raises when it can't start: then YapTracker just keeps running."""
+    # The frozen app's own variables (PyInstaller's _PYI_*) stay here: the setup hands its
+    # environment on to the YapTracker it starts, which must come up as a fresh one.
+    env = {k: v for k, v in os.environ.items() if not k.upper().startswith(("_PYI_", "_MEIPASS"))}
+    flags = getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(
+        subprocess, "CREATE_NEW_PROCESS_GROUP", 0
+    )
+    subprocess.Popen(
+        setup_command(setup, root),
+        cwd=str(setup.parent),
+        env=env,
+        creationflags=flags,
+        close_fds=True,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    log.info("update: Update now, %s started for %s, quitting", setup.name, root)
+
+
+class Updater:
+    """Update now (#773), one for the whole app (runtime.updater): every Update now button shows
+    and drives the same download.
+
+    state: "idle" | "downloading" | "ready" (the setup is here) | "failed" (`error` says why)
+    | "installing" (the setup runs, YapTracker is about to quit)."""
+
+    def __init__(
+        self,
+        check: UpdateCheck,
+        root: Callable[[], Path | None] = install_root,
+        directory: Callable[[], Path] = folder,
+        start: Callable[[Path, Path], None] = run_setup,
+        make: Callable[..., Download] = Download,
+    ) -> None:
+        self._check, self._root, self._directory = check, root, directory
+        self._start, self._make = start, make
+        self._lock = threading.Lock()
+        self._auto = False  # the download just ended: may it restart by itself?
+        self.download: Download | None = None
+        self.tag: str | None = None  # the version being fetched
+        self.error: str | None = None
+        self.installing = False
+
+    @property
+    def state(self) -> str:
+        if self.installing:
+            return "installing"
+        download = self.download
+        if download is None or download.cancelled:
+            return "failed" if self.error else "idle"
+        if download.state == "running":
+            return "downloading"
+        if download.state == "failed":
+            return "failed"
+        if download.state == "done" and self.tag == self._check.newest:
+            return "ready"
+        return "idle"  # cancelled, or an even newer version came out meanwhile
+
+    @property
+    def problem(self) -> str | None:
+        """Why it failed, in plain words; None when it didn't."""
+        if self.state != "failed":
+            return None
+        return self.error or (self.download.error if self.download else None) or "no idea why"
+
+    def progress(self) -> Progress | None:
+        return self.download.progress() if self.download is not None else None
+
+    def begin(self) -> None:
+        """Update now, or Try again: start the download unless one runs or is ready."""
+        with self._lock:
+            if self.state in ("downloading", "ready", "installing"):
+                return
+            found = self._check.found
+            setup = found.setup if found is not None else None
+            self.download, self.error, self._auto = None, None, False
+            if found is None or not found.newest:
+                self.error = "no newer version"
+            elif setup is None:
+                self.error = f"{found.newest} has no setup.exe"
+            else:
+                self.tag = found.newest
+                self.download = self._make(
+                    setup.url, self._directory() / setup.name, expect=setup.size,
+                    sha256=setup.sha256)  # fmt: skip
+                self._auto = True
+                self.download.start()
+
+    def cancel(self) -> None:
+        with self._lock:
+            if self.state == "downloading" and self.download is not None:
+                self.download.cancel()
+
+    def restart_by_itself(self, in_match: bool) -> bool:
+        """Asked once the setup is ready: True one single time, and only outside a match. In a
+        match the restart waits for a click ("Restart to update"): it costs a moment of chat."""
+        with self._lock:
+            if self.state != "ready" or not self._auto:
+                return False
+            self._auto = False
+            return not in_match
+
+    def install(self) -> None:
+        """Run the setup; the caller quits YapTracker next. Raises when it can't start."""
+        with self._lock:
+            root, download = self._root(), self.download
+            if self.state != "ready" or download is None:
+                raise RuntimeError("the setup isn't here yet")
+            if root is None:
+                raise RuntimeError("this isn't an installed YapTracker")
+            self._start(download.target, root)
+            self.installing = True
+
+    def stop(self) -> None:
+        """The app closes: a running download ends and takes its temp file along."""
+        if self.download is not None and self.download.state == "running":
+            self.download.cancel()

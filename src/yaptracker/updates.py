@@ -11,18 +11,16 @@ release is a stamped rebuild without that line, so the pre-release's installs ar
 notes say "Built from v1.1.0-pre.512" (#515): it sorts right after that test version and before
 v1.1.0-pre.513, so a later test install is never offered the older code.
 
-Update now runs the update.ps1 bundled with the app (the same script as by hand): from %TEMP%,
-since the app folder is replaced, in its own console with the download bar. YapTracker quits;
-the script swaps the app folder, never touches the data folder and starts YapTracker again.
+Update now (#773) downloads the release's setup.exe inside the app (update_download.py) and runs
+it silently; YapTracker quits, the setup swaps the app folder, never touches the data folder and
+starts YapTracker again. No PowerShell, no console window. tools/update.ps1 stays for installing
+by hand and for when the app can't start.
 """
 
 import json
 import logging
 import re
-import shutil
-import subprocess
 import sys
-import tempfile
 import threading
 import time
 import urllib.request
@@ -131,6 +129,35 @@ def whats_new(releases: list[dict], installed: str) -> list[str]:
     return notes
 
 
+SETUP_NAME = re.compile(r"YapTracker-[A-Za-z0-9.+-]+-setup\.exe")
+
+
+@dataclass(frozen=True)
+class Setup:
+    """A release's setup.exe, as the release list names it: what Update now downloads (#773)."""
+
+    name: str
+    url: str
+    size: int | None = None
+    sha256: str | None = None
+
+
+def setup_of(release: dict) -> Setup | None:
+    """The release's YapTracker-<version>-setup.exe; None when it has none (before #44)."""
+    for asset in release.get("assets") or []:
+        name, url = str(asset.get("name") or ""), asset.get("browser_download_url")
+        if not SETUP_NAME.fullmatch(name) or not isinstance(url, str):
+            continue
+        size, digest = asset.get("size"), str(asset.get("digest") or "")
+        return Setup(
+            name,
+            url,
+            size if isinstance(size, int) and size > 0 else None,
+            digest[7:] if re.fullmatch(r"sha256:[0-9a-fA-F]{64}", digest) else None,
+        )
+    return None
+
+
 @dataclass
 class Found:
     """What the last check found."""
@@ -139,6 +166,7 @@ class Found:
     newest: str | None = None  # a newer version's tag, e.g. "v0.5.412"; None: up to date
     notes: list[str] = field(default_factory=list)
     error: str | None = None  # the check failed (offline, rate limit)
+    setup: Setup | None = None  # the newer version's setup.exe, for Update now (#773)
 
 
 class UpdateCheck:
@@ -189,7 +217,8 @@ class UpdateCheck:
             else:
                 newest = releases[0]["tag_name"] if releases else None
                 if newest and newer(releases[0], self.installed, releases):
-                    found = Found(now, newest, whats_new(releases, self.installed))
+                    found = Found(now, newest, whats_new(releases, self.installed),
+                                  setup=setup_of(releases[0]))  # fmt: skip
                     log.info("update: %s is out (this is v%s)", newest, self.installed)
                 else:
                     found = Found(now)
@@ -301,51 +330,9 @@ def install_root() -> Path | None:
     return app_dir.parent if app_dir.name.lower() == "app" else None
 
 
-def bundled_script() -> Path | None:
-    """tools/update.ps1 as the build bundled it (packaging/yaptracker.spec)."""
-    base = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parents[2]))
-    script = base / "tools" / "update.ps1"
-    return script if script.exists() else None
-
-
-def _quoted(path: Path) -> str:
-    return "'" + str(path).replace("'", "''") + "'"
-
-
-def update_command(script: Path, root: Path, test_versions: bool = False) -> list[str]:
-    """PowerShell running update.ps1, and afterwards making sure YapTracker runs again: also when
-    the script stops early (already the newest) or fails (offline: the old app stays, the console
-    stays open so the reason can be read). test_versions: the same choice as the check (#454)."""
-    exe = _quoted(root / "app" / "YapTracker.exe")
-    pre = " -PreRelease" if test_versions else ""
-    code = (
-        f"try {{ & {_quoted(script)} -InstallRoot {_quoted(root)}{pre} }} catch {{ "
-        "Write-Host $_ -ForegroundColor Red; "
-        "Read-Host 'The update failed, YapTracker stays as it was. Press Enter to start it' }; "
-        "if (-not (Get-Process YapTracker -ErrorAction SilentlyContinue)) "
-        f"{{ Start-Process {exe} }}"
-    )
-    return ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", code]
-
-
 def cannot_update_now() -> str | None:
     """Why Update now can't run here, or None when it can. A running match doesn't stop it
     (Marv, #416): you decide when to update."""
     if install_root() is None:
         return "Only in the installed YapTracker. Here: run update.ps1 from the tools folder."
-    if bundled_script() is None:
-        return "update.ps1 is missing from this build: run it from the tools folder."
     return None
-
-
-def start_update(newest: str | None, test_versions: bool = False) -> None:
-    """Start update.ps1 in its own console; the caller quits YapTracker next. Raises when it
-    can't start (then YapTracker just keeps running)."""
-    script, root = bundled_script(), install_root()
-    if script is None or root is None:
-        raise RuntimeError(cannot_update_now())
-    copy = Path(tempfile.gettempdir()) / "YapTracker-update.ps1"
-    shutil.copyfile(script, copy)
-    subprocess.Popen(update_command(copy, root, test_versions), cwd=tempfile.gettempdir(),
-                     creationflags=getattr(subprocess, "CREATE_NEW_CONSOLE", 0))  # fmt: skip
-    log.info("update: Update now to %s, update.ps1 started for %s, quitting", newest, root)

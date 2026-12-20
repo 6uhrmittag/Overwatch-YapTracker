@@ -1,42 +1,42 @@
-"""Update now's PowerShell (#46) with a stand-in update.ps1. Windows only; CI runs it."""
+"""Update now starts the setup on its own (#773), with a stand-in. Windows only; CI runs it."""
 
-import shutil
-import subprocess
 import sys
 import time
 from pathlib import Path
 
 import pytest
 
-from yaptracker.updates import update_command
+from yaptracker.update_download import run_setup
 
-pytestmark = pytest.mark.skipif(sys.platform != "win32", reason="PowerShell runs on Windows")
-
-
-def fake_install(tmp_path: Path, script: str) -> tuple[Path, Path]:
-    """<root>\\app\\YapTracker.exe (whoami: starts, exits) and an update.ps1 stand-in, in a
-    folder with an apostrophe like C:\\Users\\O'Brien."""
-    root = tmp_path / "O'Brien" / "YapTracker"
-    (root / "app").mkdir(parents=True)
-    shutil.copy(Path(r"C:\Windows\System32\whoami.exe"), root / "app" / "YapTracker.exe")
-    update = tmp_path / "YapTracker-update.ps1"
-    update.write_text(script, encoding="ascii")
-    return root, update
+pytestmark = pytest.mark.skipif(sys.platform != "win32", reason="starts a Windows process")
 
 
-def test_the_update_runs_with_the_install_root(tmp_path):
-    root, update = fake_install(
-        tmp_path, "param($InstallRoot)\nSet-Content \"$InstallRoot\\ran.txt\" 'ok'\n"
+def wait_for(path: Path, seconds: float = 60) -> str:
+    deadline = time.monotonic() + seconds  # generous: CI runners are loaded
+    while time.monotonic() < deadline:
+        if path.exists() and path.read_text(encoding="ascii", errors="replace").strip():
+            return path.read_text(encoding="ascii", errors="replace")
+        time.sleep(0.2)
+    raise AssertionError(f"{path} never appeared: the setup didn't start")
+
+
+def test_the_setup_starts_detached_with_its_switches_and_a_clean_environment(tmp_path, monkeypatch):
+    folder = tmp_path / "Yap Tracker-update"  # a space in the path, as in many user names
+    folder.mkdir()
+    setup = folder / "YapTracker-1.4.0-setup.cmd"
+    said = folder / "said.txt"
+    # What it was started with, and whether the frozen app's own variable came along.
+    setup.write_text(
+        f'@echo off\r\n> "{said}" echo %*^|pyi=%_PYI_APPLICATION_HOME_DIR%^|\r\n', encoding="ascii"
     )
-    done = subprocess.run(update_command(update, root), capture_output=True, text=True, timeout=60)
-    assert done.returncode == 0, done.stderr
-    assert (root / "ran.txt").read_text().strip() == "ok"
+    monkeypatch.setenv("_PYI_APPLICATION_HOME_DIR", "C:\\old\\app\\_internal")
+    root = tmp_path / "Yap Tracker"
 
+    run_setup(setup, root)  # returns at once: the app quits next
 
-def test_a_failed_update_says_why_and_waits_for_enter(tmp_path):
-    root, update = fake_install(tmp_path, "param($InstallRoot)\nthrow 'no network'\n")
-    started = time.time()
-    done = subprocess.run(update_command(update, root), input="\n", capture_output=True,
-                          text=True, timeout=60)  # fmt: skip
-    assert "no network" in done.stdout + done.stderr
-    assert time.time() - started < 60
+    told = wait_for(said)
+    for switch in ("/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/RELAUNCH"):
+        assert switch in told
+    assert f"/DIR={root / 'app'}" in told  # where this YapTracker is installed
+    assert f"/LOG={folder / 'setup.log'}" in told
+    assert "|pyi=|" in told  # the YapTracker the setup starts comes up as a fresh one

@@ -19,6 +19,7 @@ from yaptracker.reader import ChatReader
 from yaptracker.reading_mode import ReadingMode
 from yaptracker.store.backups import DailyBackup
 from yaptracker.store.repo import Store
+from yaptracker.update_download import Updater
 from yaptracker.updates import UpdateCheck
 
 
@@ -58,6 +59,7 @@ evenings: Evenings | None = None  # one quality line per evening (#379), with th
 hotkeys = None  # the HotkeyListener (Windows app only); .failed = keys another app owns
 bind_hotkeys: Callable[[bool], None] | None = None  # (re)register them; None in --dev and tests
 updates: UpdateCheck | None = None  # once a day: a newer YapTracker? (#46)
+updater: Updater | None = None  # Update now: the download and the setup (#773)
 after_update: dict | None = None  # What's new since the version that ran before (#412)
 data_too_new: str | None = None  # the database is from a newer YapTracker (#352)
 translator = None  # DeepL (#468), or a fake one in --dev; None until the app starts
