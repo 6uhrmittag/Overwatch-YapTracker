@@ -101,7 +101,7 @@ def megabytes(count: float) -> str:
 
 
 def bar_texts(progress: Progress, reconnecting: bool) -> tuple[str, str, float]:
-    """The download bar's words (#773), as update.ps1's bar said them: what's going on, the
+    """The download bar's words (#773), as the old update.ps1 bar said them: what's going on, the
     numbers (speed: the last few seconds), and how full the bar is (0..1)."""
     speed = f"{megabytes(progress.speed)} MB/s"
     if not progress.total:
