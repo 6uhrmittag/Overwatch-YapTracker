@@ -330,20 +330,39 @@ jobs:
             $code = Invoke-Setup
             if ($code -ne 0) { Get-Content $log; throw "setup exited with $code" }
           }
-          $apps = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\YapTracker'
+          # Inno's own uninstaller and Apps entry (#780); a promote build of an older pre-release
+          # still has our own entry with uninstall.ps1 behind it
+          $inno = Select-String -Path packaging/yaptracker.iss -Pattern 'Uninstallable=yes' -Quiet
+          $legacy = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\YapTracker'
+          $apps = if ($inno) { 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{6B0F3C2E-4A7D-4E59-9C1B-2D8E5F7A9C31}_is1' } else { $legacy }
+          $mark = 'HKCU:\Software\YapTracker'
+          function New-Legacy {
+            # what an install from before #780 left behind: our own Apps entry, uninstall.ps1
+            New-Item -Path $legacy -Force | Out-Null
+            New-ItemProperty -Path $legacy -Name UninstallString -Value "powershell.exe -File `"$root\uninstall.ps1`"" -Force | Out-Null
+            Set-Content "$root\uninstall.ps1" '# from before #780' -Encoding Ascii
+          }
           $run = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
           $exe = "$root\app\YapTracker.exe"
           $menu = Join-Path ([Environment]::GetFolderPath('Programs')) 'YapTracker.lnk'
           $desk = Join-Path ([Environment]::GetFolderPath('Desktop')) 'YapTracker.lnk'
           try {
+            if ($inno) { New-Legacy }
             Install-Silently
             if (-not (Test-Path $exe)) { throw 'YapTracker.exe not installed' }
             $release = (Get-Content "$root\app\release.txt" -Raw).Trim()
             if ($release -ne "v$env:VERSION") { throw "release.txt says $release" }
             $entry = Get-ItemProperty $apps
             if ($entry.DisplayVersion -ne $env:VERSION) { throw "Apps entry version: $($entry.DisplayVersion)" }
-            if ($entry.UninstallString -notmatch 'uninstall\.ps1') { throw "Apps entry: $($entry.UninstallString)" }
-            if (-not (Test-Path "$root\uninstall.ps1")) { throw 'uninstall.ps1 not in the install root' }
+            if ($inno) {
+              if ($entry.DisplayName -ne 'YapTracker') { throw "Apps entry name: $($entry.DisplayName)" }
+              if ($entry.UninstallString -notmatch 'unins000\.exe') { throw "Apps entry: $($entry.UninstallString)" }
+              if (Test-Path $legacy) { throw 'the Apps entry from before #780 is still there' }
+              if (Test-Path "$root\uninstall.ps1") { throw 'uninstall.ps1 from before #780 is still there' }
+            } else {
+              if ($entry.UninstallString -notmatch 'uninstall\.ps1') { throw "Apps entry: $($entry.UninstallString)" }
+              if (-not (Test-Path "$root\uninstall.ps1")) { throw 'uninstall.ps1 not in the install root' }
+            }
             $shell = New-Object -ComObject WScript.Shell
             foreach ($link in $menu, $desk) {
               if (-not (Test-Path $link)) { throw "$link missing" }
@@ -374,10 +393,18 @@ jobs:
               if (-not (Test-Path $exe) -or (Test-Path "$root\app.old")) { throw 'the working app.old was not taken back' }
               # An older setup.exe never replaces a newer YapTracker by itself (the box says no when silent)
               Set-Content "$root\app\release.txt" 'v99.0.0' -Encoding Ascii
+              if ($inno) { New-Legacy }
               $code = Invoke-Setup
               if ($code -eq 0) { throw 'the setup replaced a newer YapTracker' }
               if ((Get-Content "$root\app\release.txt" -Raw).Trim() -ne 'v99.0.0' -or -not (Test-Path $exe)) { throw 'the newer YapTracker was touched' }
               if (Test-Path "$root\app.old") { throw 'app.old left behind after the refusal' }
+              if ($inno) {
+                # a setup that didn't go through leaves the old way to uninstall as it was
+                if (-not (Test-Path $legacy) -or -not (Test-Path "$root\uninstall.ps1")) { throw 'a refused setup took the old Apps entry or uninstall.ps1 away' }
+                if (-not (Test-Path $apps)) { throw 'a refused setup took the Apps entry away' }
+                if (-not (Get-ItemProperty $mark -Name DesktopIconOffered -ErrorAction SilentlyContinue)) { throw 'a refused setup lost the desktop-icon mark' }
+                Remove-Item $legacy -Recurse; Remove-Item "$root\uninstall.ps1"
+              }
             }
             # The exe gone under a newer release.txt (a virus scanner took it, #737): nothing to keep, it installs
             if (Select-String -Path packaging/yaptracker.iss -Pattern '#737' -Quiet) {
@@ -428,8 +455,23 @@ jobs:
             # What Windows Settings -> Apps -> Uninstall runs
             New-ItemProperty -Path $run -Name YapTracker -Value "`"$exe`" --background" -Force | Out-Null
             $cmd = (Get-ItemProperty $apps).UninstallString
-            cmd /c $cmd
-            if ($LASTEXITCODE -ne 0) { throw "uninstall exited with $LASTEXITCODE" }
+            if ($inno) {
+              # the first install's desktop icon (deleted above): the uninstaller takes it too
+              $link = $shell.CreateShortcut($desk); $link.TargetPath = $exe; $link.Save()
+              cmd /c "$cmd /VERYSILENT /SUPPRESSMSGBOXES /NORESTART"
+              # Inno's uninstaller goes on from a copy in TEMP: wait for its last step (#780)
+              for ($i = 0; $i -lt 120; $i++) {
+                $left = (Test-Path "$root\app") -or (Test-Path $apps) -or (Test-Path $desk) -or (Test-Path $mark) -or
+                  (Get-ItemProperty -Path $run -Name YapTracker -ErrorAction SilentlyContinue)
+                if (-not $left) { break }
+                Start-Sleep -Seconds 1
+              }
+              if (Test-Path $desk) { throw 'desktop icon still there' }
+              if (Test-Path $mark) { throw 'desktop-icon mark still there' }
+            } else {
+              cmd /c $cmd
+              if ($LASTEXITCODE -ne 0) { throw "uninstall exited with $LASTEXITCODE" }
+            }
             if (Test-Path "$root\app") { throw 'app folder still there' }
             if (Test-Path $menu) { throw 'Start menu entry still there' }
             if (Get-ItemProperty -Path $run -Name YapTracker -ErrorAction SilentlyContinue) { throw 'Run key still there' }
