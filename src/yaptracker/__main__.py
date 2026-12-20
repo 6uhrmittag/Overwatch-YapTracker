@@ -32,7 +32,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--autostart",
         choices=["on", "off"],
-        help="answer to update.ps1's first-install question 'Start with Windows?'",
+        help="answer to the setup's first-install question 'Start with Windows?'",
     )
     return parser
 

@@ -31,18 +31,13 @@ Everything else the app explains where you need it. This README is the only writ
 
 Requirements: Windows 10/11, text chat on. Overwatch in Borderless Windowed is recommended; Fullscreen works when Windows hands over a picture (see Known limits).
 
-**The easy way:** download `YapTracker-<version>-setup.exe` from the [newest release](https://github.com/6uhrmittag/Overwatch-YapTracker/releases/latest) and double-click it. No admin rights needed. It asks whether YapTracker should start with Windows, puts it in the Start menu (and once on your desktop) and starts it. To update, run a newer setup.exe or use **Settings → About → Update now**. (The setup.exe comes with every release from v1.4.0 on. Before that, use the command below.)
+**Install:** download `YapTracker-<version>-setup.exe` from the [newest release](https://github.com/6uhrmittag/Overwatch-YapTracker/releases/latest) and double-click it. No admin rights needed. It asks whether YapTracker should start with Windows, puts it in the Start menu (and once on your desktop) and starts it. (Until v1.4.0 is out, the setup.exe comes only with test versions: take it from the newest pre-release on the [Releases page](https://github.com/6uhrmittag/Overwatch-YapTracker/releases).)
 
-**Or with PowerShell:** one command installs the newest release and later updates it:
+**Update:** YapTracker looks for a new version once a day. When one is out, **Update now** (in Live, or Settings → About) downloads it right in the app, with a bar and a Cancel button, while it keeps reading chat. Then YapTracker restarts with the new version and shows what's new since the one you had. In a match it waits for your click on **Restart to update**. Running a newer setup.exe yourself works too.
 
-```
-irm https://raw.githubusercontent.com/6uhrmittag/Overwatch-YapTracker/main/tools/update.ps1 -OutFile update.ps1
-powershell -ExecutionPolicy Bypass -File update.ps1
-```
+The app goes to `%LOCALAPPDATA%\YapTracker\app` and is replaced on every update. Your data in `%LOCALAPPDATA%\YapTracker\data` is never touched. YapTracker opens where you left it (screen, place, size, maximised), also after an update; **Settings → About → Reset window position** brings it back if it's ever out of reach. It shows up in the **Start menu** (kept up to date on every update) and gets a **desktop icon** the first time (delete it and it stays gone).
 
-The app goes to `%LOCALAPPDATA%\YapTracker\app` and is replaced on every update. Your data in `%LOCALAPPDATA%\YapTracker\data` is never touched. Run `update.ps1` again whenever you want the newest build; it closes YapTracker first and starts it again afterwards. `-Force` reinstalls (a missing `YapTracker.exe` goes back in without it), `-NoStart` skips the start, `-PreRelease` gets the newest test version. The saved `update.ps1` keeps itself current: if the newest release has a newer one, it saves that over itself and runs it. Afterwards it lists what's new since the version you had. YapTracker opens where you left it (screen, place, size, maximised), also after an update; **Settings → About → Reset window position** brings it back if it's ever out of reach.
-
-Both ways install into the same place, so each one updates what the other installed. YapTracker shows up in the **Start menu** (kept up to date on every update) and gets a **desktop icon** the first time (delete it and it stays gone; `-NoDesktopIcon` skips it).
+Installed with the old PowerShell script? Click **Update now** once more: that last run brings you onto the setup.exe way, nothing else to do.
 
 ### Uninstall
 
@@ -50,7 +45,7 @@ Both ways install into the same place, so each one updates what the other instal
 
 ### Updates: stable or test versions
 
-Stable releases (v1.0.0, v1.1.0, ...) are builds that already ran through a real evening. Every change in between is a test version (a pre-release, e.g. v1.1.0-pre.512). By default YapTracker and `update.ps1` stick to stable releases; to get every new build, switch on **Settings → About → Get test versions** (or run `update.ps1 -PreRelease`). Until the first stable release is out, every build counts.
+Stable releases (v1.0.0, v1.1.0, ...) are builds that already ran through a real evening. Every change in between is a test version (a pre-release, e.g. v1.1.0-pre.512). By default YapTracker sticks to stable releases; to get every new build, switch on **Settings → About → Get test versions**. Until the first stable release is out, every build counts.
 
 ### "Windows protected your PC" / Defender warnings
 
@@ -60,14 +55,7 @@ YapTracker isn't code-signed (a certificate costs money every year), so Windows 
 
 1. **Windows Security → Virus & threat protection → Protection history**, open the YapTracker entry, then **Actions → Allow on device**.
 2. So it doesn't happen again: **Virus & threat protection settings → Manage settings → Exclusions → Add an exclusion → Folder**, and pick `%LOCALAPPDATA%\YapTracker\app`.
-3. Reinstall (your data stays):
-
-   ```
-   irm https://raw.githubusercontent.com/6uhrmittag/Overwatch-YapTracker/main/tools/update.ps1 -OutFile "$env:LOCALAPPDATA\YapTracker\update.ps1"
-   powershell -ExecutionPolicy Bypass -File "$env:LOCALAPPDATA\YapTracker\update.ps1" -Force -PreRelease
-   ```
-
-   `-PreRelease` puts the newest test version back. On stable releases, leave it out.
+3. Reinstall (your data stays): run the newest setup.exe from the [Releases page](https://github.com/6uhrmittag/Overwatch-YapTracker/releases) again; it puts a missing `YapTracker.exe` back. On test versions, take the newest pre-release.
 
 ## Calibration
 
@@ -108,7 +96,7 @@ Everything lives in `%LOCALAPPDATA%\YapTracker\data` (**Settings → Your data �
 
 Chat logs, line pictures and debug samples contain other players' names and messages. They are stored only on your PC and never uploaded anywhere. YapTracker goes online only for these:
 
-- **Updates:** it asks GitHub for YapTracker's list of releases. `update.ps1` does this when you update, and YapTracker itself does it once a day to tell you when a new version is out (never during a match). Settings → About → **Check for updates once a day** switches the daily look off.
+- **Updates:** once a day YapTracker asks GitHub for its list of releases, to tell you when a new version is out (never during a match). When you click **Update now**, it downloads the new setup.exe from GitHub. Nothing else is sent. Settings → About → **Check for updates once a day** switches the daily look off.
 - **Translate chat (off unless you switch it on):** with your own free DeepL API key (Settings → Translate chat), the text of a line you translate is sent to DeepL (`api-free.deepl.com`). With **Translate automatically** (on once Translate chat is on), so is the text of every line other players type, unless a check on your PC is sure it's in a language you read (Settings → I read): DeepL decides what's foreign, and a line it calls English or German shows no translation and isn't sent again. Your own and your crew's lines are never sent to be translated. Settings shows how many of the month's free characters are used (DeepL is asked for its count with your key and nothing else), and near the limit lines stop being sent by themselves. To help with slang, the text of up to 5 lines said just before it in the same match goes along as context (DeepL reads it but doesn't translate or charge it); game lines like "… started playing Overwatch" never do. A line that's only gamer shorthand (gg, ez, xD…) isn't sent at all. Only that text goes out, never a name, a line picture or an id. The key stays in `config.json` in your data folder. DeepL's own terms apply to what you send them.
 - **AI translation (off unless you choose it):** instead of DeepL, an AI model via OpenRouter can translate (Settings → Translate chat → AI), with your own OpenRouter key. It gets exactly what DeepL would: the text of the lines and of up to 5 lines before them, never a name, a picture or an id. Only providers that keep nothing (OpenRouter's zero-data-retention routing, no data collection, and not Google Vertex, which keeps prompts its filters flag) are asked. The default model is Claude Haiku 5.5, with DeepSeek V4 Flash stepping in when it's busy. Settings lists only models that keep nothing; for that it fetches OpenRouter's public model list once a day while AI is on (no key, nothing of yours sent, never during a match). A monthly limit in US dollars (Settings, default $1) stops it; what it cost this month is shown there and kept in `ai_spend.json` in your data folder. If the AI can't answer (offline, slow, the limit), DeepL steps in when you have a DeepL key too. OpenRouter's and the model provider's terms apply.
 - **YAPPED's AI encore (only when you click "Ask the AI"):** with your OpenRouter key, the last part of YAPPED can be written by an AI: a roast, three awards and a haiku. One request per click, with the same routing (providers that keep nothing) and the same monthly limit. What goes out stands on the slide before you click: your year's numbers and top words, and, if you leave that switch on, some of your own typed lines and your crew's. Never a name and never another player's line; a line with a name YapTracker knows in it stays on your PC (a nickname nobody ever had as a name can't be recognised). Without a key the house version shows and nothing is sent.

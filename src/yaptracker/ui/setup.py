@@ -35,7 +35,7 @@ def startup_card() -> None:
                 "Waits in the taskbar until Overwatch starts. So no evening is lost "
                 "because YapTracker wasn't open."
                 if supported
-                else "Only in the installed app (tools/update.ps1)."
+                else "Only in the installed app (the setup.exe)."
             ).classes("yt-hint")
 
 

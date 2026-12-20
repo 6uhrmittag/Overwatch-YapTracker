@@ -13,8 +13,8 @@ v1.1.0-pre.513, so a later test install is never offered the older code.
 
 Update now (#773) downloads the release's setup.exe inside the app (update_download.py) and runs
 it silently; YapTracker quits, the setup swaps the app folder, never touches the data folder and
-starts YapTracker again. No PowerShell, no console window. tools/update.ps1 stays for installing
-by hand and for when the app can't start.
+starts YapTracker again. No PowerShell, no console window. The setup.exe is also the way in by
+hand, and the rescue when the app can't start (tools/update.ps1 is gone, Marv 2026-12-20).
 """
 
 import json
@@ -31,12 +31,12 @@ from pathlib import Path
 log = logging.getLogger(__name__)
 
 REPO = "6uhrmittag/Overwatch-YapTracker"
-# 100 like update.ps1 (#281): enough to find the installed version for "What's new since".
+# 100 (#281): enough to find the installed version for "What's new since".
 URL = f"https://api.github.com/repos/{REPO}/releases?per_page=100"
 DAY_S = 24 * 60 * 60
 FIRST_CHECK_S = 30  # after the start: the app comes up first
 POLL_S = 60  # how often the thread looks whether a check is due (and the match is over)
-NOTES_CAP = 15  # bullets in What's new, like update.ps1
+NOTES_CAP = 15  # bullets in What's new
 
 
 def fetch_releases() -> list[dict]:
@@ -106,7 +106,7 @@ def newer(release: dict, installed: str, releases: list[dict]) -> bool:
 
 
 def whats_new(releases: list[dict], installed: str) -> list[str]:
-    """The release notes since the installed version, newest first (update.ps1's #281 text):
+    """The release notes since the installed version, newest first (#281's text):
     every "- " bullet once, "Behind the scenes" ones only counted, at most NOTES_CAP."""
     mine = installed_rank(installed, releases) if version(installed) else None
     bullets: list[str] = []
