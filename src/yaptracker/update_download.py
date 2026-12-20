@@ -8,13 +8,17 @@ connection and carries on from its bytes on disk with `Range: bytes=<done>-`, up
 Every request starts again from the release's own URL: its redirect target is signed and expires.
 A 200 where a 206 was asked for starts that part over.
 
-Only github.com and its release CDN (HOSTS), https only, redirects included: the hosts update.ps1
-talks to, nothing new. Nothing is sent but the requests.
+Only this repo's release downloads on github.com, and from there only GitHub's release CDN (CDN),
+https only: the hosts update.ps1 talks to, nothing new. Nothing is sent but the requests. The file
+is run afterwards, so its size and, when the release list names one, its SHA-256 are checked.
 
-Its own threads, never the UI's or the reader's. Cancel and every failure delete the temp files.
+Its own threads, never the UI's or the reader's. Cancel and every failure delete the temp file.
 """
 
 import contextlib
+import errno
+import fnmatch
+import hashlib
 import http.client
 import logging
 import os
@@ -25,10 +29,13 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import uuid
 from collections import deque
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
+
+from yaptracker.updates import REPO
 
 log = logging.getLogger(__name__)
 
@@ -36,10 +43,13 @@ PARTS = 4
 TRIES = 5  # connections per part, the first one included
 STALL_S = 15.0
 STALL_BYTES = 1024 * 1024  # less than this in STALL_S: a slow line, reconnect
+PAUSE_S = 1.0  # before the next try, doubled each time (at most 8 s): a short drop gets over
 SPEED_S = 3.0  # the speed shown is that of the last seconds, so a crawl shows right away
 CHUNK = 256 * 1024  # asked for per read; what one read of the socket brings is less
 SMALLEST_PART = 64 * 1024  # a file under PARTS of these comes as one stream
-HOSTS = ("github.com", "githubusercontent.com")  # release downloads redirect to the second
+RELEASES = f"/{REPO}/releases/download/"  # on github.com: where every request starts
+CDN = ("objects.githubusercontent.com", "release-assets.githubusercontent.com")  # it sends on here
+OURS = "YapTracker-*-setup.exe*"  # what clean() may delete: setups and their unfinished parts
 AGENT = "YapTracker"
 CONTENT_RANGE = re.compile(r"bytes (\d+)-(\d+)/(\d+|\*)")
 
@@ -61,21 +71,27 @@ def folder() -> Path:
     return Path(tempfile.gettempdir()) / "YapTracker-update"
 
 
-def allowed(url: str) -> bool:
-    """github.com and its release CDN over https, nothing else (CLAUDE.md: local-only)."""
+def allowed(url: str, redirect: bool = False) -> bool:
+    """Only a release download of this repo on github.com, over https; a redirect also to
+    GitHub's release CDN. Nothing else (CLAUDE.md: local-only), and nowhere anyone can upload."""
     parts = urllib.parse.urlsplit(url)
     host = (parts.hostname or "").lower()
-    return parts.scheme == "https" and any(host == h or host.endswith("." + h) for h in HOSTS)
+    if parts.scheme != "https" or parts.port not in (None, 443):
+        return False
+    if redirect and host in CDN:
+        return True
+    return host == "github.com" and parts.path.startswith(RELEASES) and ".." not in parts.path
 
 
 def clean(directory: Path, keep: Path | None = None) -> None:
-    """Old downloads go: a setup that was used, or the rest of one that never finished."""
+    """Old downloads go: a setup that was used, or the rest of one that never finished. Only
+    files named like ours, whatever else is in the folder."""
     try:
         files = list(directory.iterdir())
     except OSError:
         return
     for file in files:
-        if file != keep and file.is_file():
+        if file != keep and fnmatch.fnmatch(file.name, OURS) and file.is_file():
             with contextlib.suppress(OSError):
                 file.unlink()
 
@@ -109,6 +125,17 @@ def _split(total: int | None, count: int) -> list[_Part]:
     return [_Part(edges[i], edges[i + 1] - 1) for i in range(count)]
 
 
+@contextlib.contextmanager
+def _writing(file: Path) -> Iterator[None]:
+    """The disk's errors aren't the line's: said as what they are, and never tried again."""
+    try:
+        yield
+    except OSError as error:
+        log.warning("update: can't write %s (%s: %s)", file, type(error).__name__, error)
+        full = error.errno == errno.ENOSPC
+        raise DownloadError("the disk is full" if full else "the file can't be saved") from error
+
+
 def _reason(error: BaseException) -> str:
     if isinstance(error, DownloadError):
         return str(error)
@@ -127,7 +154,9 @@ class Download:
     """One download of `url` into `target`. start() returns at once; watch state and progress().
 
     state: "running" -> "done" (the file is at `target`, complete) | "failed" (`error` says why)
-    | "cancelled". Anything but "done" leaves no file behind."""
+    | "cancelled". Anything but "done" leaves nothing of this download behind. Pass `expect`
+    (and `sha256`) from the release list: without a size from anywhere, a stream that ends
+    early can't be told from a whole file."""
 
     def __init__(
         self,
@@ -135,16 +164,21 @@ class Download:
         target: Path,
         *,
         expect: int | None = None,
+        sha256: str | None = None,
         parts: int = PARTS,
         tries: int = TRIES,
         stall_s: float = STALL_S,
         stall_bytes: int = STALL_BYTES,
-        allow: Callable[[str], bool] = allowed,
+        pause_s: float = PAUSE_S,
+        allow: Callable[[str, bool], bool] = allowed,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self.url, self.target = url, target
-        self.partial = target.with_name(target.name + ".part")
+        # Its own name: a cancelled download still winding down never touches the next one's file.
+        self.partial = target.with_name(f"{target.name}.{uuid.uuid4().hex[:8]}.part")
         self._expect = expect  # the size the release list names, when it does
+        self._sha256 = sha256.lower() if sha256 else None
+        self._pause_s = pause_s
         self._want, self._tries = max(1, parts), max(1, tries)
         self._stall_s, self._stall_bytes = stall_s, stall_bytes
         self._allow, self._clock = allow, clock
@@ -164,7 +198,7 @@ class Download:
 
         class Redirects(urllib.request.HTTPRedirectHandler):
             def redirect_request(self, req, fp, code, msg, headers, newurl):  # noqa: ANN001
-                if not allow_url(newurl):
+                if not allow_url(newurl, True):
                     raise DownloadError("the download was sent somewhere unexpected")
                 return super().redirect_request(req, fp, code, msg, headers, newurl)
 
@@ -215,19 +249,16 @@ class Download:
     def _end(self, state: str, error: str | None) -> None:
         if self._cancelled and state != "done":
             state, error = "cancelled", None
-        if state != "done":
-            for file in (self.partial, self.target):
-                with contextlib.suppress(OSError):
-                    file.unlink()
+        if state != "done":  # only what this download made: `target` exists only when done
+            with contextlib.suppress(OSError):
+                self.partial.unlink()
         self.error = error
         self.state = state  # last: whoever sees it finds everything else in place
         log.info("update: download %s%s", state, f" ({error})" if error else "")
 
     def _download(self) -> None:
-        if not self._allow(self.url):
+        if not self._allow(self.url, False):
             raise DownloadError("the download isn't on GitHub")
-        self.target.parent.mkdir(parents=True, exist_ok=True)
-        clean(self.target.parent)
         ranged, total = self._probe()
         if self._expect and total is not None and total != self._expect:
             raise DownloadError("the file on GitHub has an unexpected size")
@@ -236,9 +267,11 @@ class Download:
         with self._lock:
             self._total, self._parts = total, parts
             self._samples.append((self._clock(), 0))
-        with open(self.partial, "wb") as file:
-            if total:
-                file.truncate(total)  # every part writes at its own place
+        with _writing(self.partial):
+            self.target.parent.mkdir(parents=True, exist_ok=True)
+            with open(self.partial, "wb") as file:
+                if total:
+                    file.truncate(total)  # every part writes at its own place
         log.info("update: downloading %s, %s bytes in %d part(s)", self.target.name,
                  total if total is not None else "?", count)  # fmt: skip
         workers = []
@@ -257,17 +290,32 @@ class Download:
             raise self._failure
         done = sum(p.done for p in self._parts)
         size = self.partial.stat().st_size
-        wanted = total if total is not None else self._expect
+        wanted = self._total if self._total is not None else self._expect
         if size != done or (wanted is not None and size != wanted):
             raise DownloadError("the file arrived incomplete")
-        os.replace(self.partial, self.target)
+        if self._expect and size != self._expect:
+            raise DownloadError("the file on GitHub has an unexpected size")
+        if self._sha256:
+            digest = hashlib.sha256()
+            with open(self.partial, "rb") as file:
+                while block := file.read(1024 * 1024):
+                    digest.update(block)
+            if digest.hexdigest() != self._sha256:
+                raise DownloadError("the file isn't the one GitHub lists")
+        with _writing(self.target):
+            os.replace(self.partial, self.target)
+        clean(self.target.parent, keep=self.target)
+
+    def _pause(self, failed: int) -> bool:
+        """Wait before the next try; True when the download was stopped meanwhile."""
+        return self._stop.wait(min(8 * self._pause_s, self._pause_s * 2 ** max(0, failed - 1)))
 
     def _probe(self) -> tuple[bool, int | None]:
         """(ranges work, the file's size or None). One byte asked for: 206 with the whole size
         in Content-Range means parts are possible; a 200 means one stream."""
         error: BaseException | None = None
-        for _ in range(self._tries):
-            if self._stop.is_set():
+        for attempt in range(self._tries):
+            if self._stop.is_set() or (attempt and self._pause(attempt)):
                 raise _Cancelled
             try:
                 with self._open("bytes=0-0") as response:
@@ -295,28 +343,36 @@ class Download:
         return self._opener.open(request, timeout=self._stall_s)
 
     def _work(self, part: _Part, ranged: bool) -> None:
-        """One part, start to end, over as many connections as it takes (at most TRIES)."""
+        """One part, start to end, over as many connections as it takes. TRIES in a row that
+        get the part less than STALL_BYTES further each and it gives up; one that got somewhere
+        renews them, so a long download may hit a slow connection more often than that. Further
+        than it ever was: a server that makes it start over each time doesn't count."""
         try:
-            for attempt in range(1, self._tries + 1):
-                last = attempt == self._tries
+            failed = best = 0
+            while True:
+                problem: BaseException
                 try:
-                    self._stream(part, ranged, last)
+                    self._stream(part, ranged, failed + 1 >= self._tries)
                     return
                 except urllib.error.HTTPError as error:
-                    if error.code < 500 or last:
+                    if error.code < 500:
                         raise
-                    why = f"HTTP {error.code}"
+                    problem = error
                 except (_Slow, OSError, http.client.HTTPException) as error:
-                    if last:
-                        raise
-                    why = type(error).__name__
+                    problem = error
                 if self._stop.is_set():
                     return
+                failed = 0 if part.done - best >= self._stall_bytes else failed + 1
+                best = max(best, part.done)
+                if failed >= self._tries:
+                    raise problem
                 with self._lock:
                     self._reconnects += 1
                 log.info("update: slow or broken connection (%s) at %d of part %d-%s, "
-                         "reconnecting (%d/%d)", why, part.done, part.start, part.end,
-                         attempt + 1, self._tries)  # fmt: skip
+                         "reconnecting (%d/%d)", type(problem).__name__, part.done, part.start,
+                         part.end, failed + 1, self._tries)  # fmt: skip
+                if failed and self._pause(failed):
+                    return
         except BaseException as error:
             with self._lock:
                 if self._failure is None:
@@ -332,7 +388,10 @@ class Download:
         if ranged or part.done:
             at = part.start + part.done
             asked = f"bytes={at}-{'' if part.end is None else part.end}"
-        with self._open(asked) as response, open(self.partial, "r+b") as file:
+        with contextlib.ExitStack() as stack:
+            response = stack.enter_context(self._open(asked))
+            with _writing(self.partial):  # unbuffered: a full disk shows at the write itself
+                file = stack.enter_context(open(self.partial, "r+b", buffering=0))
             skip = 0
             if response.status == 206:
                 match = CONTENT_RANGE.fullmatch(response.headers.get("Content-Range", ""))
@@ -341,20 +400,26 @@ class Download:
             elif response.status == 200:
                 # The whole file from its first byte: this part starts over, and takes its own
                 # bytes out of it.
+                length = response.headers.get("Content-Length")
                 with self._lock:
                     part.done = 0
+                    if part.end is None and length and length.isdigit() and int(length):
+                        # No size until now: this answer's own, so an early end is noticed.
+                        part.end = int(length) - 1
+                        self._total = int(length)
                 skip = part.start
             else:
                 raise http.client.HTTPException(f"HTTP {response.status}")
-            file.seek(part.start + part.done)
-            since, got = self._clock(), 0
+            with _writing(self.partial):
+                file.seek(part.start + part.done)
+            since, lately = self._clock(), 0
             while part.length is None or part.done < part.length:
                 if self._stop.is_set():
                     return
                 data = response.read1(CHUNK)
                 if not data:
                     break
-                got += len(data)
+                lately += len(data)
                 if skip:
                     cut = min(skip, len(data))
                     skip -= cut
@@ -362,15 +427,16 @@ class Download:
                 if part.length is not None:
                     data = data[: part.length - part.done]
                 if data:
-                    file.write(data)
+                    with _writing(self.partial):
+                        file.write(data)
                     self._add(part, len(data))
                 now = self._clock()
                 if now - since >= self._stall_s:
                     # The last connection may crawl on as long as anything arrives: a slow
                     # line still gets its update. Nothing at all ends in the socket's timeout.
-                    if got < self._stall_bytes and not last:
+                    if lately < self._stall_bytes and not last:
                         raise _Slow
-                    since, got = now, 0
+                    since, lately = now, 0
             if part.length is not None and part.done < part.length:
                 raise http.client.IncompleteRead(b"", part.length - part.done)
 
