@@ -1,7 +1,7 @@
-; YapTracker-<version>-setup.exe (#44): the same install as tools/update.ps1 (#317), as a
-; double-click. Per user, no admin rights, into %LOCALAPPDATA%\YapTracker\app; the same Start
-; menu entry, desktop icon (offered once), Apps entry and uninstall.ps1, so the setup and
-; update.ps1 each update what the other installed. %LOCALAPPDATA%\YapTracker\data is never touched.
+; YapTracker-<version>-setup.exe (#44): the one way to install YapTracker, and what Update now in
+; the app runs silently (#773). Per user, no admin rights, into %LOCALAPPDATA%\YapTracker\app:
+; Start menu entry, desktop icon (offered once), Apps entry and Inno's own uninstaller (#780).
+; %LOCALAPPDATA%\YapTracker\data is never touched (uninstalling asks first).
 ; Built in CI (ci.yml): ISCC /DAppVersion=1.4.0-pre.900 /DFileVersion=1.4.0.900 packaging\yaptracker.iss
 ; Unsigned for now (SignPath comes later, #44). ASCII only.
 
@@ -23,7 +23,7 @@ AppVersion={#AppVersion}
 AppVerName=YapTracker {#AppVersion}
 AppPublisher=YapTracker
 AppPublisherURL=https://github.com/6uhrmittag/Overwatch-YapTracker
-; Always here: the app finds its install root as <root>\app (updates.py), update.ps1 too.
+; Always here: the app finds its install root as <root>\app (updates.py).
 DefaultDirName={localappdata}\YapTracker\app
 DisableDirPage=yes
 UsePreviousAppDir=no
@@ -31,9 +31,11 @@ DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
-; Uninstalling is uninstall.ps1's job, the same for both ways in (Apps entry below), and an
-; uninstaller in app\ would be thrown away by update.ps1's next folder swap anyway.
-Uninstallable=no
+; Inno's own uninstaller (#780), in app\ next to the exe: Windows Settings -> Apps -> YapTracker
+; -> Uninstall runs it. Every update puts a fresh one there (the old app folder goes aside).
+Uninstallable=yes
+UninstallDisplayName=YapTracker
+UninstallDisplayIcon={app}\YapTracker.exe,0
 CloseApplications=yes
 RestartApplications=no
 OutputDir=..\dist
@@ -52,8 +54,9 @@ VersionInfoDescription=YapTracker Setup
 
 [Messages]
 FinishedHeadingLabel=GG, YapTracker is in!
-FinishedLabelNoIcons=YapTracker is installed. Your chat log, players and notes live in %LOCALAPPDATA%\YapTracker\data: updates and uninstalling never touch them.
-FinishedLabel=YapTracker is installed and starting. Your chat log, players and notes live in %LOCALAPPDATA%\YapTracker\data: updates and uninstalling never touch them.
+FinishedLabelNoIcons=YapTracker is installed. Your chat log, players and notes live in %LOCALAPPDATA%\YapTracker\data: updates never touch them, and uninstalling asks first.
+FinishedLabel=YapTracker is installed and starting. Your chat log, players and notes live in %LOCALAPPDATA%\YapTracker\data: updates never touch them, and uninstalling asks first.
+ConfirmUninstall=Remove YapTracker from this PC? Your chat log, players and notes stay unless you say otherwise in a moment.
 
 [Tasks]
 ; Both only when they're new: the icon is offered once (deleted, it stays gone), and the
@@ -63,28 +66,22 @@ Name: "autostart"; Description: "Start YapTracker with Windows (it waits quietly
 
 [Files]
 Source: "{#AppDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
-Source: "..\tools\uninstall.ps1"; DestDir: "{code:Root}"; Flags: ignoreversion
+
+[UninstallDelete]
+; Everything in the app folder, also what the app or the setup made there (release.txt)
+Type: filesandordirs; Name: "{app}"
 
 [Icons]
 Name: "{userprograms}\YapTracker"; Filename: "{app}\YapTracker.exe"; WorkingDir: "{app}"; Comment: "YapTracker - remembers who you yapped with"
 Name: "{userdesktop}\YapTracker"; Filename: "{app}\YapTracker.exe"; WorkingDir: "{app}"; Comment: "YapTracker - remembers who you yapped with"; Tasks: desktopicon
 
 [Registry]
-; Windows Settings -> Apps, the very values update.ps1's Set-WindowsEntries writes (#317).
-Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Uninstall\YapTracker"; ValueType: string; ValueName: "DisplayName"; ValueData: "YapTracker"
-Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Uninstall\YapTracker"; ValueType: string; ValueName: "DisplayVersion"; ValueData: "{#AppVersion}"
-Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Uninstall\YapTracker"; ValueType: string; ValueName: "Publisher"; ValueData: "YapTracker"
-Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Uninstall\YapTracker"; ValueType: string; ValueName: "DisplayIcon"; ValueData: "{app}\YapTracker.exe,0"
-Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Uninstall\YapTracker"; ValueType: string; ValueName: "InstallLocation"; ValueData: "{code:Root}"
-Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Uninstall\YapTracker"; ValueType: string; ValueName: "URLInfoAbout"; ValueData: "https://github.com/6uhrmittag/Overwatch-YapTracker"
-Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Uninstall\YapTracker"; ValueType: string; ValueName: "UninstallString"; ValueData: "powershell.exe -NoProfile -ExecutionPolicy Bypass -File ""{code:Root}\uninstall.ps1"" -InstallRoot ""{code:Root}"""
-Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Uninstall\YapTracker"; ValueType: dword; ValueName: "NoModify"; ValueData: 1
-Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Uninstall\YapTracker"; ValueType: dword; ValueName: "NoRepair"; ValueData: 1
-; The desktop icon was offered (update.ps1's mark): a later install doesn't bring it back.
+; The desktop icon was offered: a later install doesn't bring it back. The uninstaller removes
+; the mark (CurUninstallStepChanged), so a fresh install offers it again.
 Root: HKCU; Subkey: "Software\YapTracker"; ValueType: dword; ValueName: "DesktopIconOffered"; ValueData: 1
 
 [Run]
-; Start it, like update.ps1. A fresh install passes the "Start with Windows?" answer on; the
+; Start it. A fresh install passes the "Start with Windows?" answer on; the
 ; app stores it itself (this setup never writes the data folder). A silent run starts nothing
 ; from here; with /RELAUNCH (the app's own Update now, #773) the code below starts it, and
 ; checks that it did (CurStepChanged).
@@ -94,7 +91,7 @@ Filename: "{app}\YapTracker.exe"; WorkingDir: "{app}"; Flags: nowait skipifsilen
 
 [Code]
 var
-  Known, Fresh, IconNew, Moved, Done, HadApp: Boolean;
+  Known, Fresh, IconNew, Moved, Done, HadApp, DropData: Boolean;
   AppPath, OldPath: String;
 
 { What was there before anything was copied: asked first on the tasks page, kept for [Run]. }
@@ -158,7 +155,7 @@ begin
     Result := Choice = 'off';
 end;
 
-{ <root>, the folder above app\: uninstall.ps1 and the Apps entry live there, data\ next to it. }
+{ <root>, the folder above app\: data\ is next to app\ in it. }
 function Root(Param: String): String;
 begin
   Result := ExtractFileDir(RemoveBackslash(ExpandConstant('{app}')));
@@ -172,8 +169,7 @@ begin
     (CompareText(ExtractFileName(ExtractFileDir(Dir)), 'YapTracker') = 0);
 end;
 
-{ Close a running YapTracker of this install, as update.ps1's Stop-YapTracker does: politely,
-  then after 10 s for good. 64-bit PowerShell, or it can't see the 64-bit app's path.
+{ Close a running YapTracker of this install: politely, then after 10 s for good. 64-bit PowerShell, or it can't see the 64-bit app's path.
   Dir: the app folder. AndClose False: only wait (up to 20 s) for one that is quitting by itself. }
 procedure CloseYapTrackerIn(Dir: String; AndClose: Boolean);
 var
@@ -216,7 +212,7 @@ begin
   end;
 end;
 
-{ A number that sorts like the version, as update.ps1's Get-VersionKey: v1.4.0-pre.5 before
+{ A number that sorts like the version (updates.version in the app): v1.4.0-pre.5 before
   v1.4.0-pre.12 before v1.4.0. -1 for anything that isn't a version. }
 function VersionKey(V: String): Int64;
 var
@@ -259,7 +255,7 @@ begin
     Exit;
   end;
   HadApp := FileExists(AppPath + '\YapTracker.exe');  { a YapTracker to go back to (StartOldApp) }
-  { Never a step back by itself, like update.ps1: an old setup.exe left in Downloads. Without
+  { Never a step back by itself: an old setup.exe left in Downloads. Without
     YapTracker.exe (#737) there's nothing to keep: it installs. }
   if not FromApp and FileExists(AppPath + '\YapTracker.exe') and LoadStringFromFile(AppPath + '\release.txt', Raw) then begin
     Installed := Trim(String(Raw));
@@ -272,7 +268,7 @@ begin
   end;
   LookAround;
   CloseYapTracker;
-  { The old app goes aside, not away (update.ps1 swaps the same way): a cancelled or failed
+  { The old app goes aside, not away: a cancelled or failed
     setup puts it back (DeinitializeSetup), and no file of the old version stays in the new one. }
   if FileExists(OldPath + '\YapTracker.exe') and not FileExists(AppPath + '\YapTracker.exe') then begin
     { A setup before couldn't put the old app back: app.old is the one that works. }
@@ -302,7 +298,7 @@ var
   Code: Integer;
 begin
   if CurStep = ssPostInstall then begin
-    { The installed version, where update.ps1 looks for it. }
+    { The installed version: the app reads it for What's new after an update. }
     SaveStringToFile(AppPath + '\release.txt', 'v{#AppVersion}' + #13#10, False);
     { Update now's setup (silent, /RELAUNCH) starts the new YapTracker itself, and only calls it
       done when that worked: a new exe that is gone or blocked (a virus scanner, #737) must not
@@ -321,6 +317,11 @@ begin
     Done := True;
     if Moved then
       DelTree(OldPath, True, True, True);
+    { Before #780 the Apps entry was our own, with uninstall.ps1 behind it: Inno's own entry and
+      uninstaller do that now. Only once the new one is in, so a setup that goes back leaves the
+      old way working. }
+    RegDeleteKeyIncludingSubkeys(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Uninstall\YapTracker');
+    DeleteFile(Root('') + '\uninstall.ps1');
   end;
 end;
 
@@ -362,4 +363,60 @@ begin
   SuppressibleMsgBox('The setup didn''t finish, and the YapTracker you had couldn''t be put back. ' +
     'It''s safe in ' + OldPath + ': run the setup again, or rename that folder to "app".',
     mbError, MB_OK, IDOK);
+end;
+
+{ Uninstall (#780): Windows Settings -> Apps -> YapTracker -> Uninstall runs Inno's own
+  uninstaller, as uninstall.ps1 did before: YapTracker closes first, then the app folder, the
+  shortcuts, "Start with Windows" (only this install's) and the Apps entry go. The data stays
+  unless the user says otherwise; a silent uninstall never asks and keeps it. }
+
+{ A shortcut that starts this install's YapTracker, nothing else of the same name. }
+function PointsInto(Link, Dir: String): Boolean;
+var
+  Shell, Shortcut: Variant;
+  Target: String;
+begin
+  Result := False;
+  if not FileExists(Link) then Exit;
+  try
+    Shell := CreateOleObject('WScript.Shell');
+    Shortcut := Shell.CreateShortcut(Link);
+    Target := Shortcut.TargetPath;
+    Result := Pos(Lowercase(AddBackslash(Dir)), Lowercase(Target)) = 1;
+  except
+    Result := False;
+  end;
+end;
+
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+var
+  App, Base, Data, Entry, RunKey, Desktop: String;
+begin
+  App := RemoveBackslash(ExpandConstant('{app}'));
+  if not IsAppFolder(App) then Exit;  { only ever ...\YapTracker\app and what's next to it }
+  Base := ExtractFileDir(App);
+  Data := Base + '\data';
+  if CurUninstallStep = usUninstall then begin
+    CloseYapTrackerIn(App, True);
+    DropData := False;
+    if DirExists(Data) and not UninstallSilent then
+      DropData := MsgBox('Delete your YapTracker data too?' + #13#10#13#10 +
+        'Your chat log, players and notes are in ' + Data + '. Yes deletes them for good. ' +
+        'No keeps them, in case you come back.', mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES;
+  end else if CurUninstallStep = usPostUninstall then begin
+    RunKey := 'Software\Microsoft\Windows\CurrentVersion\Run';
+    if RegQueryStringValue(HKCU, RunKey, 'YapTracker', Entry) and
+       (Pos(Lowercase(AddBackslash(App)), Lowercase(Entry)) > 0) then
+      RegDeleteValue(HKCU, RunKey, 'YapTracker');
+    { the desktop icon comes from the first install, which a later one's uninstall log doesn't know }
+    Desktop := ExpandConstant('{userdesktop}\YapTracker.lnk');
+    if PointsInto(Desktop, App) then
+      DeleteFile(Desktop);
+    RegDeleteKeyIncludingSubkeys(HKCU, 'Software\YapTracker');  { the desktop-icon mark }
+    if DirExists(Base + '\app.old') then
+      DelTree(Base + '\app.old', True, True, True);
+    if DropData then
+      DelTree(Data, True, True, True);
+    RemoveDir(Base);  { only when nothing is left in it }
+  end;
 end;
