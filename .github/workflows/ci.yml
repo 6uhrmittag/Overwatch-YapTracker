@@ -319,7 +319,9 @@ jobs:
           $setup = (Resolve-Path "dist/${{ steps.setup.outputs.file }}").Path
           $log = "$env:RUNNER_TEMP\setup.log"
           function Invoke-Setup {
-            (Start-Process $setup -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/DIR=`"$root\app`"", "/LOG=`"$log`"" -PassThru -Wait).ExitCode
+            param([string[]]$More = @())
+            $arguments = @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/DIR=`"$root\app`"", "/LOG=`"$log`"") + $More
+            (Start-Process $setup -ArgumentList $arguments -PassThru -Wait).ExitCode
           }
           function Install-Silently {
             $code = Invoke-Setup
@@ -381,6 +383,35 @@ jobs:
               Install-Silently
               if (-not (Test-Path $exe)) { throw 'the setup did not put the missing YapTracker.exe back' }
               if ((Get-Content "$root\app\release.txt" -Raw).Trim() -ne "v$env:VERSION") { throw 'release.txt not renewed' }
+            }
+            # Update now's way in (#773): a silent run starts nothing, with /RELAUNCH it starts
+            # YapTracker afterwards, and the old one again when the setup doesn't go through
+            if (Select-String -Path packaging/yaptracker.iss -Pattern 'RELAUNCH' -Quiet) {
+              function Wait-App {
+                # the installed YapTracker running? Looked for up to a minute (runners are slow)
+                for ($i = 0; $i -lt 60; $i++) {
+                  if (Get-Process YapTracker -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe }) { return $true }
+                  Start-Sleep -Seconds 1
+                }
+                return $false
+              }
+              function Stop-App {
+                Get-Process YapTracker -ErrorAction SilentlyContinue | Stop-Process -Force
+                for ($i = 0; $i -lt 30 -and (Get-Process YapTracker -ErrorAction SilentlyContinue); $i++) { Start-Sleep -Seconds 1 }
+              }
+              if (Get-Process YapTracker -ErrorAction SilentlyContinue) { throw 'a silent setup without /RELAUNCH started YapTracker' }
+              $code = Invoke-Setup '/RELAUNCH'
+              if ($code -ne 0) { Get-Content $log; throw "setup /RELAUNCH exited with $code" }
+              if (-not (Wait-App)) { Get-Content $log; throw '/RELAUNCH did not start YapTracker' }
+              if ((Get-Content "$root\app\release.txt" -Raw).Trim() -ne "v$env:VERSION") { throw 'release.txt is not the new version' }
+              Stop-App
+              # refused (an older setup over a newer YapTracker): the one that quit for it comes back
+              Set-Content "$root\app\release.txt" 'v99.0.0' -Encoding Ascii
+              $code = Invoke-Setup '/RELAUNCH'
+              if ($code -eq 0) { throw 'the setup replaced a newer YapTracker' }
+              if (-not (Wait-App)) { Get-Content $log; throw 'a refused setup with /RELAUNCH did not start the old YapTracker again' }
+              Stop-App
+              Set-Content "$root\app\release.txt" "v$env:VERSION" -Encoding Ascii
             }
             # What Windows Settings -> Apps -> Uninstall runs
             New-ItemProperty -Path $run -Name YapTracker -Value "`"$exe`" --background" -Force | Out-Null

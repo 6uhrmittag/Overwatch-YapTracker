@@ -85,10 +85,12 @@ Root: HKCU; Subkey: "Software\YapTracker"; ValueType: dword; ValueName: "Desktop
 
 [Run]
 ; Start it, like update.ps1. A fresh install passes the "Start with Windows?" answer on; the
-; app stores it itself (this setup never writes the data folder).
-Filename: "{app}\YapTracker.exe"; Parameters: "--autostart on"; WorkingDir: "{app}"; Flags: nowait skipifsilent; Check: StartWith('on')
-Filename: "{app}\YapTracker.exe"; Parameters: "--autostart off"; WorkingDir: "{app}"; Flags: nowait skipifsilent; Check: StartWith('off')
-Filename: "{app}\YapTracker.exe"; WorkingDir: "{app}"; Flags: nowait skipifsilent; Check: StartWith('')
+; app stores it itself (this setup never writes the data folder). A silent run starts nothing,
+; unless it was asked to with /RELAUNCH: that's the app's own Update now (#773), which quit
+; YapTracker to make room and wants it back.
+Filename: "{app}\YapTracker.exe"; Parameters: "--autostart on"; WorkingDir: "{app}"; Flags: nowait; Check: StartWith('on')
+Filename: "{app}\YapTracker.exe"; Parameters: "--autostart off"; WorkingDir: "{app}"; Flags: nowait; Check: StartWith('off')
+Filename: "{app}\YapTracker.exe"; WorkingDir: "{app}"; Flags: nowait; Check: StartWith('')
 
 [Code]
 var
@@ -119,9 +121,23 @@ begin
   Result := IconNew;
 end;
 
+{ /RELAUNCH on the command line: Update now in the app (#773) runs the setup silently and wants
+  YapTracker started again afterwards, the new one or, if the setup didn't finish, the old one. }
+function Relaunch: Boolean;
+var
+  I: Integer;
+begin
+  Result := False;
+  for I := 1 to ParamCount do
+    if CompareText(ParamStr(I), '/RELAUNCH') = 0 then
+      Result := True;
+end;
+
 function StartWith(Choice: String): Boolean;
 begin
-  if not IsFresh then
+  if WizardSilent and not Relaunch then
+    Result := False  { a silent install by hand or by a script starts nothing, as before }
+  else if not IsFresh then
     Result := Choice = ''
   else if WizardIsTaskSelected('autostart') then
     Result := Choice = 'on'
@@ -267,18 +283,35 @@ begin
   end;
 end;
 
+{ Update now's setup (/RELAUNCH) didn't finish: the YapTracker that quit for it starts again, so
+  nobody is left without one. }
+procedure StartOldApp;
+var
+  Code: Integer;
+begin
+  if Relaunch and (AppPath <> '') and FileExists(AppPath + '\YapTracker.exe') then
+    Exec(AppPath + '\YapTracker.exe', '', AppPath, SW_SHOWNORMAL, ewNoWait, Code);
+end;
+
 procedure DeinitializeSetup;
 var
   Attempt: Integer;
 begin
+  if Done then Exit;
   { Cancelled or failed after the old app went aside: Inno took its own files back, the old app
     goes back in place. A virus scanner can hold a fresh file for a moment: try for 10 s. }
-  if not Moved or Done then Exit;
+  if not Moved then begin
+    StartOldApp;  { refused or failed before anything was touched }
+    Exit;
+  end;
   for Attempt := 1 to 20 do begin
     if DirExists(AppPath) then
       DelTree(AppPath, True, True, True);
     if not DirExists(AppPath) then
-      if RenameFile(OldPath, AppPath) then Exit;
+      if RenameFile(OldPath, AppPath) then begin
+        StartOldApp;
+        Exit;
+      end;
     Sleep(500);
   end;
   Log('Could not put the old app back from ' + OldPath);
