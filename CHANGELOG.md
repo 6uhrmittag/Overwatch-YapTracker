@@ -4,6 +4,15 @@ What changed in YapTracker, newest first, in plain words. Every merge is a pre-r
 
 ## v1.4: on the way to v1.4.0
 
+### 2026-12-20 · A smaller download (#773)
+- The download is smaller: parts YapTracker never used (a video plugin, an image codec, chart libraries) no longer come along.
+
+### 2026-12-20 · Update now inside the app (#773)
+- **Update now** downloads the new version inside YapTracker: a bar with MB and the current speed, and a Cancel button. No PowerShell window any more.
+- It downloads in 4 parts and reconnects when the line crawls. YapTracker keeps reading chat meanwhile.
+- When the download is done, YapTracker restarts by itself. In a match it waits for your click on "Restart to update".
+- If the download fails, it says why in plain words, with "Try again". YapTracker stays as it is.
+
 ### 2026-12-20 · Update now inside the app, part 3: the setup starts YapTracker again (#773)
 - Behind the scenes: the setup.exe can now start YapTracker again after a silent run (`/RELAUNCH`), also the old one when the setup does not go through. Update now uses it in the next step.
 
