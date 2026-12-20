@@ -38,3 +38,18 @@ def test_the_app_never_opens_videos_with_opencv():
         if uses.search(path.read_text(encoding="utf-8"))
     ]
     assert hits == [], "the build leaves OpenCV's ffmpeg plugin out (UNUSED_BINARIES)"
+
+
+def test_a_screenshot_file_the_app_cant_read_is_said_in_words():
+    from io import BytesIO
+
+    from PIL import Image
+
+    from yaptracker.ui import calibrate
+
+    png = BytesIO()
+    Image.new("RGBA", (4, 3)).save(png, "PNG")
+    picture = calibrate.read_screenshot(png.getvalue())
+    assert picture is not None and (picture.mode, picture.size) == ("RGB", (4, 3))
+    assert calibrate.read_screenshot(b"not a picture") is None
+    assert ".avif" not in calibrate.SCREENSHOT_TYPES  # the build leaves its codec out
