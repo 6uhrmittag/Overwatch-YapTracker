@@ -518,6 +518,12 @@ html, body { background: var(--yt-night); }
 
   /* A newer YapTracker is out (#46): calm, not the orange heads-up. */
   .yt-banner--calm { background: var(--yt-panel-raised); border-color: var(--yt-line-strong); }
+  /* Update now's download (#773): the payload bar, in the banner, About and What's new alike. */
+  .yt-update-now { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; }
+  .yt-update-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; }
+  .yt-update-bar .yt-meter { width: 180px; }
+  .yt-update-bar .yt-meter-fill { transition: width .4s linear; }
+  .yt-update-what { font-family: var(--yt-display); font-style: italic; font-weight: 800; text-transform: uppercase; letter-spacing: .5px; color: var(--yt-accent); }
   /* "Your YAPPED 2026 is ready!" (#705): the one loud banner */
   .yt-yapped-ready { background: linear-gradient(100deg, #4a2408, #5a1840 55%, #2d1c5c); border: 2px solid var(--yt-accent); box-shadow: 0 4px 0 rgba(0,0,0,.4); }
   .yt-yapped-ready-title { font-family: var(--yt-display); font-style: italic; font-weight: 800; font-size: 26px; line-height: 1; text-transform: uppercase; letter-spacing: .5px; color: #fff; animation: yt-yapped-wiggle 2.4s ease-in-out infinite; transform-origin: left center; }
