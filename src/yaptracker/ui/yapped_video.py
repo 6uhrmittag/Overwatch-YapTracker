@@ -1,7 +1,8 @@
 """YAPPED as a video (#791): the dialog behind "Make a video" on the share slide.
 
 The preview plays at once and loops, one button makes the video, then the same done screen as
-a yap clip. One choice at most: Hide names, and only with a crew. It starts ON every time; off,
+a yap clip. Two choices at most: best-of or one part per chapter (#816), and Hide names, the
+latter only with a crew. It starts ON every time; off,
 your crew's name is in the video. Other players never are (`yapped_clip.best_of`).
 """
 
@@ -18,24 +19,37 @@ from yaptracker.ui.clip_done import done_screen
 from yaptracker.ui.components import button, set_button_label, set_switch, switch
 from yaptracker.ui.yapped_people import Extras
 from yaptracker.yapped import Yapped
-from yaptracker.yapped_clip import YappedClip, best_of
+from yaptracker.yapped_clip import YappedClip, best_of, chapters
 
 BUSY = "yapping at 30 fps\u2026"
 DRAWING = "Drawing your year\u2026"
 log = logging.getLogger(__name__)
 
 
-def clip(y: Yapped, x: Extras, hide: bool = True) -> YappedClip:
-    """The year's video. The encore is the kept one: nothing is asked of an AI here."""
+def clips(y: Yapped, x: Extras, hide: bool = True, parts: bool = False) -> list[YappedClip]:
+    """The year's video: the 60 s best-of, or one part per chapter (#816). The encore is the
+    kept one: nothing is asked of an AI here."""
     crew = x.crew if y.crew_typed and not hide else None
     encore = x.finale.encore if x.finale else yapped_ai.template(y)
     # the slides again, in the video's words: no chat lines, the crew's name only if it may show
     slides = yapped_slides.build(y, Extras(crew=crew) if crew else Extras())
-    return YappedClip(best_of(slides, y, encore, crew), y.year)
+    if not parts:
+        return [YappedClip(best_of(slides, y, encore, crew), y.year)]
+    made = chapters(slides, y, encore, crew)
+    if len(made) == 1:
+        return [YappedClip(made[0], y.year)]
+    return [YappedClip(scenes, y.year, (n, len(made))) for n, scenes in enumerate(made, 1)]
 
 
-def video_dialog(y: Yapped, x: Extras, export: Callable | None = None) -> None:
-    state = {"hide": True, "busy": False, "failed": False, "done": 0, "frames": 1, "drawn": 0}
+def clip(y: Yapped, x: Extras, hide: bool = True) -> YappedClip:
+    """The best-of."""
+    return clips(y, x, hide)[0]
+
+
+def video_dialog(y: Yapped, x: Extras, export: Callable | None = None) -> None:  # noqa: C901 - a page builder: its handlers need the page's elements (#311)
+    state = {"hide": True, "parts": False, "busy": False, "failed": False, "done": 0,
+             "frames": 1, "drawn": 0}  # fmt: skip
+    in_parts = len(clips(y, x, parts=True))  # a thin year has one chapter: nothing to choose
     # At the page's top: made inside the slide, it would go when the show is closed or redrawn.
     with ui.context.client.layout:
         dialog = ui.dialog()
@@ -48,6 +62,7 @@ def video_dialog(y: Yapped, x: Extras, export: Callable | None = None) -> None:
             with ui.element("div").classes("yt-clip-choices"):
                 ui.label("Your year in a minute, for TikTok, Reels and Shorts. No other "
                          "player's name is in it.").classes("yt-hint")  # fmt: skip
+                kinds = ui.element("div")
                 hide_row = None
                 if y.crew_typed:
                     with ui.element("div").classes("yt-switches"):
@@ -61,26 +76,50 @@ def video_dialog(y: Yapped, x: Extras, export: Callable | None = None) -> None:
             ui.element("div").classes("yt-grow")
             button("Close", dialog.close, "quiet")
 
-    def hide(on: bool) -> None:
-        if state["busy"]:  # the video is being made from the choice as it was
+    def kind_row() -> None:
+        kinds.clear()
+        if in_parts < 2:
+            return
+        with kinds:
+            ui.label("Video").classes("yt-meta")
+        with kinds, ui.element("div").classes("yt-seg yt-seg--wrap").mark("yapped-video-kinds"):
+            for parts, label in ((False, "Best of, 60 s"), (True, f"Chapters, {in_parts} parts")):
+                item = ui.element("button").classes("yt-seg-item").props('type="button"')
+                item.mark(f"yapped-video-{'parts' if parts else 'best'}")
+                if parts == state["parts"]:
+                    item.classes(add="is-active").props('aria-pressed="true"')
+                with item:
+                    ui.label(label)
+                item.on("click", lambda parts=parts: choose("parts", parts))
+
+    def choose(key: str, value: bool) -> None:
+        if state["busy"]:  # the video is being made from the choices as they were
             if hide_row is not None:
                 set_switch(hide_row, state["hide"])
             return
-        state.update(hide=on, failed=False)
+        state.update({key: value, "failed": False})
+        kind_row()
         with body:
             ui.timer(0, draw, once=True)
 
+    def hide(on: bool) -> None:
+        choose("hide", on)
+
     async def draw() -> None:
         state["drawn"] += 1
-        mine, hidden = state["drawn"], state["hide"]
+        mine, hidden, parts = state["drawn"], state["hide"], state["parts"]
 
-        def work() -> tuple[bytes | None, float]:
+        def work() -> tuple[bytes | None, str]:
             with priority.lowest_for_now():  # the game goes first
-                wanted = clip(y, x, hidden)
-                return wanted.preview(stale=lambda: mine != state["drawn"]), wanted.seconds
+                made = clips(y, x, hidden, parts)
+                length = f"{made[0].seconds:.0f} seconds."
+                if len(made) > 1:
+                    longest = max(part.seconds for part in made)
+                    length = f"{len(made)} parts, up to {longest:.0f} seconds each. This is part 1."
+                return made[0].preview(stale=lambda: mine != state["drawn"]), length
 
         try:
-            data, seconds = await run.io_bound(work)
+            data, length = await run.io_bound(work)
         except Exception as error:  # say it: "Drawing..." must not stand there forever
             log.exception("YAPPED's preview failed")
             if mine == state["drawn"] and not state["busy"] and not said.is_deleted:
@@ -90,7 +129,7 @@ def video_dialog(y: Yapped, x: Extras, export: Callable | None = None) -> None:
             return
         preview.set_source("data:image/webp;base64," + base64.b64encode(data).decode())
         if not state["busy"] and not state["failed"]:
-            said.set_text(f"{seconds:.0f} seconds.")
+            said.set_text(length)
 
     def tell() -> None:
         if state["busy"] and not said.is_deleted:
@@ -99,17 +138,19 @@ def video_dialog(y: Yapped, x: Extras, export: Callable | None = None) -> None:
     async def start() -> None:
         if state["busy"]:
             return
-        hidden = state["hide"]
+        hidden, parts = state["hide"], state["parts"]
         state.update(busy=True, failed=False, done=0, frames=1)
         make.props("disabled")
         said.set_text(BUSY)
 
         def work():
             with priority.lowest_for_now():
-                wanted = clip(y, x, hidden)
-                state["frames"] = wanted.frames
-                make_it = export or clip_kit.export
-                return make_it(wanted, tiktok.YAPPED, progress=lambda n: state.update(done=n))
+                wanted = clips(y, x, hidden, parts)
+                state["frames"] = sum(part.frames for part in wanted)
+                heard = {"progress": lambda n: state.update(done=n)}
+                if len(wanted) > 1:
+                    return clip_kit.export_parts(wanted, tiktok.YAPPED, **heard)
+                return (export or clip_kit.export)(wanted[0], tiktok.YAPPED, **heard)
 
         try:
             kit = await run.io_bound(work)
@@ -133,5 +174,6 @@ def video_dialog(y: Yapped, x: Extras, export: Callable | None = None) -> None:
     with body:
         ui.timer(0.2, tell)
         ui.timer(0, draw, once=True)
+    kind_row()
     dialog.on_value_change(lambda e: None if e.value else dialog.delete())  # gone once closed
     dialog.open()

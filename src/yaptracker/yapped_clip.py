@@ -99,38 +99,76 @@ _BEST = ("opener", "total_yaps", "word_of_year", "top_percent", "win_vs_yap", "y
 WORD_TIMES = 10  # as the show: a word written less often is no word of the year
 
 
-def best_of(slides: Iterable[Shown], y: Yapped, encore: Encore,
-            crew: str | None = None, seconds: int = SECONDS) -> list[Scene]:  # fmt: skip
-    """The video's scenes from the show's slides. Only a slide's words are taken, never its
-    picture (podium names, notes, chat lines). Build the slides without the crew's name unless
-    it may show; `crew` is for the share picture, with the same rule."""
+def _ending(y: Yapped, encore: Encore, crew: str | None) -> list[Scene]:
+    """The card, the encore's line, the share picture."""
     card = yapped_cards.of(y)
     # Of the encore only its one line: that is what was checked for names when it was kept.
     # The award under it is the house one, made of numbers (an AI's could hold a name).
-    ending = [
+    return [
         Scene(kicker="Your yapper card", big="You are\u2026", line=card.says(y), mood=card.mood,
               shake=True, beats=12, card=card),
         Scene(kicker="Play of the year", big=f"\u201c{encore.tagline}\u201d", mood=card.mood,
               line=": ".join(yapped_ai.template(y).awards[0]), beats=10),
         Scene(mood=card.mood, beats=10, picture=yapped_share.render(y, crew, encore.tagline)),
     ]  # fmt: skip
+
+
+def _scene(slide: Shown, y: Yapped) -> Scene | None:
+    """A slide's words as a scene; None when a video has no room for what it says."""
+    if slide.key == "word_of_year":  # the show's word may be a name: here the one that is nobody's
+        if not y.share_word or y.share_word[1] < WORD_TIMES:
+            return None
+        return Scene(big=y.share_word[0], kicker="Your word of the year",
+                     line="You wrote it {n} times. Nobody asked.", count=y.share_word[1],
+                     mood=slide.mood)  # fmt: skip
+    return Scene(plain(slide.big), plain(slide.line), plain(slide.kicker), plain(slide.small),
+                 slide.count, slide.mood, slide.shake)  # fmt: skip
+
+
+def best_of(slides: Iterable[Shown], y: Yapped, encore: Encore,
+            crew: str | None = None, seconds: int = SECONDS) -> list[Scene]:  # fmt: skip
+    """The video's scenes from the show's slides. Only a slide's words are taken, never its
+    picture (podium names, notes, chat lines). Build the slides without the crew's name unless
+    it may show; `crew` is for the share picture, with the same rule."""
+    ending = _ending(y, encore, crew)
     room = (seconds * FPS - sum(s.beats for s in ending) * BEAT) // (8 * BEAT)
     wanted = {s.key: s for s in slides if s.key in _BEST}
     keep = set(sorted(wanted, key=_BEST.index)[: max(1, room)])
-    scenes = []
-    for key, slide in wanted.items():  # in the show's order
-        if key not in keep:
+    scenes = [_scene(slide, y) for key, slide in wanted.items() if key in keep]  # show order
+    return [*(scene for scene in scenes if scene), *ending]
+
+
+# One part per chapter (#816): every slide the year has, none dropped for time.
+CHAPTERS = (
+    ("You", ("opener", "total_yaps", "top_percent", "word_of_year", "yap_clock")),
+    ("Your habits", ("hello_counter", "main_hero", "map_of_yaps", "win_vs_yap",
+                     "crew_chemistry")),
+    ("Your people", ("bestie_podium", "look_whos_back", "languages", "nope_wall",
+                     "chattiest_match", "endorse_ledger", "switch_aholics")),
+)  # fmt: skip
+FINALE = "The finale"
+
+
+def chapters(slides: Iterable[Shown], y: Yapped, encore: Encore,
+             crew: str | None = None) -> list[list[Scene]]:  # fmt: skip
+    """The show as parts, with the same name rules as `best_of`. A chapter with a single
+    slide goes in front of the next one; each part but the last ends on the next part's card."""
+    shown = {s.key: s for s in slides}
+    parts: list[tuple[str, list[Scene]]] = []
+    carried: list[Scene] = []
+    for title, keys in CHAPTERS:
+        made = [_scene(shown[key], y) for key in keys if key in shown]
+        scenes = [*carried, *(scene for scene in made if scene)]
+        if len(scenes) < 2:
+            carried = scenes
             continue
-        if key == "word_of_year":  # the show's word may be a name: here the one that is nobody's
-            if not y.share_word or y.share_word[1] < WORD_TIMES:
-                continue
-            scenes.append(Scene(big=y.share_word[0], kicker="Your word of the year",
-                                line="You wrote it {n} times. Nobody asked.",
-                                count=y.share_word[1], mood=slide.mood))  # fmt: skip
-            continue
-        scenes.append(Scene(plain(slide.big), plain(slide.line), plain(slide.kicker),
-                            plain(slide.small), slide.count, slide.mood, slide.shake))  # fmt: skip
-    return [*scenes, *ending]
+        parts.append((title, scenes))
+        carried = []
+    parts.append((FINALE, [*carried, *_ending(y, encore, crew)]))
+    for n, (_, scenes) in enumerate(parts[:-1], 2):
+        scenes.append(Scene(kicker="Next", big=f"Part {n}", line=parts[n - 1][0],
+                            mood=scenes[-1].mood, beats=4))  # fmt: skip
+    return [scenes for _, scenes in parts]
 
 
 @lru_cache(maxsize=16)
@@ -230,10 +268,11 @@ class _Item:
 class YappedClip(Frames):
     """`YappedClip(best_of(...))`: the scenes one after the other."""
 
-    def __init__(self, scenes: list[Scene], year: int = 0) -> None:
+    def __init__(self, scenes: list[Scene], year: int = 0,
+                 part: tuple[int, int] | None = None) -> None:  # fmt: skip
         if not scenes:
             raise ValueError("a video needs at least one scene")
-        self.scenes, self.year = scenes, year
+        self.scenes, self.year, self.part = scenes, year, part
         self.starts = [sum(s.beats for s in scenes[:n]) * BEAT for n in range(len(scenes))]
         self.frames = sum(s.beats for s in scenes) * BEAT
 
@@ -362,7 +401,9 @@ class YappedClip(Frames):
 
     @cached_property
     def _foot(self) -> tuple[Image.Image, tuple[int, int, int, int]]:
-        said = (f"YAPPED {self.year} \u00b7 " if self.year else "") + "made with YAPTRACKER"
+        said = f"YAPPED {self.year} \u00b7 " if self.year else ""
+        said += f"Part {self.part[0]}/{self.part[1]} \u00b7 " if self.part else ""
+        said += "made with YAPTRACKER"
         picture = _text((said,), "display", 30, "#8a93a8")
         left = _CX - _W // 2
         return picture, (left, _FOOT_Y, left + _W, _FOOT_Y + picture.height)
