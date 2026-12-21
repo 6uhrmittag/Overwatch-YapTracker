@@ -1,6 +1,7 @@
 """Which chat lines a hook shows, and under which label (#830). Made-up chat only."""
 
 import time
+from dataclasses import replace
 
 import pytest
 from PIL import Image
@@ -79,8 +80,7 @@ def test_a_clip_shows_its_first_lines_as_pictures_with_the_others_hidden(db, cov
 def test_my_own_line_keeps_its_picture_when_settings_spell_my_name_another_way(db, covers):
     store, path = db
     _, messages = chat(store)
-    src = hook_lines.Sources(path, lambda picture: [], lambda message_id, ts: path,
-                             frozenset({"noodlebonk", "marv", "biscuit"}), frozenset({"marvin"}))  # fmt: skip
+    src = replace(source(path), own=frozenset({"marvin"}))
     hook_lines.for_clip(messages, True, True, Style(), NOW, src, {})
     assert covers[1]["label"] is None and "marv" not in covers[1]["names"]
     assert "noodlebonk" in covers[1]["names"]
