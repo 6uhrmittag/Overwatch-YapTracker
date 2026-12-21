@@ -5,7 +5,7 @@ view (Length, Mood, Hide names), the rest under More. More lines than one video 
 parts (#790): "Part 1/3", cut where the chat pauses, each ending on the next part's card.
 Length, beat and look are remembered.
 Every video starts with a hook (#826): 2.5 s that say what this is, with the clip's first
-lines as their real pictures, names covered. Under More: off, or another text.
+lines as bubbles, named as in the clip (#844). Under More: off, or another text.
 Hide names is not: it starts ON here every time, with you and your crew kept, because a clip
 goes to a public place. (Snaps start with names shown, #366: they mostly go to friends.)
 """
@@ -65,7 +65,7 @@ def _choices() -> dict:
 def clip_dialog(messages: list, started_at: float | None = 0.0,  # noqa: C901 - a page builder: its handlers need the page's elements (#311)
                 export: Callable | None = None) -> None:  # fmt: skip
     state = {"hide": True, "crew": True, "pick": 0, "busy": False, "done": 0, "frames": 1,
-             "drawn": 0, "failed": False, "hookpick": 0, "cache": {}, **_choices()}  # fmt: skip
+             "drawn": 0, "failed": False, "hookpick": 0, **_choices()}  # fmt: skip
     state["mood"] = tiktok.guess_mood(snap_lines(messages, False, False, started_at))
     heroes = [m.hero for m in messages if getattr(m, "hero", None)]
     with ui.dialog() as dialog, ui.element("section").classes("yt-card yt-snap yt-clip"):
@@ -143,22 +143,20 @@ def clip_dialog(messages: list, started_at: float | None = 0.0,  # noqa: C901 - 
         ]  # fmt: skip
 
     def hooked(made: list[Clip], chosen: dict, pics: tuple) -> list[Frames]:
-        """The hook in front of the video, or of part 1. Blocks (it reads line pictures):
-        from the worker only, with the choices as they were when it was asked for."""
+        """The hook in front of the video, or of part 1, with the choices as they were when
+        it was asked for: its lines are the clip's first ones, named and drawn alike."""
         if not chosen["hook"]:
             return list(made)
         look = made[0].style
         try:
-            lines = hook_lines.for_clip(
-                messages, chosen["hide"], chosen["crew"], look, started_at,
-                hook_lines.sources(), state["cache"],
-            )  # fmt: skip
+            lines = hook_lines.for_clip(messages, chosen["hide"], chosen["crew"], started_at,
+                                        pics[2])  # fmt: skip
         except Exception:  # the hook's lines are a nicety: the text alone still says it
             log.exception("yap clip: no lines for the hook")
             lines = []
         text = tiktok.hook(chosen["mood"], chosen["hookpick"])
-        first = Hooked(made[0], text, lines, look.background, look.text, look.accent,
-                       chosen["bpm"], logo=pics[0], logo_dark=pics[1])  # fmt: skip
+        first = Hooked(made[0], text, lines, look, chosen["bpm"], logo=pics[0],
+                       logo_dark=pics[1])  # fmt: skip
         return [first, *made[1:]]
 
     def controls() -> None:

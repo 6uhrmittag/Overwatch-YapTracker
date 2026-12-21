@@ -5,7 +5,7 @@ a yap clip. Two choices at most: best-of or one part per chapter (#816), and Hid
 latter only with a crew. It starts ON every time; off,
 your crew's name is in the video. Other players never are (`yapped_clip.best_of`).
 It starts with a hook (#826): what this is in one line, and up to three chat lines of the
-year that somebody laughed at, names covered (`hook_lines.for_year`).
+year that somebody laughed at, as bubbles without anybody else's name (`hook_lines.for_year`).
 """
 
 import base64
@@ -60,11 +60,10 @@ def clips(y: Yapped, x: Extras, hide: bool = True, parts: bool = False) -> list[
     return [YappedClip(scenes, y.year, (n, len(made))) for n, scenes in enumerate(made, 1)]
 
 
-def hooked(made: list[YappedClip], y: Yapped, crew_shown: bool, pick: int,
-           cache: dict) -> list[Frames]:  # fmt: skip
-    """The hook in front of the video, or of part 1. Blocks: it reads line pictures."""
+def hooked(made: list[YappedClip], y: Yapped, crew_shown: bool, pick: int) -> list[Frames]:
+    """The hook in front of the video, or of part 1. Blocks: it reads the database."""
     try:
-        lines = hook_lines.for_year(y, crew_shown, hook_lines.sources(), cache)
+        lines = hook_lines.for_year(y, crew_shown)
     except Exception:  # no database here, a busy file: the text alone still says it
         log.exception("YAPPED's video: no lines for the hook")
         lines = []
@@ -79,7 +78,7 @@ def clip(y: Yapped, x: Extras, hide: bool = True) -> YappedClip:
 
 def video_dialog(y: Yapped, x: Extras, export: Callable | None = None) -> None:  # noqa: C901 - a page builder: its handlers need the page's elements (#311)
     state = {"hide": True, "parts": False, "busy": False, "failed": False, "done": 0,
-             "frames": 1, "drawn": 0, "pick": 0, "cache": {},
+             "frames": 1, "drawn": 0, "pick": 0,
              "hook": config.clip_choices().get("hook") is not False}  # fmt: skip
     in_parts = len(clips(y, x, parts=True))  # a thin year has one chapter: nothing to choose
     # At the page's top: made inside the slide, it would go when the show is closed or redrawn.
@@ -143,7 +142,7 @@ def video_dialog(y: Yapped, x: Extras, export: Callable | None = None) -> None: 
         if not chosen["hook"]:
             return list(made)
         shown = bool(y.crew_typed) and not chosen["hide"]
-        return hooked(made, y, shown, chosen["pick"], state["cache"])
+        return hooked(made, y, shown, chosen["pick"])
 
     def choose(key: str, value: bool | int) -> None:
         if state["busy"]:  # the video is being made from the choices as they were

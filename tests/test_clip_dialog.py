@@ -6,7 +6,7 @@ import pytest
 from nicegui.testing import User, user_simulation
 
 from tests.test_clip_video import FakeWriter
-from yaptracker import clip_kit, config, paths, runtime
+from yaptracker import clip_kit, config, line_cover, paths, runtime
 from yaptracker.clip_video import VideoUnavailable
 from yaptracker.store.repo import Store
 from yaptracker.ui import clip_dialog, shell
@@ -88,6 +88,9 @@ async def wait_for(check, what: str, seconds: float = 20.0) -> None:
 
 async def test_video_from_a_snap_plays_at_once_with_names_hidden(user: User, store, monkeypatch):
     made: list = []
+    read: list = []  # the hook's lines are drawn text: no OCR engine is loaded for them (#844)
+    monkeypatch.setattr(runtime, "pictures", type("Pictures", (), {"path": None})())
+    monkeypatch.setattr(line_cover, "reader", lambda name: read.append(name))
     await open_clip(user, store, monkeypatch, made)
     await user.should_see("Your yap clip")
     await wait_for(lambda: preview_source(user).startswith("data:image/webp;base64,"), "preview")
@@ -105,6 +108,10 @@ async def test_video_from_a_snap_plays_at_once_with_names_hidden(user: User, sto
     assert "Overwatch" in hooked.text  # it starts with the hook (#826)
     clip = hooked.video
     assert [line.who for line in clip.lines] == ["Player 1", "Player 2"]
+    # the hook: the clip's first lines as bubbles, named and looking as in the clip
+    assert [line.line for line in hooked.lines] == clip.lines
+    assert len(hooked._units) == 2 and hooked.style == clip.style
+    assert read == []
     assert mood == "chaotic"
     (folder,) = (paths.videos_dir()).iterdir()
     assert {f.name for f in folder.iterdir()} == {"video.mp4", "cover.jpg", "caption.txt",
@@ -133,6 +140,9 @@ async def test_choices_are_remembered_but_hide_names_is_not(user: User, store, m
     assert hooked.frames == clip.frames + 75
     assert (clip.frames, mood, clip.style.wordmark) == (15 * 30, "sus", False)
     assert [line.who for line in clip.lines] == ["NoodleBonk", "gremlin.exe"]
+    assert [line.line.who for line in hooked.lines] == ["NoodleBonk", "gremlin.exe"]  # as shown
+    assert hooked.style == clip.style  # the pastel look, on the clip's own ground
+    assert hooked._ground.tobytes() == clip._ground.tobytes()
     assert clip_dialog._choices()["seconds"] == 15
     assert "hide" not in config.clip_choices()
 

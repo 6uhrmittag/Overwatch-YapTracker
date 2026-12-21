@@ -19,19 +19,7 @@ from functools import cached_property, lru_cache
 from PIL import Image, ImageDraw, ImageStat
 
 from yaptracker import bubbles, video_art
-from yaptracker.glyphs import GLYPH
-from yaptracker.snaps import (
-    _CHANNELS,
-    MAX_LINES,
-    SnapLine,
-    Style,
-    _emoji,
-    _emoji_code,
-    _font,
-    _mix,
-    _runs,
-    _tokens,
-)
+from yaptracker.snaps import MAX_LINES, SnapLine, Style, _font, _mix, _runs
 
 WIDTH, HEIGHT, FPS = 1080, 1920, 30
 # Free of every app's buttons and captions: the overlap of TikTok's, Reels' and Shorts' safe zones.
@@ -49,16 +37,11 @@ _GAP, _EDGE = 24, 24  # between two lines; under the newest one when the stack s
 _EASE, _FADE = 8, 2  # frames: the stack moving to its new place; a new line fading in
 _VEIL, _VEILED = 120, 32  # a line cut at the area's top fades over this much; cut this far: all on
 _NUMBERED = re.compile(r"Player (\d+)")  # as `snaps.snap_lines` names a hidden player
-_CARD_W, _PAD = 820, 28  # `_card`, the look before the bubbles: the hook's redrawn lines (#844)
 LOGO_HIGH, LOGO_WIDE = 230, 440  # the box the user's logo (#833) is fitted into (#840)
 _LOGO_TOP, _LOGO_GAP = 8, 16  # above the logo (from the safe zone's top) and under it
-_ART_HIGH, _ART_WIDE = 44, 88  # a hero's picture on a card
 # frames: a line's pop, the punchline's, the hold at the end
 _POP, _PUNCH, _HOLD = bubbles.POP, bubbles.PUNCH, FPS
 _LINE_MAX = 2 * FPS  # no line waits longer than this for the next one, at any tempo
-# Sizes in the snap's units (its fonts are drawn at twice the number): 22 = 44 px on the phone.
-_NAME, _TEXT, _SMALL, _LABEL = 19, 22, 17, 13
-_ROW = {_NAME: 50, _TEXT: 58, _SMALL: 46}
 
 
 def placed_logo(logo: Image.Image) -> tuple[Image.Image, tuple[int, int, int, int]]:
@@ -142,6 +125,36 @@ def _badge(who: str) -> str:
         return "ME"
     words = [word for word in re.split(r"[\W_]+", who) if word] or who.split()
     return "".join(word[0] for word in words[:2]).upper()
+
+
+def bubbled(line: SnapLine, style: Style, avatar: Image.Image | None = None,
+            badge: str | None = None, punchline: bool = False,
+            max_high: int | None = None) -> bubbles.Bubble:  # fmt: skip
+    """A chat line as the videos draw it (a clip's lines, the hook's): its bubble, who said it
+    above, and the avatar: `avatar` (the user's own hero picture) or a circle with `badge`,
+    which is `_badge(line.who)` unless the caller knows better (the number of a player shown
+    under their hero's name). A system line has nobody: no label, no avatar."""
+    named = line.channel != "system" and bool(line.who)
+    said = _badge(line.who) if badge is None else badge
+    return bubbles.bubble(line, style, _UNIT_W, punchline=punchline,
+                          avatar=avatar if named else None, badge=said if named else "",
+                          max_high=max_high)  # fmt: skip
+
+
+def popped(picture: Image.Image, size: float, step: int) -> tuple[Image.Image, int, int]:
+    """A line `step` frames into its pop, `size` times as big (`bubbles.pop`), fading in over
+    the first frames; and how far its corner moves so that its middle stays where it is."""
+    dx = dy = 0
+    if size != 1.0:
+        w = max(1, round(picture.width * size))
+        h = max(1, round(picture.height * size))
+        dx, dy = (picture.width - w) // 2, (picture.height - h) // 2
+        picture = picture.resize((w, h), Image.Resampling.BILINEAR)
+    if step < _FADE:  # fades in while it grows
+        alpha = picture.getchannel("A").point(lambda v, a=(step + 1) / (_FADE + 1): int(v * a))
+        picture = picture.copy()
+        picture.putalpha(alpha)
+    return picture, dx, dy
 
 
 class Frames:
@@ -265,11 +278,7 @@ class Clip(Frames):
         room = self._area[3] - self._area[1]
         most = int((room - 2 * (_EDGE + _SHAKE)) / bubbles.PEAK)
         for i, line in enumerate(self.lines):
-            named = line.channel != "system" and bool(line.who)
-            made = bubbles.bubble(line, self.style, _UNIT_W, punchline=i == last,
-                                  avatar=self._art[i] if named else None,
-                                  badge=_badge(line.who) if named else "",
-                                  max_high=most)  # fmt: skip
+            made = bubbled(line, self.style, self._art[i], punchline=i == last, max_high=most)
             units.append(_Unit(made.picture, top, made))
             top += made.picture.height + _GAP
         if self.more and self.part:
@@ -330,18 +339,8 @@ class Clip(Frames):
             picture, x, y = unit.picture, left, round(unit.top - scroll)
             if i == newest:
                 size = bubbles.punch(step) if newest == last else bubbles.pop(step)
-                if size != 1.0:
-                    w = max(1, round(picture.width * size))
-                    h = max(1, round(picture.height * size))
-                    x += (picture.width - w) // 2
-                    y += (picture.height - h) // 2
-                    picture = picture.resize((w, h), Image.Resampling.BILINEAR)
-                if step < _FADE:  # fades in while it grows
-                    alpha = picture.getchannel("A").point(
-                        lambda v, a=(step + 1) / (_FADE + 1): int(v * a)
-                    )
-                    picture = picture.copy()
-                    picture.putalpha(alpha)
+                picture, dx, dy = popped(picture, size, step)
+                x, y = x + dx, y + dy
                 if newest == last and step < _PUNCH:  # the punchline shakes, less and less
                     p = step / _PUNCH
                     x += round(_SHAKE * math.sin(p * 6 * math.pi) * (1 - p))
@@ -422,60 +421,6 @@ class Clip(Frames):
         return picture
 
 
-def _wide(text: str, size: int, weight: int, family: str) -> float:
-    return sum(font.getlength(piece) for piece, font in _runs(text, size, weight, family))
-
-
-def _split(token: str, size: int, weight: int, family: str, width: int) -> list[str]:
-    """A word wider than the card ("aaaaaaaa..." for a whole line) in pieces that fit."""
-    if _wide(token, size, weight, family) <= width:
-        return [token]
-    pieces, piece = [], ""
-    for ch in token:
-        if piece and _wide(piece + ch, size, weight, family) > width:
-            pieces.append(piece)
-            piece = ""
-        piece += ch
-    return [*pieces, piece]
-
-
-def _rows(pieces: list[tuple[str, str, int, int]], width: int, family: str,
-          reserve: int = 0) -> list[tuple]:  # fmt: skip
-    """Wrap (text, colour, size, weight) pieces into rows of (size, [(x, kind, what, colour,
-    font, size)]). "\n" starts a new row of its size.
-    `reserve`: room the first row leaves free on the right (a hero's picture)."""
-    rows: list[tuple[int, list]] = []
-    x = 0.0
-    for text, colour, size, weight in pieces:
-        if text == "\n" or not rows:
-            rows.append((size, []))
-            x = 0.0
-            if text == "\n":
-                continue
-        for word in _tokens(text):
-            emoji = _emoji_code(word)
-            chip = word.strip() == GLYPH or emoji is not None
-            room = width - (reserve if len(rows) == 1 else 0)
-            parts = [word] if chip else _split(word, size, weight, family, room)
-            for part in parts:
-                runs = [] if chip else _runs(part, size, weight, family)
-                wide = size * 2 + 10 if chip else sum(f.getlength(t) for t, f in runs)
-                limit = width - (reserve if len(rows) == 1 else 0)
-                if x and x + wide - (0 if chip else runs[-1][1].getlength(" ")) > limit:
-                    rows.append((size, []))
-                    x = 0.0
-                if emoji:
-                    rows[-1][1].append((x, "emoji", emoji, colour, None, size))
-                elif chip:
-                    rows[-1][1].append((x, "glyph", "", colour, None, size))
-                step = x
-                for piece, font in runs:
-                    rows[-1][1].append((step, "text", piece, colour, font, size))
-                    step += font.getlength(piece)
-                x += wide
-    return rows
-
-
 def _next_card(number: int, style: Style) -> Image.Image:
     """What a part ends on: "PART 2" and an arrow, in the accent colour, as wide as a line may
     be and round like a bubble. It goes on."""
@@ -494,54 +439,4 @@ def _next_card(number: int, style: Style) -> Image.Image:
         draw.polygon([(left, mid - arrow / 2), (left + arrow * 0.5, mid), (left, mid + arrow / 2),
                       (left + arrow * 0.35, mid + arrow / 2), (left + arrow * 0.85, mid),
                       (left + arrow * 0.35, mid - arrow / 2)], fill=ink)  # fmt: skip
-    return picture
-
-
-def _card(line: SnapLine, style: Style, punchline: bool = False,
-          art: Image.Image | None = None) -> Image.Image:  # fmt: skip
-    """One line as a card, the look before the bubbles: the hook's redrawn lines still use it
-    (`hook_lines`), until the hook gets its bubbles (#844). Who said it (in the channel's
-    colour), the text, its translation.
-    `art`: the hero's own picture (#833), top right on the first row, which leaves room for it."""
-    badge = video_art.fitted(art.convert("RGBA"), _ART_HIGH, _ART_WIDE) if art is not None else None
-    colour = getattr(style, line.channel) if line.channel in _CHANNELS else style.text
-    soft, faint = _mix(style.text, style.card, 0.25), _mix(style.text, style.card, 0.5)
-    inner = _CARD_W - 2 * _PAD
-    pieces: list[tuple[str, str, int, int]] = []
-    if line.who:
-        pieces.append((line.who, colour, _NAME, 800))
-        tag = line.channel.upper() if style.channel_labels and line.channel in _CHANNELS else ""
-        when = line.time if style.timestamps else ""
-        if tag or when:
-            pieces.append(("  " + " ".join(t for t in (tag, when) if t), faint, _LABEL, 800))
-        pieces.append(("\n", "", _TEXT, 0))
-    pieces.append((line.text, colour if line.channel == "system" else style.text, _TEXT, 600))
-    if style.translations and line.translation:
-        pieces.append(("\n", "", _SMALL, 0))
-        pieces.append((line.translation, soft, _SMALL, 400))
-    rows = _rows(pieces, inner, style.font, badge.width + 12 if badge is not None else 0)
-    height = 2 * _PAD + sum(_ROW.get(size, _ROW[_NAME]) for size, _ in rows) - 8
-    picture = Image.new("RGBA", (_CARD_W, height), (0, 0, 0, 0))
-    draw = ImageDraw.Draw(picture)
-    edge = style.accent if punchline else _mix(style.card, style.text, 0.12)
-    draw.rounded_rectangle((0, 0, _CARD_W - 1, height - 1), radius=30 if style.rounded else 0,
-                           fill=style.card, outline=edge, width=4 if punchline else 2)  # fmt: skip
-    y = _PAD - 6
-    for size, items in rows:
-        tall = _ROW.get(size, _ROW[_NAME])
-        for x, kind, what, fill, font, own in items:
-            if kind == "emoji":
-                art = _emoji(what, own * 2)
-                picture.paste(art, (_PAD + round(x), y + 8), art)
-            elif kind == "glyph":  # an emoji or icon OCR couldn't spell: a drawn diamond
-                cx, cy, r = _PAD + round(x) + own, y + tall // 2 + 2, own - 6
-                draw.polygon([(cx, cy - r), (cx + r, cy), (cx, cy + r), (cx - r, cy)],
-                             outline=fill, width=4)  # fmt: skip
-            else:
-                drop = 16 if own == _LABEL else 0  # the small channel label sits on the name's line
-                draw.text((_PAD + x, y + drop), what, fill=fill, font=font)
-        y += tall
-    if badge is not None:
-        top = _PAD - 6 + (_ROW[_NAME] - badge.height) // 2  # on the name's row
-        picture.paste(badge, (_CARD_W - _PAD - badge.width, top), badge)
     return picture

@@ -8,7 +8,7 @@ import pytest
 from PIL import Image, ImageColor
 
 from yaptracker import bubbles
-from yaptracker.clip import FPS, HEIGHT, SAFE, WIDTH, Clip, _badge, _card, plan
+from yaptracker.clip import FPS, HEIGHT, SAFE, WIDTH, Clip, _badge, plan
 from yaptracker.snaps import PRESETS, SnapLine, Style
 
 CHAT = [
@@ -350,15 +350,6 @@ def test_twenty_lines_at_most_and_one_at_least():
         Clip([])
 
 
-def test_the_hooks_card_keeps_its_channel_label_on_the_names_line():
-    """`_card`: the look before the bubbles, still the hook's redrawn lines (until #844)."""
-    line = SnapLine("match", "NoodleBonk", "gg ez")
-    labelled, plain = _card(line, Style()), _card(line, Style(channel_labels=False))
-    name_row = (0, 0, labelled.width, 44)  # above the name's letters: only card
-    assert labelled.crop(name_row).tobytes() == plain.crop(name_row).tobytes()
-    assert labelled.tobytes() != plain.tobytes()
-
-
 def test_the_preview_is_the_clip_small_and_stops_when_stale():
     import io
 
@@ -496,15 +487,3 @@ def test_a_heros_picture_is_its_own_lines_avatar_only():
     empty = Clip(chat(5), art=[None] * 5)
     for frame in (0, plain.pops[1] + 2, plain.frames - 1):
         assert empty.image(frame).tobytes() == plain.image(frame).tobytes()
-
-
-def test_a_long_name_doesnt_run_under_the_heros_picture_on_the_hooks_card():
-    line = SnapLine("team", "w" * 40, "gg")
-    card = _card(line, Style(), art=Image.new("RGBA", (60, 60), GREEN))
-    pixels = np.asarray(card.convert("RGB")).astype(int)
-    green = np.argwhere((pixels == np.asarray(GREEN)).all(axis=2))
-    left, (top, bottom) = green[:, 1].min(), (green[:, 0].min(), green[:, 0].max() + 1)
-    band = pixels[top:bottom, left - 8 : left]  # just left of the picture: card ground only
-    assert (band == band[0, 0]).all()
-    names = pixels[top:bottom, 28 : left - 8]
-    assert (names != band[0, 0]).any()  # and the name is there, to its left

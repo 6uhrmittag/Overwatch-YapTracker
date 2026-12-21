@@ -1,15 +1,14 @@
-"""The hook in front of a video (#828). Made-up chat and made-up line pictures only."""
+"""The hook in front of a video (#828), its lines as big bubbles (#844). Made-up chat only."""
 
 import numpy as np
 import pytest
-from PIL import Image, ImageColor, ImageDraw
+from PIL import Image
 
-from yaptracker import hook
-from yaptracker.clip import FPS, SAFE, Clip
-from yaptracker.hook import FRAMES, Hooked
-from yaptracker.snaps import PRESETS, SnapLine
+from yaptracker import bubbles
+from yaptracker.clip import FPS, HEIGHT, SAFE, WIDTH, Clip, bubbled
+from yaptracker.hook import FRAMES, YAPPED_NIGHT, Hooked, HookLine
+from yaptracker.snaps import PRESETS, SnapLine, Style
 from yaptracker.yapped_clip import Scene, YappedClip
-from yaptracker.yapped_share import NIGHT, _font
 
 CHAT = [
     SnapLine("match", "Player 1", "gg ez", "0:41"),
@@ -17,30 +16,30 @@ CHAT = [
     SnapLine("team", "Pudding", "we lost to a guy named gremlin dot exe", "1:02"),
 ]
 TEXT = "this happened in an Overwatch lobby"
+LONG_TEXT = "Overwatch chat, but nobody shares a language and it goes on " * 2
+MAGENTA, GREEN = (255, 0, 255), (0, 255, 0)
+LINES = [HookLine(line) for line in CHAT]
+SHORT = [HookLine(SnapLine("match", f"Player {n}", said)) for n, said in
+         enumerate(("gg ez", "push?", "no"), 1)]  # fmt: skip
+RANT = HookLine(SnapLine("team", "Me", "so we lost to a guy named gremlin dot exe " * 3))
+WORD = HookLine(SnapLine("match", "Player 9", "a" * 90, translation="one long scream"))
 
 
-def line(text: str, width: int | None = None, height: int = 44) -> Image.Image:
-    """A made-up line picture: light letters on the dark of a chat box."""
-    font = _font("bold", 26)
-    picture = Image.new("RGB", (width or round(font.getlength(text)) + 16, height), (20, 23, 31))
-    ImageDraw.Draw(picture).text((8, 4), text, font=font, fill=(240, 240, 240))
-    return picture
-
-
-LINES = hook.cards([line(": gg ez"), line(": who even plays like that lol"),
-                    line(": report the whole lobby honestly")])  # fmt: skip
-
-
-def outside_is_ground(picture: Image.Image, ground: str = NIGHT) -> bool:
-    pixels = np.asarray(picture).copy()
+def outside_is_ground(hooked: Hooked, picture: Image.Image) -> bool:
+    """Every pixel outside the safe zone is the ground, untouched."""
+    pixels, ground = np.asarray(picture), np.asarray(hooked._ground)
     left, top, right, bottom = SAFE
-    pixels[top:bottom, left:right] = ImageColor.getrgb(ground)
-    return bool((pixels == ImageColor.getrgb(ground)).all())
+    around = (np.s_[:top], np.s_[bottom:], np.s_[top:bottom, :left], np.s_[top:bottom, right:])
+    return all(np.array_equal(pixels[part], ground[part]) for part in around)
+
+
+def inside(box, zone=SAFE) -> bool:
+    return zone[0] <= box[0] < box[2] <= zone[2] and zone[1] <= box[1] < box[3] <= zone[3]
 
 
 def test_the_video_follows_unchanged():
     clip = Clip(CHAT)
-    hooked = Hooked(clip, TEXT, LINES)
+    hooked = Hooked(clip, TEXT, LINES, Style())
     assert hooked.frames == FRAMES + clip.frames
     assert round(2.5 * FPS) == FRAMES
     for frame in (0, clip.frames // 2, clip.frames - 1):
@@ -50,17 +49,28 @@ def test_the_video_follows_unchanged():
     assert sum(1 for _ in hooked.bgrx()) == hooked.frames
 
 
+def test_the_hook_stands_on_the_clips_own_ground():
+    clip = Clip(CHAT, PRESETS["pastel"][1])
+    hooked = Hooked(clip, TEXT, LINES, clip.style)
+    assert hooked._ground is clip._ground  # drawn once, one look from the first frame on
+    before = hooked._ground.tobytes()
+    hooked.image(FRAMES - 1)
+    assert hooked._ground.tobytes() == before  # a frame is drawn on a copy
+
+
 HOOKS = pytest.mark.parametrize(
     "text,lines",
     [
         (TEXT, LINES),
         (TEXT, []),
         ("Overwatch chat today:", LINES[:1]),
-        ("Overwatch chat, but nobody shares a language and it goes on " * 2, LINES),
-        (TEXT, [hook.framed(line("a very long line " * 12))] * 3),
-        (TEXT, [line("x", 1400, 300)] * 3),  # not framed, too wide and too tall for three
-        (TEXT, [hook.framed(line("tall", 200, 400))] * 3),
+        (TEXT, SHORT[:2]),
+        (LONG_TEXT, LINES),
+        (TEXT, [RANT, RANT, RANT]),
+        (LONG_TEXT, [SHORT[0], RANT, WORD]),
+        (TEXT, [WORD, *SHORT, *LINES]),  # more than a hook shows
     ],
+    ids=["three", "none", "one", "two", "long-text", "rants", "long-everything", "seven"],
 )
 
 
@@ -68,56 +78,161 @@ HOOKS = pytest.mark.parametrize(
                          ids=["no-logo", "stacked", "wide"])  # fmt: skip
 @HOOKS
 def test_nothing_of_the_hook_leaves_the_safe_zone(text, lines, logo_size):
-    logo = Image.new("RGBA", logo_size, (255, 0, 255)) if logo_size else None
-    hooked = Hooked(Clip(CHAT, logo=logo), text, lines, logo=logo)
-    left, top, right, bottom = SAFE
-    seen = set()
+    logo = Image.new("RGBA", logo_size, MAGENTA) if logo_size else None
+    hooked = Hooked(Clip(CHAT, logo=logo), text, lines, Style(), logo=logo)
+    assert len(hooked._units) == len(hooked.lines) <= min(3, len(lines))
+    assert bool(hooked._units) == bool(lines)  # one line always finds room
+    seen, widest = set(), 0
     for frame in range(FRAMES):
+        for box in hooked.boxes(frame):
+            assert inside(box), (frame, box)
+        widest = max([widest, *(box[2] - box[0] for box in hooked.boxes(frame)[1 + bool(logo) :])])
         if (state := hooked._state(frame)) not in seen:  # still frames are one picture
             seen.add(state)
-            assert outside_is_ground(hooked.image(frame)), frame
-        for box in hooked.boxes(frame):
-            assert left <= box[0] and top <= box[1] and box[2] <= right and box[3] <= bottom
+            picture = hooked.image(frame)
+            assert picture.size == (WIDTH, HEIGHT) and outside_is_ground(hooked, picture), frame
+    if hooked._units:  # a pop at its biggest was really among them
+        assert widest > max(unit.picture.width for unit, _, _ in hooked._units) * 1.03
     assert hooked.boxes(FRAMES)  # the video's own boxes from here on
 
 
+def test_the_boxes_are_what_is_drawn():
+    hooked = Hooked(Clip(CHAT), TEXT, LINES, Style())
+    ground = np.asarray(hooked._ground)
+    for frame in (0, hooked._pops[0], hooked._pops[1] + 4, hooked._pops[2] + 4, FRAMES - 1):
+        changed = np.argwhere((np.asarray(hooked.image(frame)) != ground).any(axis=2))
+        boxes = hooked.boxes(frame)
+        outer = (min(b[0] for b in boxes), min(b[1] for b in boxes),
+                 max(b[2] for b in boxes), max(b[3] for b in boxes))  # fmt: skip
+        top, left = changed.min(axis=0)
+        bottom, right = changed.max(axis=0) + 1
+        assert outer[0] <= left and outer[1] <= top and right <= outer[2] and bottom <= outer[3]
+        assert bottom - top > 0.85 * (outer[3] - outer[1])  # and no bigger than what is there
+
+
 def test_the_text_stands_from_the_first_frame_and_the_lines_pop_in_one_by_one():
-    hooked = Hooked(Clip(CHAT), TEXT, LINES)
-    first = np.asarray(hooked.image(0))
-    assert (first != np.asarray(ImageColor.getrgb(NIGHT))).any()  # the text is there at once
+    hooked = Hooked(Clip(CHAT), TEXT, LINES, Style())
+    assert hooked.image(0).tobytes() != hooked._ground.tobytes()  # the text is there at once
     shown = [len(hooked.boxes(frame)) - 1 for frame in range(FRAMES)]
     assert shown[0] == 0 and shown[-1] == 3
     assert shown == sorted(shown)  # nothing goes away again
-    assert shown.index(3) <= FRAMES - FPS  # all in, then a second to read them
+    assert shown.index(3) + bubbles.POP <= FRAMES - FPS + 8  # all in, then about a second
     beats = [shown.index(count) for count in (1, 2, 3)]
-    assert beats[1] - beats[0] == beats[2] - beats[1] > 6
+    assert beats[1] - beats[0] == beats[2] - beats[1] > bubbles.POP  # one pop at a time
 
 
-def test_a_line_picture_is_enlarged_but_never_past_the_room_it_has():
-    small = hook.framed(line(": gg"))
-    assert small.height > 44 * 2  # a phone wants big letters
-    wide = hook.framed(line("a very long line " * 12))
-    assert wide.width <= SAFE[2] - SAFE[0] - 60
+def test_a_line_pops_from_small_over_its_peak_to_its_place():
+    hooked = Hooked(Clip(CHAT), TEXT, LINES[:1], Style())
+    (unit, x, y), first = hooked._units[0], hooked._pops[0]
+    wide = [hooked.boxes(first + step)[1][2] - hooked.boxes(first + step)[1][0]
+            for step in range(bubbles.POP + 1)]  # fmt: skip
+    assert wide[0] == round(unit.picture.width * 0.85)
+    assert max(wide) == round(unit.picture.width * bubbles.POP_PEAK)
+    assert wide[-1] == unit.picture.width
+    assert hooked.boxes(FRAMES - 1)[1] == (x, y, x + unit.picture.width, y + unit.picture.height)
 
 
-def test_too_many_or_too_tall_lines_are_left_out_not_shrunk():
-    tall = hook.framed(line("tall", 200, 400))
-    hooked = Hooked(Clip(CHAT), TEXT, [tall] * 5)
-    assert 1 <= len(hooked.boxes(FRAMES - 1)) - 1 <= 3
+def test_equal_states_are_equal_pictures():
+    hooked = Hooked(Clip(CHAT), TEXT, LINES, PRESETS["pastel"][1], bpm=140)
+    before, states = hooked.image(0).tobytes(), {hooked._state(0)}
+    for frame in range(1, FRAMES):
+        now = hooked.image(frame).tobytes()
+        if hooked._state(frame) == hooked._state(frame - 1):
+            assert now == before, frame  # or `runs()` would hand out a stale picture
+        else:
+            assert now != before, frame  # and no state for nothing
+        before = now
+        states.add(hooked._state(frame))
+    assert len(states) == 1 + 3 * (bubbles.POP + 1)  # the text alone, then every step of a pop
+    runs = list(hooked.runs())
+    assert sum(count for _, count in runs[: len(states)]) == FRAMES
 
 
-def test_yapped_gets_a_hook_too():
+@pytest.mark.parametrize("logo_size", [None, (1200, 623)], ids=["no-logo", "stacked"])
+@HOOKS
+def test_the_lines_stand_in_the_middle_of_the_free_room(text, lines, logo_size):
+    logo = Image.new("RGBA", logo_size, MAGENTA) if logo_size else None
+    hooked = Hooked(Clip(CHAT), text, lines, Style(), logo=logo)
+    if not lines:
+        return
+    title, *rest = hooked.boxes(FRAMES - 1)
+    units = rest[bool(logo) :]
+    above, below = units[0][1] - title[3], SAFE[3] - units[-1][3]
+    assert abs(above - below) <= 2  # not glued under the text, no hole at the bottom
+    assert above >= 32
+    assert len({box[0] for box in units}) == 1  # one column, as in the clip
+    for upper, lower in zip(units, units[1:], strict=False):
+        assert lower[1] - upper[3] == 24
+
+
+def test_the_avatar_stands_in_the_middle_of_its_bubble():
+    lines = [SHORT[0], HookLine(CHAT[1], Image.new("RGB", (40, 90), GREEN)),
+             HookLine(SnapLine("team", "Pudding", "we lost to gremlin.exe again"))]  # fmt: skip
+    hooked = Hooked(Clip(CHAT), TEXT, lines, Style())
+    assert len({unit.picture.height for unit, _, _ in hooked._units}) >= 2  # one and more rows
+    for unit, _x, _y in hooked._units:
+        face, box = unit.avatar, unit.bubble
+        assert abs((face[1] + face[3]) / 2 - (box[1] + box[3]) / 2) <= 1
+        assert face[2] <= box[0] and face[3] - face[1] == face[2] - face[0] == 120
+    # and in the frame itself: the hero's picture is drawn around the bubble's middle
+    unit, x, y = hooked._units[1]
+    green = np.argwhere((np.asarray(hooked.image(FRAMES - 1)) == np.asarray(GREEN)).all(axis=2))
+    middle = y + (unit.bubble[1] + unit.bubble[3]) / 2
+    assert abs((green[:, 0].min() + green[:, 0].max() + 1) / 2 - middle) <= 1
+    assert green[:, 1].min() >= x and green[:, 1].max() < x + unit.bubble[0]
+
+
+def test_a_line_is_drawn_as_the_clip_draws_it():
+    style = PRESETS["pastel"][1]
+    hooked = Hooked(Clip(CHAT, style), TEXT, LINES, style)
+    for (unit, _, _), line in zip(hooked._units, CHAT, strict=True):
+        assert unit.picture.tobytes() == bubbled(line, style).picture.tobytes()  # no punchline
+
+
+def test_a_player_under_a_heros_name_keeps_the_number_in_the_avatar():
+    mercy = SnapLine("match", "Mercy", "i am the payload now")
+    hooked = Hooked(Clip(CHAT), TEXT, [HookLine(mercy, badge="2")])
+    numbered = bubbled(SnapLine("match", "Player 2", "i am the payload now"), YAPPED_NIGHT)
+    face = hooked._units[0][0].avatar
+    drawn = hooked._units[0][0].picture.crop(face).tobytes()
+    assert drawn == numbered.picture.crop(numbered.avatar).tobytes()  # "2", not "M"
+    assert drawn != bubbled(mercy, YAPPED_NIGHT).picture.crop(face).tobytes()
+
+
+def test_lines_that_dont_fit_are_cut_short_or_left_out_never_made_smaller():
+    logo = Image.new("RGBA", (1200, 623), MAGENTA)
+    roomy = Hooked(Clip(CHAT), TEXT, [SHORT[0], RANT, SHORT[1]], Style())
+    assert len(roomy._units) == 3
+    cut = roomy._units[1][0].picture  # the long one takes what the short ones leave
+    assert cut.height < bubbled(RANT.line, Style()).picture.height
+    assert cut.height >= 280  # still two rows of text
+    assert roomy._units[0][0].picture.tobytes() == bubbled(SHORT[0].line, Style()).picture.tobytes()
+    tight = Hooked(Clip(CHAT), LONG_TEXT, [RANT] * 3, Style(), logo=logo)
+    assert 1 <= len(tight._units) < 3 and tight.lines == [RANT] * len(tight._units)
+    assert all(unit.picture.height >= 280 for unit, _, _ in tight._units)
+
+
+def test_three_lines_still_fit_under_a_stacked_logo():
+    logo = Image.new("RGBA", (1200, 623), MAGENTA)
+    lines = [LINES[0], LINES[1], SHORT[1]]  # one, two and one row
+    for given in (logo, None):
+        hooked = Hooked(Clip(CHAT), TEXT, lines, Style(), logo=given)
+        assert len(hooked.boxes(FRAMES - 1)) == 1 + 3 + bool(given)
+        uncut = [bubbled(line.line, Style()).picture.size for line in lines]
+        assert [unit.picture.size for unit, _, _ in hooked._units] == uncut  # and whole
+    assert len(Hooked(Clip(CHAT), TEXT, LINES, Style())._units) == 3
+    # a third line of four rows would be cut to one under the logo: it is left out
+    assert len(Hooked(Clip(CHAT), TEXT, LINES, Style(), logo=logo)._units) == 2
+
+
+def test_yapped_gets_a_hook_in_its_own_colours():
     video = YappedClip([Scene(kicker="2026", big="You yapped 12 times.", mood="orange")], 2026)
     hooked = Hooked(video, "my Overwatch chat, 2026 edition", LINES[:2])
     assert hooked.frames == FRAMES + video.frames
     assert hooked.boxes(FRAMES + 5) == video.boxes(5)
     assert hooked.preview() is not None
-
-
-def test_lines_of_one_hook_are_enlarged_alike():
-    made = hook.cards([line(": gg"), line(": a much longer line than the first one was")])
-    assert made[0].width == made[1].width  # one piece of chat
-    assert made[0].height == made[1].height  # the same letters, the same size
+    assert hooked.style is YAPPED_NIGHT
+    assert hooked._ground.tobytes() == bubbles.ground(YAPPED_NIGHT, (WIDTH, HEIGHT)).tobytes()
 
 
 def test_an_emoji_in_the_text_is_left_out():
@@ -139,9 +254,8 @@ def box_of(color: tuple[int, int, int], picture: Image.Image) -> tuple[int, int,
     ids=["stacked", "wide", "tall", "tiny"],
 )
 def test_the_users_logo_stands_at_the_top_from_the_first_frame(size):
-    magenta = (255, 0, 255)
-    hooked = Hooked(Clip(CHAT), TEXT, LINES, logo=Image.new("RGBA", size, magenta))
-    found = box_of(magenta, hooked.image(0))
+    hooked = Hooked(Clip(CHAT), TEXT, LINES, logo=Image.new("RGBA", size, MAGENTA))
+    found = box_of(MAGENTA, hooked.image(0))
     assert found is not None
     left, top, right, bottom = found
     assert bottom - top <= 230 and right - left <= 440
@@ -154,37 +268,25 @@ def test_the_users_logo_stands_at_the_top_from_the_first_frame(size):
     )
     title_top = min(b[1] for b in hooked.boxes(0) if b[1] > bottom)
     assert title_top >= bottom  # the headline starts under it
-    assert box_of(magenta, hooked.image(FRAMES)) is None  # the video itself has none
-
-
-@pytest.mark.parametrize("with_logo", [True, False])
-def test_three_lines_still_fit_under_a_stacked_logo(with_logo):
-    logo = Image.new("RGBA", (1200, 623), (255, 0, 255)) if with_logo else None
-    hooked = Hooked(Clip(CHAT), TEXT, LINES, logo=logo)
-    assert len(hooked.boxes(FRAMES - 1)) == 1 + 3 + with_logo
+    assert box_of(MAGENTA, hooked.image(FRAMES)) is None  # the video itself has none
 
 
 def test_the_hook_picks_its_logo_by_its_own_ground():
-    magenta, green = (255, 0, 255), (0, 255, 0)
-    light = Image.new("RGBA", (1200, 623), magenta)
-    dark = Image.new("RGBA", (1200, 623), green)
-    pink = PRESETS["pastel"][1]
+    light = Image.new("RGBA", (1200, 623), MAGENTA)
+    dark = Image.new("RGBA", (1200, 623), GREEN)
     video = Clip(CHAT, logo=light, logo_dark=dark)  # a night clip behind a pink hook
-    hooked = Hooked(video, TEXT, LINES, pink.background, pink.text, pink.accent,
-                    logo=light, logo_dark=dark)  # fmt: skip
-    assert box_of(green, hooked.image(0)) and not box_of(magenta, hooked.image(0))
-    assert box_of(magenta, hooked.cover()) and not box_of(green, hooked.cover())
+    hooked = Hooked(video, TEXT, LINES, PRESETS["pastel"][1], logo=light, logo_dark=dark)
+    assert box_of(GREEN, hooked.image(0)) and not box_of(MAGENTA, hooked.image(0))
+    assert box_of(MAGENTA, hooked.cover()) and not box_of(GREEN, hooked.cover())
     only = Hooked(video, TEXT, LINES, logo_dark=dark)  # one file: also on the night ground
-    assert box_of(green, only.image(0))
+    assert box_of(GREEN, only.image(0))
 
 
 def test_a_logo_keeps_the_hook_inside_the_safe_zone():
-    hooked = Hooked(Clip(CHAT), TEXT, LINES, logo=Image.new("RGBA", (400, 100), (255, 0, 255)))
-    left, top, right, bottom = SAFE
+    hooked = Hooked(Clip(CHAT), TEXT, LINES, logo=Image.new("RGBA", (400, 100), MAGENTA))
     for frame in range(FRAMES):
-        assert outside_is_ground(hooked.image(frame)), frame
-        for box in hooked.boxes(frame):
-            assert left <= box[0] and top <= box[1] and box[2] <= right and box[3] <= bottom
+        assert outside_is_ground(hooked, hooked.image(frame)), frame
+        assert all(inside(box) for box in hooked.boxes(frame))
         assert len(hooked.boxes(frame)) >= 2  # the text and the logo
     plain = Hooked(Clip(CHAT), TEXT, LINES)
     assert len(hooked.boxes(0)) == len(plain.boxes(0)) + 1
