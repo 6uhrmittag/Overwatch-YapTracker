@@ -1,0 +1,84 @@
+"""The post kit (#792): a clip's own folder with the video, a cover, a caption and sound ideas.
+
+The folder name is the date, the time and the mood: never chat text or a player's name, because
+the folder sits in Videos where anyone looking over a shoulder sees it. Opening TikTok's upload
+page in the browser is the only web thing here; the app itself sends nothing.
+"""
+
+import shutil
+import subprocess
+import sys
+import time
+import webbrowser
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+
+from yaptracker import paths, tiktok
+from yaptracker.clip import HEIGHT, WIDTH, Clip
+from yaptracker.clip_video import Opener, VideoUnavailable, windows_writer, write_mp4
+
+TIKTOK_UPLOAD = "https://www.tiktok.com/tiktokstudio/upload"
+
+
+@dataclass(frozen=True)
+class Kit:
+    folder: Path
+    video: Path
+    cover: Path
+    caption_file: Path
+    sounds_file: Path
+    caption: str
+
+
+def _new_folder(root: Path, mood: str, now: float) -> Path:
+    stamp = time.localtime(now)
+    base = f"{time.strftime('%Y-%m-%d', stamp)}_{mood}-{time.strftime('%H%M%S', stamp)}"
+    root.mkdir(parents=True, exist_ok=True)
+    folder, n = root / base, 1
+    while True:
+        try:
+            folder.mkdir()
+            return folder
+        except FileExistsError:
+            n += 1
+            folder = root / f"{base}-{n}"
+
+
+def export(
+    clip: Clip,
+    mood: str,
+    heroes=(),
+    pick: int = 0,
+    root: Path | None = None,
+    now: float | None = None,
+    opener: Opener = windows_writer,
+    progress: Callable[[int], None] | None = None,
+) -> Kit:
+    """Write the clip's folder. A failed video leaves no empty folder behind."""
+    folder = _new_folder(root or paths.videos_dir(), mood, time.time() if now is None else now)
+    kit = Kit(folder, folder / "video.mp4", folder / "cover.jpg", folder / "caption.txt",
+              folder / "sounds.txt", tiktok.caption_text(mood, heroes, pick))  # fmt: skip
+    try:
+        write_mp4(kit.video, clip.bgrx(), WIDTH, HEIGHT, opener=opener, progress=progress,
+                  count=clip.frames)  # fmt: skip
+    except VideoUnavailable:
+        shutil.rmtree(folder, ignore_errors=True)
+        raise
+    clip.cover().convert("RGB").save(kit.cover, "JPEG", quality=92)
+    kit.caption_file.write_text(kit.caption, encoding="utf-8")
+    kit.sounds_file.write_text(tiktok.sounds_text(mood), encoding="utf-8")
+    return kit
+
+
+def open_tiktok(opener: Callable[[str], object] = webbrowser.open) -> None:
+    """TikTok Studio's upload page in the default browser."""
+    opener(TIKTOK_UPLOAD)
+
+
+def show_file(path: Path, run: Callable[..., object] = subprocess.Popen) -> bool:
+    """The file selected in Explorer. False where there is no Explorer."""
+    if sys.platform != "win32":
+        return False
+    run(["explorer", f"/select,{path}"])
+    return True
