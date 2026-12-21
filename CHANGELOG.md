@@ -4,6 +4,14 @@ What changed in YapTracker, newest first, in plain words. Every merge is a pre-r
 
 ## v1.4: on the way to v1.4.0
 
+### 2026-12-21 · YAPPED as a video: one part per chapter (#816)
+- The YAPPED video dialog has a choice: **Best of, 60 s** or **Chapters**: you, your habits, your people and the finale as "Part 1/4" to "Part 4/4", with every slide your year has.
+
+### 2026-12-21 · Multi-part clips (#815)
+- **Make a video** now takes up to 80 lines, or the whole match with **All lines**. What does not fit one video becomes parts: "Part 1/3", cut where the chat pauses, each ending on the next part's card.
+- The folder then has part-1.mp4, part-2.mp4, ... and a caption for each; the done screen lets you pick the part.
+- Length has a 60 s choice.
+
 ### 2026-12-21 · Multi-part clips: numbered files and the done screen (#812)
 - Behind the scenes: the post kit can hold several parts (part-1.mp4, part-2.mp4, ...) with a caption each. The dialog offers parts next.
 
