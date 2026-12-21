@@ -80,3 +80,22 @@ def test_unknown_mood_falls_back_to_chaotic():
     assert tiktok.caption("nope") == tiktok.caption("chaotic")
     assert tiktok.hashtags("nope") == tiktok.hashtags("chaotic")
     assert tiktok.sounds_text("nope") == tiktok.sounds_text("chaotic")
+
+
+def test_lines_without_a_hero_are_skipped():
+    assert tiktok.hashtags("chaotic", [None, "", "Mercy"])[-1] == "#mercy"
+    assert len(tiktok.hashtags("chaotic", [None])) == 4
+
+
+def test_plain_version_of_slang_is_not_foreign():
+    plain = SnapLine(
+        "match",
+        "NoodleBonk",
+        "ong fr fr",
+        translation="Plain English: \u201chonestly, really\u201d",
+    )
+    foreign = SnapLine(
+        "match", "NoodleBonk", "vamos", translation="\u201clet's go\u201d (from Spanish)"
+    )
+    assert tiktok.guess_mood([plain]) == "chaotic"
+    assert tiktok.guess_mood([foreign]) == "foreign-chaos"

@@ -40,7 +40,9 @@ def guess_mood(lines) -> str:
             for kw in mood["keywords"]:
                 if (kw in words) or (" " in kw and kw in low):
                     scores[key] += 1
-        if getattr(line, "translation", ""):
+        # From another language: "“gg” (from Spanish)". The AI's plain version of slang in
+        # your own language starts with its name instead ("Plain English: ..."), not foreign.
+        if (getattr(line, "translation", "") or "").startswith("\u201c"):
             scores[FOREIGN] += 2
     best = max(scores, key=lambda k: scores[k])
     return best if scores[best] > 0 else DEFAULT_MOOD
@@ -61,7 +63,7 @@ def hashtags(mood: str, heroes=()) -> list[str]:
     """Base three, the mood tag and at most one hero tag (the first usable one)."""
     tags = [*_data()["base_hashtags"], _mood(mood)["hashtag"]]
     for hero in heroes:
-        tag = _hero_tag(hero)
+        tag = _hero_tag(hero or "")  # most lines have no hero
         if tag:
             tags.append(tag)
             break
