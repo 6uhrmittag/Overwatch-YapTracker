@@ -323,3 +323,21 @@ async def test_the_logo_switch_shows_with_a_file_and_is_remembered(user: User, s
     hooked, _, _, _ = made[0]
     assert hooked.video._logo is None and hooked._logo is None
     assert clip_dialog._choices()["logo"] is False
+
+
+async def test_a_logo_put_into_the_folder_while_the_dialog_is_open_shows_up(
+    user: User, store, monkeypatch
+):
+    from PIL import Image
+
+    made: list = []
+    await open_clip(user, store, monkeypatch, made)
+    user.find(marker="clip-more").click()
+    await user.should_not_see(marker="clip-logo")
+    folder = paths.data_dir() / "video-art"
+    folder.mkdir(parents=True, exist_ok=True)
+    Image.new("RGBA", (300, 80), (255, 0, 255, 255)).save(folder / "logo.png")
+    await user.should_see(marker="clip-logo", retries=300)  # the switch, without reopening
+    user.find(marker="clip-make").click()
+    await user.should_see("Your clip is ready", retries=300)
+    assert made[0][0].video._logo is not None

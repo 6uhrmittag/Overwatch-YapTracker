@@ -107,7 +107,10 @@ def _covered(src: Sources, cache: dict, line: tuple, label: str | None,
     the label is this hero, whose own picture the user may have put in the video-art folder."""
     message_id, ts, speaker, text = line
     art = video_art.hero(hero) if hero and label == hero else None
-    key = (message_id, label, keep_own, art)
+    try:  # a picture swapped under the same name is another picture
+        key = (message_id, label, keep_own, art, art.stat().st_mtime_ns if art else 0)
+    except OSError:
+        art, key = None, (message_id, label, keep_own, None, 0)
     with _reading:  # whoever comes second waits for the answer, never for a placeholder
         if key not in cache:
             made = None
@@ -163,7 +166,13 @@ def for_clip(  # noqa: PLR0913
     if pictures:
         return hook.cards(pictures)
     shown = snap_lines(messages, hide, crew, started_at)  # as the clip's own cards show them
-    return [_card(shown[i], style) for i in picks[:REDRAWN]]
+    return [_card(shown[i], style, art=_art(messages[i].hero)) for i in picks[:REDRAWN]]
+
+
+def _art(hero: str | None) -> Image.Image | None:
+    """The hero's own picture from the user's folder, as the clip's cards show it (#833)."""
+    path = video_art.hero(hero)
+    return video_art.picture(path, 112) if path else None
 
 
 def _candidates(conn: sqlite3.Connection, y: Yapped) -> list[tuple]:

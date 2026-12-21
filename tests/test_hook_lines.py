@@ -272,3 +272,19 @@ def test_a_second_asker_waits_for_the_reading_and_gets_the_same_picture(db, cove
     for worker in workers:
         worker.join(10)
     assert got == [1, 1] and len(covers) == 1  # one reading, both see its picture
+
+
+def test_a_redrawn_hero_line_has_its_picture_in_the_hook_too(db, monkeypatch, tmp_path):
+    store, path = db
+    art = tmp_path / "art"
+    (art / "heroes").mkdir(parents=True)
+    Image.new("RGB", (20, 20), (0, 255, 0)).save(art / "heroes" / "mercy.png")
+    monkeypatch.setattr(hook_lines.video_art, "folder", lambda data_dir=None: art)
+    session = store.start_session(NOW)
+    match = store.start_match(session, NOW, "heroselect", "push", "esperanca")
+    line = store.add_message(ts=NOW + 1, channel="team", text="Hello!", speaker_raw="NoodleBonk",
+                             match_id=match, hero="Mercy")  # fmt: skip
+    (card,) = hook_lines.for_clip([store.message(line)], True, True, Style(), NOW, None, {})
+    pixels = card.convert("RGB").getdata()
+    assert sum(1 for r, g, b in pixels if g > 200 and r < 60 and b < 60) > 100
+    hook_lines.video_art.forget()
