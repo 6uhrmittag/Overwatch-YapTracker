@@ -137,6 +137,8 @@ def video_dialog(y: Yapped, x: Extras, export: Callable | None = None) -> None: 
             if mine == state["drawn"] and not state["busy"] and not said.is_deleted:
                 said.set_text(f"No preview: {error}. Make the video still works.")
             return
+        if preview.is_deleted and not state["busy"]:  # closed while it drew
+            yapped_clip.forget()
         if data is None or mine != state["drawn"] or preview.is_deleted:  # a newer choice
             return
         preview.set_source("data:image/webp;base64," + base64.b64encode(data).decode())
@@ -154,6 +156,7 @@ def video_dialog(y: Yapped, x: Extras, export: Callable | None = None) -> None: 
             return
         if in_match():
             said.set_text(IN_MATCH)
+            state["waiting"] = True  # tell() draws again after the match: the length is back
             return
         hidden, parts = state["hide"], state["parts"]
         state.update(busy=True, failed=False, done=0, frames=1)
@@ -197,6 +200,7 @@ def video_dialog(y: Yapped, x: Extras, export: Callable | None = None) -> None: 
 
     def closed() -> None:
         dialog.delete()  # gone once closed
+        state["drawn"] += 1  # a preview still being drawn stops, and lets go itself
         if not state["busy"]:  # a video still being made lets go when it is done
             yapped_clip.forget()
 
