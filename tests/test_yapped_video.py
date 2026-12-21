@@ -37,7 +37,11 @@ def test_the_video_hides_the_crew_until_asked_and_uses_the_kept_encore():
 def test_yapped_has_its_own_caption_and_is_no_mood_to_pick():
     assert tiktok.YAPPED not in tiktok.moods()
     text = tiktok.caption_text(tiktok.YAPPED)
-    assert "#yapped" in text and "#overwatch2" in text and len(tiktok.hashtags(tiktok.YAPPED)) <= 5
+    assert (
+        "#gamingrecap" in text
+        and "#overwatch2" in text
+        and len(tiktok.hashtags(tiktok.YAPPED)) <= 5
+    )
     assert tiktok.caption(tiktok.YAPPED) != tiktok.caption(tiktok.DEFAULT_MOOD)
     assert "award show" in tiktok.sounds_text(tiktok.YAPPED)
 
@@ -91,7 +95,7 @@ async def test_make_a_video_from_the_share_slide(videos, monkeypatch):
         assert "yapped" in folder.name
         assert {f.name for f in folder.iterdir()} == {"video.mp4", "cover.jpg", "caption.txt",
                                                       "sounds.txt"}  # fmt: skip
-        assert "#yapped" in (folder / "caption.txt").read_text(encoding="utf-8")
+        assert "#gamingrecap" in (folder / "caption.txt").read_text(encoding="utf-8")
         for marker in ("clip-copy", "clip-tiktok", "clip-show"):
             await user.should_see(marker=marker)
 
