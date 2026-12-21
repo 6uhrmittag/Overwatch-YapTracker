@@ -69,6 +69,7 @@ files = [
     "src/yaptracker/clip.py",
     "src/yaptracker/yapped_clip.py",
     "src/yaptracker/line_cover.py",
+    "src/yaptracker/hook_lines.py",
     "src/yaptracker/hook.py",
     "src/yaptracker/mp4.py",
     "src/yaptracker/video_art.py",

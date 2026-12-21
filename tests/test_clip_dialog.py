@@ -101,7 +101,9 @@ async def test_video_from_a_snap_plays_at_once_with_names_hidden(user: User, sto
 
     user.find(marker="clip-make").click()
     await user.should_see("Your clip is ready", retries=300)
-    clip, mood, _, _ = made[0]
+    hooked, mood, _, _ = made[0]
+    assert "Overwatch" in hooked.text  # it starts with the hook (#826)
+    clip = hooked.video
     assert [line.who for line in clip.lines] == ["Player 1", "Player 2"]
     assert mood == "chaotic"
     (folder,) = (paths.videos_dir()).iterdir()
@@ -123,10 +125,12 @@ async def test_choices_are_remembered_but_hide_names_is_not(user: User, store, m
     user.find(marker="clip-hide").click()  # names shown, this once
     user.find(marker="clip-mood-sus").click()
     assert config.clip_choices() == {"seconds": 15, "bpm": 140, "preset": "pastel",
-                                     "wordmark": False}  # fmt: skip
+                                     "wordmark": False, "hook": True}  # fmt: skip
     user.find(marker="clip-make").click()
     await user.should_see("Your clip is ready", retries=300)
-    clip, mood, _, _ = made[0]
+    hooked, mood, _, _ = made[0]
+    clip = hooked.video
+    assert hooked.frames == clip.frames + 75
     assert (clip.frames, mood, clip.style.wordmark) == (15 * 30, "sus", False)
     assert [line.who for line in clip.lines] == ["NoodleBonk", "gremlin.exe"]
     assert clip_dialog._choices()["seconds"] == 15
@@ -136,7 +140,7 @@ async def test_choices_are_remembered_but_hide_names_is_not(user: User, store, m
 def test_odd_saved_choices_fall_back(tmp_path):
     config.save_clip_choices({"seconds": 99, "bpm": "fast", "preset": "neon", "wordmark": "no"})
     assert clip_dialog._choices() == {"seconds": None, "bpm": 120, "preset": None,
-                                      "wordmark": True}  # fmt: skip
+                                      "wordmark": True, "hook": True}  # fmt: skip
 
 
 async def test_a_failed_video_says_why_and_can_be_tried_again(user: User, store, monkeypatch):
@@ -202,7 +206,7 @@ async def test_choices_clicked_while_the_video_is_made_dont_count(user: User, st
     go.set()
     user.find(marker="clip-make").click()  # Try again: still with names shown, as the switch says
     await wait_for(lambda: len(made) == 2, "the second try")
-    assert [line.who for line in made[1].lines] == ["NoodleBonk", "gremlin.exe"]
+    assert [line.who for line in made[1].video.lines] == ["NoodleBonk", "gremlin.exe"]
     await user.should_see("nope.", retries=300)  # and a late preview doesn't wipe the reason
 
 
@@ -254,3 +258,26 @@ def test_sixty_seconds_is_no_choice_any_more():
     """It cut parts exactly as 30 s does (#820): a saved one falls back to Auto."""
     config.save_clip_choices({"seconds": 60})
     assert clip_dialog._choices()["seconds"] is None and 60 not in clip_dialog._LENGTHS
+
+
+async def test_the_hook_has_another_text_and_an_off_switch(user: User, store, monkeypatch):
+    made: list = []
+    await open_clip(user, store, monkeypatch, made)
+    user.find(marker="clip-more").click()
+    (said,) = user.find(marker="clip-hook-text").elements
+    first = said.text
+    assert first.startswith("Hook: ") and "Overwatch" in first
+    user.find(marker="clip-hook-another").click()
+    (said,) = user.find(marker="clip-hook-text").elements
+    assert said.text != first and "Overwatch" in said.text
+    await user.should_see("8 seconds.", retries=300)  # 5.5 s of clip and its hook
+
+    user.find(marker="clip-hook").click()  # off
+    await user.should_not_see(marker="clip-hook-another")
+    await user.should_see("6 seconds.", retries=300)
+    assert config.clip_choices()["hook"] is False
+    user.find(marker="clip-make").click()
+    await user.should_see("Your clip is ready", retries=300)
+    clip, _, _, _ = made[0]
+    assert isinstance(clip, clip_dialog.Clip)  # the video as it was before hooks
+    assert clip_dialog._choices()["hook"] is False  # remembered

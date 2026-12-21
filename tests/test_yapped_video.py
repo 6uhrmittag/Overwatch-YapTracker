@@ -85,11 +85,13 @@ async def test_make_a_video_from_the_share_slide(videos, monkeypatch):
         assert hide.props["aria-checked"] == "true"  # a public place: names start hidden
         (preview,) = user.find(marker="yapped-video-preview").elements
         await wait_for(lambda: preview.source.startswith("data:image/webp;base64,"), "preview")
-        await user.should_see("60 seconds.")
+        await user.should_see("62 seconds.")  # the best-of and its hook
 
         user.find(marker="yapped-video-make").click()
         await user.should_see("Your clip is ready", retries=600)
-        clip, mood = made[0]
+        hooked, mood = made[0]
+        assert "Overwatch" in hooked.text  # it starts with the hook (#826)
+        clip = hooked.video
         assert mood == tiktok.YAPPED and yapped_demo.CREW not in said(clip)
         (folder,) = videos.iterdir()
         assert "yapped" in folder.name
@@ -126,7 +128,7 @@ async def test_a_preview_that_fails_says_so(videos, monkeypatch):
     def broken(*args, **kwargs):
         raise OSError("font file gone")
 
-    monkeypatch.setattr(yapped_video.YappedClip, "preview", broken)
+    monkeypatch.setattr(yapped_video.Hooked, "preview", broken)  # what the dialog plays
     async with user_simulation(root=page()) as user:
         await user.open("/")
         user.find(marker="yapped-share-video").click()
@@ -201,3 +203,25 @@ async def test_nothing_is_drawn_during_a_match(videos, monkeypatch):
         assert not preview.source and not videos.exists()
         playing["on"] = False  # the match is over: the preview comes by itself
         await wait_for(lambda: str(preview.source).startswith("data:image/webp"), "the preview")
+
+
+async def test_the_hook_can_be_switched_off(videos, monkeypatch):
+    made: list = []
+
+    def export(clip, mood, **more):
+        made.append((clip, mood))
+        return REAL_EXPORT(clip, mood, opener=FakeWriter, **more)
+
+    monkeypatch.setattr(yapped_video.clip_kit, "export", export)
+    async with user_simulation(root=page()) as user:
+        await user.open("/")
+        user.find(marker="yapped-share-video").click()
+        await user.should_see("62 seconds.", retries=300)
+        (said,) = user.find(marker="yapped-video-hook-text").elements
+        assert "Overwatch" in said.text and "{" not in said.text
+        user.find(marker="yapped-video-hook").click()  # off
+        await user.should_see("60 seconds.", retries=300)
+        await user.should_not_see(marker="yapped-video-hook-another")
+        user.find(marker="yapped-video-make").click()
+        await user.should_see("Your clip is ready", retries=600)
+        assert isinstance(made[0][0], yapped_video.YappedClip)

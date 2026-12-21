@@ -4,6 +4,8 @@ The preview plays at once and loops, one button makes the video, then the same d
 a yap clip. Two choices at most: best-of or one part per chapter (#816), and Hide names, the
 latter only with a crew. It starts ON every time; off,
 your crew's name is in the video. Other players never are (`yapped_clip.best_of`).
+It starts with a hook (#826): what this is in one line, and up to three chat lines of the
+year that somebody laughed at, names covered (`hook_lines.for_year`).
 """
 
 import base64
@@ -12,8 +14,19 @@ from collections.abc import Callable
 
 from nicegui import run, ui
 
-from yaptracker import clip_kit, priority, runtime, tiktok, yapped_ai, yapped_clip
+from yaptracker import (
+    clip_kit,
+    config,
+    hook_lines,
+    priority,
+    runtime,
+    tiktok,
+    yapped_ai,
+    yapped_clip,
+)
+from yaptracker.clip import Frames
 from yaptracker.clip_video import VideoUnavailable
+from yaptracker.hook import Hooked
 from yaptracker.ui import yapped_slides
 from yaptracker.ui.clip_done import done_screen
 from yaptracker.ui.components import button, set_button_label, set_switch, switch
@@ -47,6 +60,18 @@ def clips(y: Yapped, x: Extras, hide: bool = True, parts: bool = False) -> list[
     return [YappedClip(scenes, y.year, (n, len(made))) for n, scenes in enumerate(made, 1)]
 
 
+def hooked(made: list[YappedClip], y: Yapped, crew_shown: bool, pick: int,
+           cache: dict) -> list[Frames]:  # fmt: skip
+    """The hook in front of the video, or of part 1. Blocks: it reads line pictures."""
+    try:
+        lines = hook_lines.for_year(y, crew_shown, hook_lines.sources(), cache)
+    except Exception:  # no database here, a busy file: the text alone still says it
+        log.exception("YAPPED's video: no lines for the hook")
+        lines = []
+    text = tiktok.hook(tiktok.YAPPED, pick, y.year)
+    return [Hooked(made[0], text, lines), *made[1:]]
+
+
 def clip(y: Yapped, x: Extras, hide: bool = True) -> YappedClip:
     """The best-of."""
     return clips(y, x, hide)[0]
@@ -54,7 +79,8 @@ def clip(y: Yapped, x: Extras, hide: bool = True) -> YappedClip:
 
 def video_dialog(y: Yapped, x: Extras, export: Callable | None = None) -> None:  # noqa: C901 - a page builder: its handlers need the page's elements (#311)
     state = {"hide": True, "parts": False, "busy": False, "failed": False, "done": 0,
-             "frames": 1, "drawn": 0}  # fmt: skip
+             "frames": 1, "drawn": 0, "pick": 0, "cache": {},
+             "hook": config.clip_choices().get("hook") is not False}  # fmt: skip
     in_parts = len(clips(y, x, parts=True))  # a thin year has one chapter: nothing to choose
     # At the page's top: made inside the slide, it would go when the show is closed or redrawn.
     with ui.context.client.layout:
@@ -69,6 +95,7 @@ def video_dialog(y: Yapped, x: Extras, export: Callable | None = None) -> None: 
                 ui.label("Your year in a minute, for TikTok, Reels and Shorts. No other "
                          "player's name is in it.").classes("yt-hint")  # fmt: skip
                 kinds = ui.element("div")
+                hooks = ui.element("div")
                 hide_row = None
                 if y.crew_typed:
                     with ui.element("div").classes("yt-switches"):
@@ -98,13 +125,38 @@ def video_dialog(y: Yapped, x: Extras, export: Callable | None = None) -> None: 
                     ui.label(label)
                 item.on("click", lambda parts=parts: choose("parts", parts))
 
-    def choose(key: str, value: bool) -> None:
+    def hook_row() -> None:
+        hooks.clear()
+        with hooks, ui.element("div").classes("yt-switches"):
+            switch(
+                "Start with a hook", state["hook"], lambda on: choose("hook", on),
+                hint="The first 2.5 seconds say what this is. TikTok decides that fast.",
+            ).mark("yapped-video-hook")  # fmt: skip
+        if state["hook"]:
+            with hooks:
+                said_hook = tiktok.hook(tiktok.YAPPED, state["pick"], y.year)
+                ui.label(f"Hook: {said_hook}").classes("yt-hint").mark("yapped-video-hook-text")
+                button("Another hook", lambda: choose("pick", state["pick"] + 1),
+                       "quiet").mark("yapped-video-hook-another")  # fmt: skip
+
+    def all_of(made: list[YappedClip], chosen: dict) -> list[Frames]:
+        if not chosen["hook"]:
+            return list(made)
+        shown = bool(y.crew_typed) and not chosen["hide"]
+        return hooked(made, y, shown, chosen["pick"], state["cache"])
+
+    def choose(key: str, value: bool | int) -> None:
         if state["busy"]:  # the video is being made from the choices as they were
             if hide_row is not None:
                 set_switch(hide_row, state["hide"])
+            hook_row()  # its switch flipped on the screen: back to what is being made
             return
         state.update({key: value, "failed": False})
+        if key == "hook":
+            saved = config.clip_choices()
+            config.save_clip_choices({**saved, "hook": bool(value)})
         kind_row()
+        hook_row()
         with body:
             ui.timer(0, draw, once=True)
 
@@ -119,11 +171,11 @@ def video_dialog(y: Yapped, x: Extras, export: Callable | None = None) -> None: 
             return
         state["waiting"] = False
         state["drawn"] += 1
-        mine, hidden, parts = state["drawn"], state["hide"], state["parts"]
+        mine, hidden, parts, chosen = state["drawn"], state["hide"], state["parts"], dict(state)
 
         def work() -> tuple[bytes | None, str]:
             with priority.lowest_for_now():  # the game goes first
-                made = clips(y, x, hidden, parts)
+                made = all_of(clips(y, x, hidden, parts), chosen)
                 length = f"{made[0].seconds:.0f} seconds."
                 if len(made) > 1:
                     longest = max(part.seconds for part in made)
@@ -158,14 +210,14 @@ def video_dialog(y: Yapped, x: Extras, export: Callable | None = None) -> None: 
             said.set_text(IN_MATCH)
             state["waiting"] = True  # tell() draws again after the match: the length is back
             return
-        hidden, parts = state["hide"], state["parts"]
+        hidden, parts, chosen = state["hide"], state["parts"], dict(state)
         state.update(busy=True, failed=False, done=0, frames=1)
         make.props("disabled")
         said.set_text(BUSY)
 
         def work():
             with priority.lowest_for_now():
-                wanted = clips(y, x, hidden, parts)
+                wanted = all_of(clips(y, x, hidden, parts), chosen)
                 state["frames"] = sum(part.frames for part in wanted)
                 heard = {"progress": lambda n: state.update(done=n)}
                 if len(wanted) > 1:
@@ -197,6 +249,7 @@ def video_dialog(y: Yapped, x: Extras, export: Callable | None = None) -> None: 
         ui.timer(0.2, tell)
         ui.timer(0, draw, once=True)
     kind_row()
+    hook_row()
 
     def closed() -> None:
         dialog.delete()  # gone once closed
