@@ -16,7 +16,7 @@ from dataclasses import replace
 from nicegui import run, ui
 
 from yaptracker import chat_colours, clip_kit, clip_parts, config, priority, tiktok
-from yaptracker.clip import BEATS, FPS, LENGTHS, Clip, plan
+from yaptracker.clip import BEATS, LENGTHS, Clip
 from yaptracker.clip_video import VideoUnavailable
 from yaptracker.snaps import MAX_LINES, PRESETS, preset_of, remembered, snap_lines, with_preset
 from yaptracker.ui.clip_done import done_screen
@@ -100,18 +100,13 @@ def clip_dialog(messages: list, started_at: float | None = 0.0,  # noqa: C901 - 
         return replace(look, wordmark=state["wordmark"])
 
     def clips() -> list[Clip]:
-        """One video, or its parts when the lines don't fit one: more than a clip shows, or
-        more than the chosen length holds at the fastest pace."""
-        lines = snap_lines(messages, state["hide"], state["crew"], started_at)
+        """One video, or its parts when there are more lines than one clip shows. Up to that
+        many, a chosen length works as before (60 s then means as long as the lines need)."""
+        lines = snap_lines(messages, state["hide"], state["crew"], started_at)  # one a message
         look, bpm, seconds = style(), state["bpm"], state["seconds"]
-        fits = len(lines) <= MAX_LINES and (
-            seconds is None or plan(len(lines), bpm, seconds)[1] <= seconds * FPS
-        )
-        parts = (
-            [] if fits else clip_parts.split([m.ts for m in messages], seconds or AUTO_PART, bpm)
-        )
-        if len(parts) < 2 or len(lines) != len(messages):
+        if len(lines) <= MAX_LINES:
             return [Clip(lines, look, bpm, seconds if seconds in LENGTHS else None)]
+        parts = clip_parts.split([m.ts for m in messages], seconds or AUTO_PART, bpm)
         return [
             Clip(lines[part.start : part.stop], look, bpm, part=(n, len(parts)))
             for n, part in enumerate(parts, 1)
@@ -200,7 +195,7 @@ def clip_dialog(messages: list, started_at: float | None = 0.0,  # noqa: C901 - 
         def work():
             with priority.lowest_for_now():  # the game goes first
                 heard = {"progress": lambda done: state.update(done=done)}
-                if len(wanted) > 1:
+                if len(wanted) > 1:  # `export` is a single video's door; parts have their own
                     return clip_kit.export_parts(wanted, state["mood"], heroes, state["pick"],
                                                  **heard)  # fmt: skip
                 return (export or clip_kit.export)(wanted[0], state["mood"], heroes,
