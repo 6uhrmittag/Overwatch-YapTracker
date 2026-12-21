@@ -170,3 +170,20 @@ def test_the_preview_is_the_clip_small_and_stops_when_stale():
     asked = []
     assert clip.preview(stale=lambda: asked.append(1) or len(asked) > 3) is None
     assert len(asked) == 4  # gave up at once, not after drawing everything
+
+
+def test_a_part_says_which_one_it_is_and_ends_on_the_next_parts_card():
+    alone, first, last = Clip(CHAT), Clip(CHAT, part=(1, 3)), Clip(CHAT, part=(3, 3))
+    assert len(first._cards) == len(alone._cards) + 1  # "PART 2" and its arrow
+    assert len(last._cards) == len(alone._cards)  # the last part just ends
+    assert len(first.pops) == len(alone.pops) + 1
+    assert first.pops[-1] >= first.pops[-2] + 14  # after the punchline has landed
+    assert first.cover() != last.cover() != alone.cover()  # the label is in the picture
+    assert Clip(CHAT, Style(wordmark=False), part=(1, 3)).boxes(0)  # the label stays without it
+    assert not Clip(CHAT, Style(wordmark=False)).boxes(0)
+    left, top, right, bottom = SAFE
+    for clip in (first, Clip(WALL, EVERYTHING_ON, part=(2, 3))):
+        for frame in range(clip.frames):
+            for box in clip.boxes(frame):
+                assert left <= box[0] < box[2] <= right and top <= box[1] < box[3] <= bottom
+        assert all(outside_is_empty(clip, picture) for picture, _ in clip.runs())

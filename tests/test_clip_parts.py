@@ -87,12 +87,12 @@ def _slow(body: int, tail: int) -> list[float]:
 
 
 def test_tiny_last_part_is_merged():
-    # 13 lines fill a 15 s part; the 2-line tail would be a part of its own
-    assert split(_slow(13, 2), 15) == [range(0, 15)]
+    # 12 lines and the "Part 2" card fill a 15 s part; the 2-line tail would be a part of its own
+    assert split(_slow(12, 2), 15) == [range(0, 14)]
 
 
 def test_a_last_part_of_four_lines_stays():
-    assert split(_slow(14, 3), 15) == [range(0, 13), range(13, 17)]
+    assert split(_slow(12, 4), 15) == [range(0, 12), range(12, 16)]
 
 
 def test_an_overlong_block_is_cut_at_its_largest_gap():
@@ -101,3 +101,8 @@ def test_an_overlong_block_is_cut_at_its_largest_gap():
     parts = split(times, 60)
     assert max(len(p) for p in parts) <= MAX_LINES
     assert parts[0] == range(0, 10)
+
+
+def test_what_fits_one_video_is_one_part_with_no_card_to_make_room_for():
+    times = [i * 5.0 for i in range(13)]  # 13 lines: 14.5 s alone, over 15 s with a card more
+    assert split(times, 15) == [range(13)]
