@@ -71,13 +71,73 @@ def _back(p: float) -> float:
     return 1 + 2.70158 * (p - 1) ** 3 + 1.70158 * (p - 1) ** 2
 
 
+class Frames:
+    """A video as pictures: what the encoder, the preview and the post kit ask of one. A yap
+    clip and YAPPED's video (`yapped_clip.py`) say what a frame looks like; the rest is here."""
+
+    frames: int
+
+    @property
+    def seconds(self) -> float:
+        return self.frames / FPS
+
+    def _state(self, frame: int) -> tuple:
+        """What this frame shows. Equal states, equal pictures."""
+        raise NotImplementedError
+
+    def image(self, frame: int) -> Image.Image:
+        raise NotImplementedError
+
+    def cover(self) -> Image.Image:
+        """The last frame: everything in, nothing moving."""
+        return self.image(self.frames - 1)
+
+    def runs(self) -> Iterator[tuple[Image.Image, int]]:
+        """(picture, frames it stays) from start to end: still stretches are drawn once."""
+        start = 0
+        state: tuple | None = self._state(0)
+        for frame in range(1, self.frames + 1):
+            now = self._state(frame) if frame < self.frames else None
+            if now != state:
+                yield self.image(start), frame - start
+                start, state = frame, now
+
+    def preview(self, stale: Callable[[], bool] | None = None) -> bytes | None:
+        """The whole clip small (360x640), as a looping animated WebP: what the dialog plays.
+        The same pictures as the video, so the preview can't differ from it; while a card
+        moves it shows every second picture, which the eye doesn't miss at that size.
+        `stale` is asked along the way: once it says yes (a newer choice), the work stops
+        and nothing comes back."""
+        pictures: list[Image.Image] = []
+        stays: list[int] = []
+        for i, (picture, count) in enumerate(self.runs()):
+            if stale is not None and stale():
+                return None
+            if count == 1 and i % 2 and pictures:
+                stays[-1] += round(1000 / FPS)
+                continue
+            pictures.append(picture.reduce(3))
+            stays.append(round(count * 1000 / FPS))
+        out = io.BytesIO()
+        pictures[0].save(out, "WEBP", save_all=True, append_images=pictures[1:], duration=stays,
+                         loop=0, quality=60, method=0)  # fmt: skip
+        return out.getvalue()
+
+    def bgrx(self) -> Iterator[bytes]:
+        """Every frame as bytes for the encoder (blue, green, red, spare; top row first)."""
+        for picture, count in self.runs():
+            data = picture.tobytes("raw", "BGRX")
+            for _ in range(count):
+                yield data
+
+
 @dataclass(frozen=True)
 class _Card:
     picture: Image.Image  # RGBA, _CARD_W wide
     top: int  # in the stack of cards
 
 
-class Clip:
+class Clip(Frames):
     """`Clip(lines).runs()` gives the pictures in order, each with how many frames it stays."""
 
     def __init__(self, lines: list[SnapLine], style: Style | None = None, bpm: int = 120,
@@ -88,10 +148,6 @@ class Clip:
         self.lines = lines if len(lines) <= MAX_LINES else [*lines[: MAX_LINES - 1], lines[-1]]
         self.style = style or Style()
         self.pops, self.frames = plan(len(self.lines), bpm, seconds)
-
-    @property
-    def seconds(self) -> float:
-        return self.frames / FPS
 
     @cached_property
     def _cards(self) -> list[_Card]:
@@ -198,48 +254,6 @@ class Clip:
             foot, box = self._foot
             picture.paste(foot, box[:2])
         return picture
-
-    def cover(self) -> Image.Image:
-        """The punchline frame: every line in, nothing moving."""
-        return self.image(self.frames - 1)
-
-    def runs(self) -> Iterator[tuple[Image.Image, int]]:
-        """(picture, frames it stays) from start to end: still stretches are drawn once."""
-        start = 0
-        state: tuple | None = self._state(0)
-        for frame in range(1, self.frames + 1):
-            now = self._state(frame) if frame < self.frames else None
-            if now != state:
-                yield self.image(start), frame - start
-                start, state = frame, now
-
-    def preview(self, stale: Callable[[], bool] | None = None) -> bytes | None:
-        """The whole clip small (360x640), as a looping animated WebP: what the dialog plays.
-        The same pictures as the video, so the preview can't differ from it; while a card
-        moves it shows every second picture, which the eye doesn't miss at that size.
-        `stale` is asked along the way: once it says yes (a newer choice), the work stops
-        and nothing comes back."""
-        pictures: list[Image.Image] = []
-        stays: list[int] = []
-        for i, (picture, count) in enumerate(self.runs()):
-            if stale is not None and stale():
-                return None
-            if count == 1 and i % 2 and pictures:
-                stays[-1] += round(1000 / FPS)
-                continue
-            pictures.append(picture.reduce(3))
-            stays.append(round(count * 1000 / FPS))
-        out = io.BytesIO()
-        pictures[0].save(out, "WEBP", save_all=True, append_images=pictures[1:], duration=stays,
-                         loop=0, quality=60, method=0)  # fmt: skip
-        return out.getvalue()
-
-    def bgrx(self) -> Iterator[bytes]:
-        """Every frame as bytes for the encoder (blue, green, red, spare; top row first)."""
-        for picture, count in self.runs():
-            data = picture.tobytes("raw", "BGRX")
-            for _ in range(count):
-                yield data
 
 
 def _wide(text: str, size: int, weight: int, family: str) -> float:
