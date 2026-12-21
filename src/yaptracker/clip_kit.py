@@ -62,12 +62,14 @@ def export(
     try:
         write_mp4(kit.video, clip.bgrx(), WIDTH, HEIGHT, opener=opener, progress=progress,
                   count=clip.frames)  # fmt: skip
-    except VideoUnavailable:
+        clip.cover().convert("RGB").save(kit.cover, "JPEG", quality=92)
+        kit.caption_file.write_text(kit.caption, encoding="utf-8")
+        kit.sounds_file.write_text(tiktok.sounds_text(mood), encoding="utf-8")
+    except BaseException as error:  # nothing half-made stays in Videos
         shutil.rmtree(folder, ignore_errors=True)
+        if isinstance(error, OSError):
+            raise VideoUnavailable(f"The clip's files couldn't be written: {error}.") from error
         raise
-    clip.cover().convert("RGB").save(kit.cover, "JPEG", quality=92)
-    kit.caption_file.write_text(kit.caption, encoding="utf-8")
-    kit.sounds_file.write_text(tiktok.sounds_text(mood), encoding="utf-8")
     return kit
 
 
@@ -80,5 +82,7 @@ def show_file(path: Path, run: Callable[..., object] = subprocess.Popen) -> bool
     """The file selected in Explorer. False where there is no Explorer."""
     if sys.platform != "win32":
         return False
-    run(["explorer", f"/select,{path}"])
+    # One string, only the path in quotes: as a list, a path with a space would be quoted
+    # together with the switch, and Explorer then opens some other folder.
+    run(f'explorer /select,"{path}"')
     return True
