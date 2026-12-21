@@ -5,10 +5,16 @@
   "yapped": {
     "label": "yapped",
     "captions": [
-      "my year in Overwatch chat, reviewed 💀",
-      "the numbers nobody asked for 📊",
-      "apparently this is my personality now 🎀",
-      "one year of typing instead of touching the point 😭"
+      "an app logs my Overwatch chat. this is my year 💀",
+      "I let an app read my Overwatch chat for a year 📊",
+      "my Overwatch chat got a year in review. I regret everything 😭",
+      "an app counted everything I typed in Overwatch 🎀"
+    ],
+    "hooks": [
+      "I logged every Overwatch chat line for a year",
+      "my Overwatch chat, {year} edition",
+      "an app read my Overwatch chat all year",
+      "my {year} in Overwatch chat, in numbers"
     ],
     "hashtag": "#gamingrecap",
     "sounds": ["award show", "drum roll", "recap"],
@@ -23,6 +29,12 @@
         "nobody was okay in this match 😭",
         "typed with zero thoughts 🧠❌"
       ],
+      "hooks": [
+        "Overwatch chat today:",
+        "this happened in an Overwatch lobby",
+        "Overwatch chat is unwell",
+        "POV: you read Overwatch chat"
+      ],
       "hashtag": "#overwatchclips",
       "sounds": ["vine boom", "metal pipe", "phonk"],
       "keywords": ["lol", "lmao", "wtf", "omg", "bruh", "what", "haha", "xd", "crazy", "insane"]
@@ -34,6 +46,11 @@
         "gg and thank you for the heals 💛",
         "this chat gets a hug 🤗",
         "found the good ones 🫶"
+      ],
+      "hooks": [
+        "the nicest Overwatch lobby exists",
+        "Overwatch chat, but wholesome",
+        "a kind Overwatch lobby, for once"
       ],
       "hashtag": "#wholesomegaming",
       "sounds": ["cute piano", "happy ukulele", "cozy lofi"],
@@ -47,6 +64,11 @@
         "ratio'd by a support main 😭",
         "this lobby chose violence today 🔪"
       ],
+      "hooks": [
+        "Overwatch chat chose violence",
+        "the Overwatch lobby got personal",
+        "Overwatch chat, rated rude"
+      ],
       "hashtag": "#toxiclobby",
       "sounds": ["dramatic sting", "sad violin", "oh no no no"],
       "keywords": ["trash", "noob", "uninstall", "bad", "worst", "idiot", "stupid", "report", "throw", "useless", "diff", "ez"]
@@ -59,6 +81,11 @@
         "I did not like that energy 😳",
         "sus behavior in the lobby 🚨"
       ],
+      "hooks": [
+        "something is off in this Overwatch lobby",
+        "this Overwatch chat is sus",
+        "why is Overwatch chat like this"
+      ],
       "hashtag": "#gamingontiktok",
       "sounds": ["suspense sting", "spooky whisper", "fbi open up"],
       "keywords": ["sus", "weird", "creepy", "why", "cheat", "hack", "smurf", "suspicious", "random", "strange"]
@@ -70,6 +97,11 @@
         "translated and still confused 🌍",
         "the lobby speaks fluent chaos 🗣️",
         "someone get a translator 💀"
+      ],
+      "hooks": [
+        "Overwatch chat, but nobody shares a language",
+        "I understood none of this Overwatch chat",
+        "the Overwatch lobby went multilingual"
       ],
       "hashtag": "#overwatchmoments",
       "sounds": ["confused travolta", "world tour", "airhorn remix"],
