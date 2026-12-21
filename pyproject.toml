@@ -69,6 +69,7 @@ files = [
     "src/yaptracker/clip.py",
     "src/yaptracker/yapped_clip.py",
     "src/yaptracker/mp4.py",
+    "src/yaptracker/video_art.py",
     "src/yaptracker/clip_video.py",
     "src/yaptracker/clip_parts.py",
     "src/yaptracker/store",
