@@ -6,7 +6,7 @@ import pytest
 from nicegui.testing import User, user_simulation
 
 from tests.test_clip_video import FakeWriter
-from yaptracker import clip_kit, config, line_cover, paths, runtime
+from yaptracker import clip_kit, config, hook_lines, line_cover, paths, runtime
 from yaptracker.clip_video import VideoUnavailable
 from yaptracker.store.repo import Store
 from yaptracker.ui import clip_dialog, shell
@@ -132,7 +132,8 @@ async def test_choices_are_remembered_but_hide_names_is_not(user: User, store, m
     user.find(marker="clip-hide").click()  # names shown, this once
     user.find(marker="clip-mood-sus").click()
     assert config.clip_choices() == {"seconds": 15, "bpm": 140, "preset": "pastel",
-                                     "wordmark": False, "hook": True, "logo": True}  # fmt: skip
+                                     "wordmark": False, "hook": True, "logo": True,
+                                     "receipt": False}  # fmt: skip
     user.find(marker="clip-make").click()
     await user.should_see("Your clip is ready", retries=300)
     hooked, mood, _, _ = made[0]
@@ -150,7 +151,8 @@ async def test_choices_are_remembered_but_hide_names_is_not(user: User, store, m
 def test_odd_saved_choices_fall_back(tmp_path):
     config.save_clip_choices({"seconds": 99, "bpm": "fast", "preset": "neon", "wordmark": "no"})
     assert clip_dialog._choices() == {"seconds": None, "bpm": 120, "preset": None,
-                                      "wordmark": True, "hook": True, "logo": True}  # fmt: skip
+                                      "wordmark": True, "hook": True, "logo": True,
+                                      "receipt": False}  # fmt: skip
 
 
 async def test_a_failed_video_says_why_and_can_be_tried_again(user: User, store, monkeypatch):
@@ -231,6 +233,8 @@ async def test_a_whole_match_becomes_parts(user: User, store, monkeypatch):
         for i in range(45)
     ]  # fmt: skip
     store.set_loved(match, now)
+    config.save_clip_choices({"receipt": True})
+    asked = fake_receipts(monkeypatch, paths.data_dir())
     real = clip_kit.export_parts
     monkeypatch.setattr(clip_dialog.clip_kit, "export_parts",
                         lambda clips, *a, **k: real(clips, *a, opener=FakeWriter, **k))  # fmt: skip
@@ -251,6 +255,10 @@ async def test_a_whole_match_becomes_parts(user: User, store, monkeypatch):
     (folder,) = paths.videos_dir().iterdir()
     videos = sorted(f.name for f in folder.glob("part-*.mp4"))
     assert len(videos) >= 3 and videos[0] == "part-1.mp4"
+    # each part's receipt is its own last line, numbered as in the bubbles, read once
+    covered = asked["covered"]
+    assert len(covered) == len(videos) and covered[-1] == ("yap number 44", "Player 1")
+    assert all(label == f"Player {1 + int(text.split()[-1]) % 2}" for text, label in covered)
     said = (folder / "caption.txt").read_text(encoding="utf-8")
     assert f"(Part 1/{len(videos)})" in said and f"(Part {len(videos)}/{len(videos)})" in said
     await user.should_see(marker="clip-part-1")
@@ -371,3 +379,82 @@ async def test_a_dark_logo_alone_brings_the_switch_and_is_drawn(user: User, stor
     for video in (hooked, hooked.video):  # the one file there, on the night ground too
         small, box = video._logo
         assert small.size == (440, 228) and small.getpixel((220, 114)) == (255, 0, 255, 255)
+
+
+def fake_receipts(monkeypatch, tmp_path, sure=True) -> dict:
+    """Line pictures without an OCR engine: `receipt()` runs, the cover is made up."""
+    from PIL import Image
+
+    asked: dict = {"sources": 0, "covered": []}
+
+    def sources():
+        asked["sources"] += 1
+        names = frozenset({"noodlebonk", "gremlin.exe"})
+        return hook_lines.Sources(
+            tmp_path, lambda picture: [], lambda i, ts: tmp_path, names, frozenset()
+        )
+
+    def cover(picture, speaker, text, names, label, read, badge=None):
+        asked["covered"].append((text, label))
+        return Image.new("RGB", (400, 40), (0, 255, 0)) if sure else None
+
+    monkeypatch.setattr(hook_lines, "sources", sources)
+    monkeypatch.setattr(hook_lines.images, "read", lambda path: object())
+    monkeypatch.setattr(line_cover, "cover", cover)
+    return asked
+
+
+async def made_clip(user, made):
+    made.clear()
+    user.find(marker="clip-make").click()
+    await user.should_see("Your clip is ready", retries=300)
+    return made[0][0].video  # behind the hook
+
+
+async def test_without_the_receipt_switch_no_line_picture_is_touched(
+    user: User, store, monkeypatch, tmp_path
+):
+    asked = fake_receipts(monkeypatch, tmp_path)
+    made: list = []
+    await open_clip(user, store, monkeypatch, made)
+    user.find(marker="clip-more").click()
+    (switch,) = user.find(marker="clip-receipt").elements
+    assert switch.props["aria-checked"] == "false"  # off by default
+    assert (await made_clip(user, made)).receipt is None
+    assert asked == {"sources": 0, "covered": []}
+
+
+async def test_the_receipt_switch_puts_the_picture_into_the_clip(
+    user: User, store, monkeypatch, tmp_path
+):
+    asked = fake_receipts(monkeypatch, tmp_path)
+    made: list = []
+    await open_clip(user, store, monkeypatch, made)
+    user.find(marker="clip-more").click()
+    await user.should_see("Flash the real chat line before the last bubble. Names stay covered.")
+    user.find(marker="clip-receipt").click()
+    assert config.clip_choices()["receipt"] is True  # remembered
+    assert clip_dialog._choices()["receipt"] is True
+    await wait_for(lambda: asked["covered"], "the preview's receipt")
+    clip = await made_clip(user, made)
+    assert clip.receipt is not None and clip.receipt.size == (400, 40)
+    assert asked["covered"] == [("lol what", "Player 2")]  # read once, preview and video
+    await user.should_not_see(marker="clip-receipt-none")
+
+
+async def test_a_line_that_cant_be_covered_says_so_and_the_clip_is_as_ever(
+    user: User, store, monkeypatch, tmp_path
+):
+    fake_receipts(monkeypatch, tmp_path, sure=False)
+    made: list = []
+    await open_clip(user, store, monkeypatch, made)
+    user.find(marker="clip-more").click()
+    await user.should_not_see(marker="clip-receipt-none")
+    user.find(marker="clip-receipt").click()
+    await user.should_see(marker="clip-receipt-none", retries=300)
+    clip = await made_clip(user, made)
+    assert clip.receipt is None
+    plain = clip_dialog.Clip(clip.lines, clip.style)
+    assert [clip._state(f) for f in range(clip.frames)] == [
+        plain._state(f) for f in range(plain.frames)
+    ]

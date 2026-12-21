@@ -7,6 +7,8 @@ import time
 import pytest
 from PIL import Image
 
+from tests.test_line_cover import LINE as PICTURED
+from tests.test_line_cover import drawn, hot, reader
 from yaptracker import hook_lines, line_cover, yapped
 from yaptracker.snaps import snap_lines
 from yaptracker.store.repo import Store
@@ -435,3 +437,91 @@ def test_a_second_asker_waits_for_the_reading_and_gets_the_same_picture(db, cove
         worker.join(10)
     assert len(got) == 2 and got[0] is got[1] is not None
     assert len(covers) == 1  # one reading, both see its picture
+
+
+# The receipt (#845): the picture of the clip's punchline.
+
+
+def proof(path, messages, hide=True, crew=True, cache=None):
+    cache = {} if cache is None else cache
+    return hook_lines.receipt(messages, hide, crew, NOW, source(path), cache)
+
+
+def test_the_receipt_is_the_last_lines_picture_named_as_its_bubble(db, covers):
+    store, path = db
+    _, messages = chat(store)
+    assert proof(path, messages) is not None
+    assert covers[-1]["speaker"] == "PixelGoat" and covers[-1]["text"] == "ty ty"
+    assert covers[-1]["label"] == snap_lines(messages, True, True, NOW)[-1].who == "Player 2"
+    assert covers[-1]["names"] == {"noodlebonk", "pixelgoat"}
+    # Hide names off: the bubble says the name, the picture still hides the others
+    assert proof(path, messages, hide=False, crew=False) is not None
+    assert covers[-1]["label"] == "Player 2"
+    assert covers[-1]["names"] == {"noodlebonk", "pixelgoat"}
+    # more lines than a clip shows: the punchline is still the last one
+    many = [messages[0]] * 24 + [messages[3]]
+    assert proof(path, many) is not None and covers[-1]["text"] == "ty ty"
+
+
+def test_my_own_and_my_crews_names_follow_the_switches(db, covers):
+    store, path = db
+    _, messages = chat(store)
+    mine = messages[:2]  # ends on my own line
+    proof(path, mine)
+    assert covers[-1]["label"] is None and "marv" not in covers[-1]["names"]
+    proof(path, mine, crew=False)
+    assert covers[-1]["label"] == "Me" and {"marv", "biscuit"} <= covers[-1]["names"]
+    proof(path, mine, hide=False, crew=False)
+    assert covers[-1]["label"] is None and "biscuit" not in covers[-1]["names"]
+
+
+def test_a_name_only_settings_know_is_hidden_when_mine_are(db, covers):
+    store, path = db
+    _, messages = chat(store)
+    src = source(path, names=("noodlebonk", "pixelgoat"))  # mine never stored like that
+    hook_lines.receipt(messages, True, False, NOW, src, {})
+    assert {"marv", "biscuit"} <= covers[-1]["names"]
+
+
+def test_no_receipt_for_a_line_that_cant_be_covered(db, covers):
+    store, path = db
+    match, messages = chat(store)
+    joined = store.add_message(ts=NOW + 9, channel="system", match_id=match,
+                               text="[PixelGoat] started playing Overwatch.")  # fmt: skip
+    wheel = store.add_message(ts=NOW + 10, channel="team", text="Hello!", match_id=match,
+                              speaker_raw="NoodleBonk", hero="Mercy")  # fmt: skip
+    for last in (joined, wheel):  # never another line's picture instead
+        assert proof(path, [*messages, store.message(last)]) is None
+    assert hook_lines.receipt(messages, True, True, NOW, None, {}) is None
+    assert proof(path, []) is None
+    assert covers == []
+    unsure = store.add_message(ts=NOW + 11, channel="match", text="unsure", match_id=match,
+                               speaker_raw="NoodleBonk")  # fmt: skip
+    assert proof(path, [store.message(unsure)]) is None and len(covers) == 1
+
+
+def test_a_receipt_that_fails_is_none(db, monkeypatch):
+    store, path = db
+    _, messages = chat(store)
+
+    def broken(*args, **kwargs):
+        raise OSError("gone")
+
+    monkeypatch.setattr(hook_lines, "snap_lines", broken)
+    assert proof(path, messages) is None
+
+
+@pytest.mark.parametrize("hide", [True, False])
+def test_no_pixel_of_a_name_is_in_the_receipt(db, monkeypatch, hide):
+    """Through the real cover, on a made-up picture whose names have their own colour."""
+    store, path = db
+    session = store.start_session(NOW - 600)
+    match = store.start_match(session, NOW - 600, "heroselect", "push", "esperanca")
+    line = store.add_message(ts=NOW, channel="match", text="gg pixelgoat you carried",
+                             speaker_raw="NoodleBonk", match_id=match)  # fmt: skip
+    picture, found = drawn(PICTURED)
+    monkeypatch.setattr(hook_lines.images, "read", lambda path: picture)
+    src = hook_lines.Sources(path, reader(found, "gg you carried"), lambda i, ts: path,
+                             frozenset({"noodlebonk", "pixelgoat"}), OWN)  # fmt: skip
+    out = hook_lines.receipt([store.message(line)], hide, True, NOW, src, {})
+    assert out is not None and hot(out) == 0

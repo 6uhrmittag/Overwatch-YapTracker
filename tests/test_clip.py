@@ -487,3 +487,103 @@ def test_a_heros_picture_is_its_own_lines_avatar_only():
     empty = Clip(chat(5), art=[None] * 5)
     for frame in (0, plain.pops[1] + 2, plain.frames - 1):
         assert empty.image(frame).tobytes() == plain.image(frame).tobytes()
+
+
+# The receipt (#845): the punchline's real line picture, just before its bubble. Here a flat
+# green one, a colour nothing else in a clip has.
+
+
+def proof(size=(540, 40)):
+    return Image.new("RGB", size, GREEN)
+
+
+def green(picture) -> int:
+    r, g, b = (np.asarray(picture).astype(int)[:, :, i] for i in range(3))
+    return int(((g - r > 40) & (g - b > 40)).sum())  # also faded, popping in
+
+
+def flashed(clip) -> list[int]:
+    """The frames with the receipt in them: much of its box is green (an emoji isn't)."""
+    if clip.receipt is None:
+        return [frame for frame in range(clip.frames) if green(clip.image(frame))]
+    box = clip._receipt_card[1]
+    much = (box[2] - box[0] - 44) * (box[3] - box[1] - 44) // 2
+    return [frame for frame in range(clip.frames) if green(clip.image(frame).crop(box)) > much]
+
+
+@pytest.mark.parametrize("count", [1, 4, 20])
+@pytest.mark.parametrize("bpm", [100, 140])
+def test_the_receipt_shows_the_nine_frames_before_the_punchline_pops(count, bpm):
+    clip = Clip(chat(count), bpm=bpm, receipt=proof())
+    pop = clip.pops[count - 1]
+    assert flashed(clip) == list(range(pop - 9, pop))  # gone the moment the bubble pops
+    card = clip._receipt_card[1]
+    for frame in range(clip.frames):
+        assert (card in clip.boxes(frame)) == (pop - 9 <= frame < pop)
+
+
+@pytest.mark.parametrize("size", [(540, 40), (3000, 90), (200, 400), (60, 20)])
+@pytest.mark.parametrize("lines,with_logo", [(chat(1), False), (chat(4), True), (chat(20), True),
+                                             (RANT, True), (WALL, False)])  # fmt: skip
+def test_the_receipt_stays_inside_the_safe_zone(size, lines, with_logo):
+    clip = Clip(lines, logo=logo() if with_logo else None, receipt=proof(size))
+    box = clip._receipt_card[1]
+    assert inside(box) and box[1] >= clip._area[1] and box[3] <= clip._area[3]
+    wide, high = box[2] - box[0] - 44, box[3] - box[1] - 44
+    assert wide <= min(3 * size[0], box[2] - box[0]) and high <= min(3 * size[1], 240)
+    seen = 0
+    for frame in flashed(clip):
+        assert all(inside(found) for found in clip.boxes(frame))
+        assert outside_is_empty(clip, clip.image(frame))
+        seen += 1
+    assert seen == 9
+
+
+@pytest.mark.parametrize("count", [2, 4, 20])
+def test_the_bubble_lands_where_the_receipt_was(count):
+    clip = Clip(chat(count), receipt=proof())
+    pop = clip.pops[count - 1]
+    card = clip._receipt_card[1]
+    before = clip.boxes(pop - 1)
+    lines = [box for box in before[:-2]]  # without the receipt and the footer
+    assert lines and all(box[3] <= card[1] for box in lines)  # the lines made room first
+    landed = clip.boxes(clip.frames - 1)[-2]
+    assert abs((landed[1] + landed[3]) - (card[1] + card[3])) <= 2
+    # nothing above it moves any more once the receipt is gone
+    assert clip.boxes(pop)[:-2] == clip.boxes(clip.frames - 1)[:-2]
+    # and from the pop's end on the clip is the one without a receipt, the card of a part too
+    for part in (None, (1, 2)):
+        with_it = Clip(chat(count), part=part, receipt=proof())
+        plain = Clip(chat(count), part=part)
+        assert with_it.pops == plain.pops and with_it.frames == plain.frames
+        for frame in range(with_it.pops[count - 1] + 14, plain.frames):
+            assert with_it._state(frame) == plain._state(frame)
+        assert with_it.cover().tobytes() == plain.cover().tobytes()
+
+
+def test_equal_states_are_equal_pictures_with_a_receipt():
+    clip = Clip(chat(4), receipt=proof())
+    pop = clip.pops[3]
+    pictures: dict = {}
+    for frame in range(pop - 12, pop + 2):
+        picture = clip.image(frame).tobytes()
+        assert pictures.setdefault(clip._state(frame), picture) == picture
+    assert sum(stays for _, stays in clip.runs()) == clip.frames
+    assert clip._state(pop - 9) != clip._state(pop - 10)  # its first frame is a new picture
+
+
+@pytest.mark.parametrize("gap,shown", [(20, 9), (9, 9), (6, 6), (4, 4), (3, 0)])
+def test_a_short_gap_shows_the_receipt_for_what_there_is(monkeypatch, gap, shown):
+    monkeypatch.setattr("yaptracker.clip.plan", lambda *a, **k: ((30, 30 + gap), 120))
+    clip = Clip(chat(2), receipt=proof())
+    assert flashed(clip) == list(range(30 + gap - shown, 30 + gap))
+    assert (clip.receipt is None) == (shown == 0)
+
+
+def test_without_a_receipt_nothing_is_different():
+    plain, none = Clip(chat(4)), Clip(chat(4), receipt=None)
+    assert none.receipt is None
+    for frame in range(plain.frames):
+        state = plain._state(frame)
+        assert state == none._state(frame) and len(state) == 2  # nothing new in it
+        assert plain.boxes(frame) == none.boxes(frame)

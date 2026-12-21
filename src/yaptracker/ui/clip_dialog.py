@@ -6,6 +6,7 @@ parts (#790): "Part 1/3", cut where the chat pauses, each ending on the next par
 Length, beat and look are remembered.
 Every video starts with a hook (#826): 2.5 s that say what this is, with the clip's first
 lines as bubbles, named as in the clip (#844). Under More: off, or another text.
+Also under More, off: the receipt (#845), the last line's real picture just before its bubble.
 Hide names is not: it starts ON here every time, with you and your crew kept, because a clip
 goes to a public place. (Snaps start with names shown, #366: they mostly go to friends.)
 """
@@ -45,6 +46,8 @@ _LENGTHS = {None: "Auto", 15: "15 s", 30: "30 s"}  # no 60 s: a part holds 20 li
 AUTO_PART = 30  # seconds a part aims for when the length is Auto
 _BEATS = {100: "Chill", 120: "Normal", 140: "Fast"}
 _CREW_WHY = "Only with Hide names: right now every name is shown."
+_RECEIPT_HINT = "Flash the real chat line before the last bubble. Names stay covered."
+_NO_RECEIPT = "No receipt for this line: its picture can't be covered for sure."
 BUSY = "yapping at 30 fps\u2026"
 log = logging.getLogger(__name__)
 
@@ -59,13 +62,15 @@ def _choices() -> dict:
         "wordmark": saved.get("wordmark") is not False,
         "hook": saved.get("hook") is not False,
         "logo": saved.get("logo") is not False,
+        "receipt": saved.get("receipt") is True,
     }
 
 
 def clip_dialog(messages: list, started_at: float | None = 0.0,  # noqa: C901 - a page builder: its handlers need the page's elements (#311)
                 export: Callable | None = None) -> None:  # fmt: skip
     state = {"hide": True, "crew": True, "pick": 0, "busy": False, "done": 0, "frames": 1,
-             "drawn": 0, "failed": False, "hookpick": 0, **_choices()}  # fmt: skip
+             "drawn": 0, "failed": False, "hookpick": 0, "covered": {}, "unsure": False,
+             **_choices()}  # fmt: skip
     state["mood"] = tiktok.guess_mood(snap_lines(messages, False, False, started_at))
     heroes = [m.hero for m in messages if getattr(m, "hero", None)]
     with ui.dialog() as dialog, ui.element("section").classes("yt-card yt-snap yt-clip"):
@@ -134,12 +139,33 @@ def clip_dialog(messages: list, started_at: float | None = 0.0,  # noqa: C901 - 
         bpm, seconds = chosen["bpm"], chosen["seconds"]
         logo, dark, art = pics
         if len(lines) <= MAX_LINES:
-            return [Clip(lines, look, bpm, seconds, logo=logo, art=art, logo_dark=dark)]
+            (proof,) = receipts(chosen, [len(lines)])
+            return [Clip(lines, look, bpm, seconds, logo=logo, art=art, logo_dark=dark,
+                         receipt=proof)]  # fmt: skip
         parts = clip_parts.split([m.ts for m in messages], seconds or AUTO_PART, bpm)
+        proofs = receipts(chosen, [part.stop for part in parts])
         return [
             Clip(lines[part.start : part.stop], look, bpm, part=(n, len(parts)), logo=logo,
-                 art=art[part.start : part.stop] if art else None, logo_dark=dark)
+                 art=art[part.start : part.stop] if art else None, logo_dark=dark,
+                 receipt=proofs[n - 1])
             for n, part in enumerate(parts, 1)
+        ]  # fmt: skip
+
+    def receipts(chosen: dict, stops: list[int]) -> list[Image.Image | None]:
+        """The receipt of each video, when the switch is on: the real picture of its last
+        line. `stops`: where each video's lines end. All lines up to there go along, so the
+        speaker is numbered as in the bubbles. Blocks: from the worker only."""
+        if not chosen["receipt"]:
+            return [None] * len(stops)
+        try:
+            src = hook_lines.sources()  # asked every time: none while a match runs
+        except Exception:
+            log.exception("yap clip: no receipt")
+            src = None
+        return [
+            hook_lines.receipt(messages[:stop], chosen["hide"], chosen["crew"], started_at, src,
+                               chosen["covered"])
+            for stop in stops
         ]  # fmt: skip
 
     def hooked(made: list[Clip], chosen: dict, pics: tuple) -> list[Frames]:
@@ -184,6 +210,14 @@ def clip_dialog(messages: list, started_at: float | None = 0.0,  # noqa: C901 - 
             ui.label("Put your own logo.png and hero pictures here.").classes("yt-hint")
             ui.label("logo-dark.png is used on light backgrounds.").classes("yt-hint")
             with ui.element("div").classes("yt-switches"):
+                switch(
+                    "Receipt",
+                    state["receipt"],
+                    lambda on: choose("receipt", on),
+                    hint=_RECEIPT_HINT,
+                ).mark("clip-receipt")
+                if state["receipt"] and state["unsure"]:
+                    ui.label(_NO_RECEIPT).classes("yt-hint").mark("clip-receipt-none")
                 if video_art.logo() or video_art.logo_dark():
                     switch(
                         "Logo",
@@ -217,9 +251,8 @@ def clip_dialog(messages: list, started_at: float | None = 0.0,  # noqa: C901 - 
             controls()
             return
         state[key], state["failed"] = value, False
-        config.save_clip_choices(
-            {k: state[k] for k in ("seconds", "bpm", "preset", "wordmark", "hook", "logo")}
-        )
+        saved = ("seconds", "bpm", "preset", "wordmark", "hook", "logo", "receipt")
+        config.save_clip_choices({k: state[k] for k in saved})
         controls()
         # the caption changes no picture; the mood does when the hook says it
         if key != "pick" and (key != "mood" or state["hook"]):
@@ -238,18 +271,23 @@ def clip_dialog(messages: list, started_at: float | None = 0.0,  # noqa: C901 - 
         state["drawn"] += 1
         mine, chosen, look = state["drawn"], dict(state), style()
 
-        def work() -> tuple[bytes | None, list[float]]:
+        def work() -> tuple[bytes | None, list[float], bool]:
             with priority.lowest_for_now():  # the game goes first, here too
                 pics = pictures(chosen["logo"])
-                made = hooked(clips(chosen, look, pics), chosen, pics)
+                videos = clips(chosen, look, pics)
+                unsure = chosen["receipt"] and videos[0].receipt is None  # of what plays
+                made = hooked(videos, chosen, pics)
                 # the preview plays part 1
                 data = made[0].preview(stale=lambda: mine != state["drawn"])
-                return data, [part.seconds for part in made]
+                return data, [part.seconds for part in made], unsure
 
         drawn = await run.io_bound(work)  # None: the app is closing
         if drawn is None or drawn[0] is None or mine != state["drawn"] or preview.is_deleted:
             return  # a newer choice
-        data, seconds = drawn
+        data, seconds, unsure = drawn
+        if unsure != state["unsure"]:
+            state["unsure"] = unsure
+            controls()
         preview.set_source("data:image/webp;base64," + base64.b64encode(data).decode())
         if not state["busy"] and not state["failed"]:  # never over the progress or an error
             parts = f"{len(seconds)} parts, up to {max(seconds):.0f} seconds each. This is part 1."
