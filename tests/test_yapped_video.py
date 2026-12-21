@@ -169,3 +169,31 @@ async def test_chapters_make_numbered_files(videos, monkeypatch):
         assert sorted(f.name for f in folder.glob("part-*.mp4")) == [
             "part-1.mp4", "part-2.mp4", "part-3.mp4", "part-4.mp4"]  # fmt: skip
         assert "(Part 4/4)" in (folder / "caption.txt").read_text(encoding="utf-8")
+
+
+def test_pictures_are_let_go_and_a_counting_number_is_never_kept():
+    from yaptracker import yapped_clip
+
+    yapped_clip.forget()
+    clip = yapped_clip.YappedClip([yapped_clip.Scene(big="You yapped {n} times.", count=3337)])
+    list(clip.runs())
+    assert yapped_clip._text.cache_info().currsize <= 2  # the standing text, not its 14 steps
+    assert yapped_clip._ground.cache_info().currsize == 1
+    yapped_clip.forget()
+    for kept in (yapped_clip._text, yapped_clip._ground, yapped_clip.YappedClip._stage):
+        assert kept.cache_info().currsize == 0
+
+
+async def test_nothing_is_drawn_during_a_match(videos, monkeypatch):
+    playing = {"on": True}
+    monkeypatch.setattr(yapped_video, "in_match", lambda: playing["on"])
+    async with user_simulation(root=page()) as user:
+        await user.open("/")
+        user.find(marker="yapped-share-video").click()
+        await user.should_see(yapped_video.IN_MATCH, retries=100)
+        (preview,) = user.find(marker="yapped-video-preview").elements
+        user.find(marker="yapped-video-make").click()
+        await user.should_see(yapped_video.IN_MATCH)
+        assert not preview.source and not videos.exists()
+        playing["on"] = False  # the match is over: the preview comes by itself
+        await wait_for(lambda: str(preview.source).startswith("data:image/webp"), "the preview")

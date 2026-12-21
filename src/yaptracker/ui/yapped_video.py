@@ -12,7 +12,7 @@ from collections.abc import Callable
 
 from nicegui import run, ui
 
-from yaptracker import clip_kit, priority, tiktok, yapped_ai
+from yaptracker import clip_kit, priority, runtime, tiktok, yapped_ai, yapped_clip
 from yaptracker.clip_video import VideoUnavailable
 from yaptracker.ui import yapped_slides
 from yaptracker.ui.clip_done import done_screen
@@ -23,7 +23,13 @@ from yaptracker.yapped_clip import YappedClip, best_of, chapters
 
 BUSY = "yapping at 30 fps\u2026"
 DRAWING = "Drawing your year\u2026"
+IN_MATCH = "After this match: I draw nothing this big while you play."
 log = logging.getLogger(__name__)
+
+
+def in_match() -> bool:
+    """A minute of pictures is drawn in the app itself: never next to a running match (#822)."""
+    return runtime.matches is not None and runtime.matches.running
 
 
 def clips(y: Yapped, x: Extras, hide: bool = True, parts: bool = False) -> list[YappedClip]:
@@ -106,6 +112,12 @@ def video_dialog(y: Yapped, x: Extras, export: Callable | None = None) -> None: 
         choose("hide", on)
 
     async def draw() -> None:
+        if in_match():  # tell() draws it once the match is over
+            state["waiting"] = True
+            if not state["busy"]:
+                said.set_text(IN_MATCH)
+            return
+        state["waiting"] = False
         state["drawn"] += 1
         mine, hidden, parts = state["drawn"], state["hide"], state["parts"]
 
@@ -131,12 +143,17 @@ def video_dialog(y: Yapped, x: Extras, export: Callable | None = None) -> None: 
         if not state["busy"] and not state["failed"]:
             said.set_text(length)
 
-    def tell() -> None:
+    async def tell() -> None:
         if state["busy"] and not said.is_deleted:
             said.set_text(f"{BUSY} {100 * state['done'] // state['frames']} %")
+        elif state.get("waiting") and not in_match():
+            await draw()
 
     async def start() -> None:
         if state["busy"]:
+            return
+        if in_match():
+            said.set_text(IN_MATCH)
             return
         hidden, parts = state["hide"], state["parts"]
         state.update(busy=True, failed=False, done=0, frames=1)
@@ -155,6 +172,7 @@ def video_dialog(y: Yapped, x: Extras, export: Callable | None = None) -> None: 
         try:
             kit = await run.io_bound(work)
         except Exception as error:  # whatever went wrong: say it, and the button works again
+            yapped_clip.forget()
             if not isinstance(error, VideoUnavailable):
                 log.exception("YAPPED's video failed")
             state.update(busy=False, failed=True)
@@ -165,6 +183,7 @@ def video_dialog(y: Yapped, x: Extras, export: Callable | None = None) -> None: 
                               else f"That didn't work: {error}")  # fmt: skip
             return
         state["busy"] = False
+        yapped_clip.forget()
         if body.is_deleted:
             return
         body.clear()
@@ -175,5 +194,11 @@ def video_dialog(y: Yapped, x: Extras, export: Callable | None = None) -> None: 
         ui.timer(0.2, tell)
         ui.timer(0, draw, once=True)
     kind_row()
-    dialog.on_value_change(lambda e: None if e.value else dialog.delete())  # gone once closed
+
+    def closed() -> None:
+        dialog.delete()  # gone once closed
+        if not state["busy"]:  # a video still being made lets go when it is done
+            yapped_clip.forget()
+
+    dialog.on_value_change(lambda e: None if e.value else closed())
     dialog.open()
