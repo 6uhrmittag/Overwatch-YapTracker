@@ -1,7 +1,8 @@
 """Picking chat lines for a yap snap (#64, #155): in a match transcript and in search results.
 
 Click a line to add it or take it out again; shift-click takes every line between it and the
-one clicked before, up to the 20 a snap can hold.
+one clicked before, up to the 20 a snap can hold. For a video (#790) up to 80, or all of them
+with one click: what doesn't fit one video becomes parts.
 """
 
 from collections.abc import Callable
@@ -10,6 +11,8 @@ from nicegui import ui
 
 from yaptracker.snaps import MAX_LINES
 from yaptracker.ui.components import button, set_button_label
+
+VIDEO_LINES = 4 * MAX_LINES  # a video's pick: enough for a whole loud match, in parts
 
 
 class LinePicker:
@@ -49,6 +52,8 @@ class LinePicker:
         """The "N of 20 picked" bar with Cancel and Make the snap, hidden until picking."""
         with ui.element("div").classes("yt-snap-bar yt-hidden").mark("snap-bar") as self._bar:
             self._text = ui.label().classes("yt-grow")
+            self._all = button("All lines", lambda: self.take_all(), "quiet").mark("snap-all")
+            self._all.props('title="Pick the whole chat. More than fits one video becomes parts."')
             button("Cancel", lambda: self.pick(False), "quiet").mark("snap-cancel")
             self._make = button("Make the snap", lambda: self.make(), "primary").mark("snap-make")
         return self._bar
@@ -69,6 +74,7 @@ class LinePicker:
             element.classes(remove="yt-line--picked")
         self.picked.clear()
         self._bar.classes(**{"remove" if on else "add": "yt-hidden"})
+        self._all.classes(**{"remove" if video else "add": "yt-hidden"})
         self._start.classes(**{"add" if on else "remove": "yt-hidden"})
         self._show_video()
         self._show_count()
@@ -81,16 +87,27 @@ class LinePicker:
         if shift and self._last in self._rows and message.id in self._rows:
             a, b = sorted((ids.index(self._last), ids.index(message.id)))
             for mid in ids[a : b + 1]:
-                if len(self.picked) < MAX_LINES:
+                if len(self.picked) < self.limit:
                     self._take(mid)
         elif message.id in self.picked:
             del self.picked[message.id]
             self._rows[message.id][1].classes(remove="yt-line--picked")
-        elif len(self.picked) < MAX_LINES:
+        elif len(self.picked) < self.limit:
             self._take(message.id)
         self._last = message.id
         self._show_count()
         return True
+
+    @property
+    def limit(self) -> int:
+        return VIDEO_LINES if self._video else MAX_LINES
+
+    def take_all(self) -> None:
+        """Every line shown, from the top, as many as a video takes."""
+        for mid in self._rows:
+            if len(self.picked) < self.limit:
+                self._take(mid)
+        self._show_count()
 
     def make(self) -> None:
         chosen = sorted(self.picked.values(), key=lambda m: (m.ts, m.id))
@@ -103,9 +120,10 @@ class LinePicker:
 
     def _show_count(self) -> None:
         n = len(self.picked)
+        where = "in the video" if self._video else "on the snap"
+        parts = f" Over {MAX_LINES} lines become parts." if self._video else ""
         self._text.set_text(
-            f"{n} of {MAX_LINES} picked. Click the lines you want "
-            f"{'in the video' if self._video else 'on the snap'}. "
-            "Shift-click picks a whole stretch."
+            f"{n} of {self.limit} picked. Click the lines you want {where}. "
+            f"Shift-click picks a whole stretch.{parts}"
         )
         self._make.props(**{"add" if n == 0 else "remove": "disabled"})

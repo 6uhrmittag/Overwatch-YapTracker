@@ -47,17 +47,19 @@ _NAME, _TEXT, _SMALL, _LABEL = 19, 22, 17, 13
 _ROW = {_NAME: 50, _TEXT: 58, _SMALL: 46}
 
 
-def plan(count: int, bpm: int = 120, seconds: int | None = None) -> tuple[tuple[int, ...], int]:
+def plan(count: int, bpm: int = 120, seconds: int | None = None,
+         fast: bool = True) -> tuple[tuple[int, ...], int]:  # fmt: skip
     """When each line pops in (frame numbers) and how many frames the clip has.
 
     As long as the lines need: 7 to 20 s where that works, never under 3 s. 15 or 30 s: the lines
-    spread over it (2 s a line at most), and the end holds for the rest."""
+    spread over it (2 s a line at most), and the end holds for the rest. `fast`: over 20 s the
+    lines come twice as fast; a part of several (#790) doesn't, there are more parts instead."""
     beat = FPS * 60 / bpm
     most = max(1, int(_LINE_MAX // beat))  # beats a line may get
     if seconds is None:
         each = next((b for b in range(2, most + 1) if (1 + count * b) * beat + _HOLD >= 7 * FPS),
                     most)  # fmt: skip
-        if each == 2 and (1 + count * each) * beat + _HOLD > 20 * FPS:
+        if fast and each == 2 and (1 + count * each) * beat + _HOLD > 20 * FPS:
             each = 1
     else:
         each = max(1, min(most, int((seconds * FPS - _HOLD - beat) // (count * beat))))
@@ -155,7 +157,7 @@ class Clip(Frames):
         self.style = style or Style()
         self.part = part  # (2, 3): the second of three videos (#811)
         self.more = part is not None and part[0] < part[1]  # it ends on "Part 3 ->"
-        self.pops, self.frames = plan(len(self.lines) + self.more, bpm, seconds)
+        self.pops, self.frames = plan(len(self.lines) + self.more, bpm, seconds, fast=not part)
         if self.more and len(self.lines) > 0:
             # the card comes once the punchline has landed, and gets its own moment
             pops = list(self.pops)
