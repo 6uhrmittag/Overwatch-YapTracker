@@ -10,7 +10,7 @@ from tests.test_clip_video import FakeWriter
 from yaptracker import clip_kit, paths, tiktok
 from yaptracker.clip import Clip
 from yaptracker.clip_video import VideoUnavailable
-from yaptracker.snaps import snap_lines
+from yaptracker.snaps import SnapLine, snap_lines
 
 NOW = time.mktime((2026, 12, 21, 18, 30, 5, 0, 0, -1))
 
@@ -78,7 +78,18 @@ def test_show_file_selects_it_in_explorer_on_windows_only(monkeypatch, tmp_path)
     calls = []
     monkeypatch.setattr(clip_kit.sys, "platform", "win32")
     assert clip_kit.show_file(tmp_path / "video.mp4", calls.append) is True
-    assert calls == [["explorer", f"/select,{tmp_path / 'video.mp4'}"]]
+    assert calls == [f'explorer /select,"{tmp_path / "video.mp4"}"']
     monkeypatch.setattr(clip_kit.sys, "platform", "linux")
     assert clip_kit.show_file(tmp_path / "video.mp4", calls.append) is False
     assert len(calls) == 1
+
+
+def test_a_cover_that_cant_be_saved_leaves_no_folder(tmp_path, monkeypatch):
+    def full(self, *args, **kwargs):
+        raise OSError("disk full")
+
+    clip = Clip([SnapLine("match", "NoodleBonk", "gg")])
+    monkeypatch.setattr(type(clip.cover()), "save", full)
+    with pytest.raises(VideoUnavailable, match="disk full"):
+        clip_kit.export(clip, "chaotic", root=tmp_path, now=0.0, opener=FakeWriter)
+    assert not list(tmp_path.iterdir())
