@@ -112,3 +112,8 @@ def test_a_bundled_emoji_is_drawn_and_a_missing_one_is_dropped():
     for frame in range(with_it.frames):
         for left, top, right, bottom in with_it.boxes(frame):
             assert SAFE[0] <= left < right <= SAFE[2] and SAFE[1] <= top < bottom <= SAFE[3]
+
+
+def test_an_emoji_never_stands_on_a_row_by_itself():
+    rows = yapped_clip._wrapped("Nobody here says gg. Savages. \U0001f480", "bold", 52, 780)
+    assert rows == ["Nobody here says gg.", "Savages. \U0001f480"]

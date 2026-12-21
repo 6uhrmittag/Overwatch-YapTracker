@@ -79,6 +79,10 @@ def _wrapped(text: str, family: str, size: int, width: int) -> list[str]:
         longer = f"{lines[-1]} {word}" if lines else word
         if lines and _wide(longer, family, size) <= width:
             lines[-1] = longer
+        elif lines and _code(word) and " " in lines[-1]:
+            # an emoji never stands on a row by itself: the word before it comes along
+            lines[-1], before = lines[-1].rsplit(" ", 1)
+            lines.append(f"{before} {word}")
         else:
             lines.append(word)
     return lines
