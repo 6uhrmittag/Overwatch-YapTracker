@@ -109,3 +109,8 @@ def test_lines_of_one_hook_are_enlarged_alike():
     made = hook.cards([line(": gg"), line(": a much longer line than the first one was")])
     assert made[0].width == made[1].width  # one piece of chat
     assert made[0].height == made[1].height  # the same letters, the same size
+
+
+def test_an_emoji_in_the_text_is_left_out():
+    plain = Hooked(Clip(CHAT), "Overwatch chat today:")
+    assert Hooked(Clip(CHAT), "Overwatch chat today: \U0001f480").text == plain.text

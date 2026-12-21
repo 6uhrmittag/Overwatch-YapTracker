@@ -17,6 +17,7 @@ from functools import cached_property
 from PIL import Image, ImageDraw
 
 from yaptracker.clip import FPS, HEIGHT, SAFE, WIDTH, Frames
+from yaptracker.yapped_clip import _PICTURES
 from yaptracker.yapped_share import ACCENT, NIGHT, TEXT, _rgba, _runs, _width, _wrap
 
 SECONDS = 2.5
@@ -77,7 +78,8 @@ class Hooked(Frames):
         accent: str = ACCENT,
         bpm: int = 120,
     ) -> None:
-        self.video, self.text = video, " ".join(text.split())
+        # no bundled font has emoji: they are left out, never drawn as boxes
+        self.video, self.text = video, " ".join(_PICTURES.sub(" ", text).split())
         self.ground, self.ink, self.accent = ground, ink, accent
         self.frames = FRAMES + video.frames
         self._title, bottom = self._headline()
