@@ -237,7 +237,7 @@ class _ReadTwice:
         # Or umlaut dots in the picture (#247): "täääätüüüü" reads as "taaaatuuuu", which
         # doesn't look German, so the text alone would never ask the Latin model.
         always = getattr(self.always, "on", False)
-        if (not always and not any(looks_german(text) for text, _score in ours)
+        if (not always and not any(looks_german(item[0]) for item in ours)
                 and not any(has_umlaut_dots(crop) for crop in crops)):  # fmt: skip
             return ours, ours_s
         self.latin_reads += 1
@@ -327,7 +327,8 @@ class RapidOcrEngine:
         found = []
         for item in result or []:
             if len(item) < 5 or len(item[3]) != len(item[4]):
-                continue  # no box for every character: nothing to go by
+                found.append(CharLine(str(item[1]), ()))  # read, but nothing to go by
+                continue
             chars = []
             for points, char in zip(item[3], item[4], strict=True):
                 xs, ys = [p[0] / scale for p in points], [p[1] / scale for p in points]

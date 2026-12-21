@@ -108,3 +108,32 @@ def test_no_generic_tag_and_3_to_5_in_every_caption():
         for heroes in ((), ("Lúcio",)):
             text = tiktok.caption_text(mood, heroes)
             assert 3 <= len(text.strip().split("\n\n")[-1].split()) <= 5
+
+
+def test_every_mood_and_yapped_have_hooks_that_name_the_game():
+    for key in (*tiktok.moods(), tiktok.YAPPED):
+        hooks = tiktok._mood(key)["hooks"]
+        assert 3 <= len(hooks) <= 4, key
+        for h in hooks:
+            assert "Overwatch" in h and "#" not in h, h
+            assert len(h.replace("{year}", "2026")) <= 48, h
+
+
+def test_hook_wraps_fills_the_year_and_never_returns_a_raw_one():
+    first = tiktok.hook("chaotic")
+    assert tiktok.hook("chaotic", 3 * 100) in tiktok._mood("chaotic")["hooks"]
+    assert tiktok.hook("chaotic", len(tiktok._mood("chaotic")["hooks"])) == first
+    for key in (*tiktok.moods(), tiktok.YAPPED):
+        for pick in range(8):
+            assert "{" not in tiktok.hook(key, pick)
+            assert "{" not in tiktok.hook(key, pick, 2026)
+    years = {tiktok.hook(tiktok.YAPPED, p, 2026) for p in range(4)}
+    assert "my Overwatch chat, 2026 edition" in years
+
+
+def test_hook_unknown_mood_falls_back_to_chaotic():
+    assert tiktok.hook("nonsense", 1) == tiktok.hook("chaotic", 1)
+
+
+def test_yapped_captions_say_what_this_is():
+    assert all("Overwatch" in c for c in tiktok._mood(tiktok.YAPPED)["captions"])

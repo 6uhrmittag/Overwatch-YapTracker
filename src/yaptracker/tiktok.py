@@ -56,6 +56,12 @@ def caption(mood: str, pick: int = 0) -> str:
     return templates[pick % len(templates)]
 
 
+def hook(mood: str, pick: int = 0, year: int | None = None) -> str:
+    """The text for the first 2.5 s of a video. A hook with {year} is skipped without a year."""
+    hooks = [h for h in _mood(mood)["hooks"] if year is not None or "{year}" not in h]
+    return hooks[pick % len(hooks)].replace("{year}", str(year))
+
+
 def _hero_tag(hero: str) -> str:
     plain = unicodedata.normalize("NFKD", hero).encode("ascii", "ignore").decode()
     plain = re.sub(r"[^a-z0-9]", "", plain.lower())

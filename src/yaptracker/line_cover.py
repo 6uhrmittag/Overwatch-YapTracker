@@ -20,6 +20,7 @@ from collections.abc import Callable, Collection
 
 import numpy as np
 from PIL import Image, ImageDraw
+from rapidfuzz import fuzz
 
 from yaptracker.capture.source import Region
 from yaptracker.ocr import engine as ocr
@@ -28,6 +29,7 @@ from yaptracker.parser import GLYPH, UNREADABLE
 from yaptracker.yapped_share import ACCENT, _font
 
 Read = Callable[[np.ndarray], list[CharLine]]  # a BGR picture in, its texts out
+SAME = 85  # the covered picture read again: this close (0-100) to what should be left
 CHIP = (20, 23, 31)  # the label's ground and a covered name's box
 _REPORT = re.compile(r"\[Report\]\s*$")
 _SPACES = re.compile(r"\s+")
@@ -36,7 +38,7 @@ _SPACES = re.compile(r"\s+")
 def _rows(found: list[CharLine]) -> list[list[CharLine]]:
     """The texts as rows, top to bottom, each left to right."""
     rows: list[tuple[float, float, list[CharLine]]] = []
-    boxed = [line for line in found if line.chars]
+    boxed = [line for line in found if any(not c.isspace() for c, _ in line.chars)]
     for line in sorted(boxed, key=lambda f: min(r.y for _, r in f.chars)):
         top = min(r.y for _, r in line.chars)
         bottom = max(r.y + r.height for _, r in line.chars)
@@ -46,6 +48,11 @@ def _rows(found: list[CharLine]) -> list[list[CharLine]]:
         else:
             rows.append((top, bottom, [line]))
     return [sorted(row, key=lambda f: f.chars[0][1].x) for _, _, row in rows]
+
+
+def _flat(found: list[CharLine]) -> list[CharLine]:
+    """The texts in reading order, also those without boxes."""
+    return [line for row in _rows(found) for line in row] + [f for f in found if not f.chars]
 
 
 def _named(name: str) -> re.Pattern[str]:
@@ -79,7 +86,10 @@ def cover(  # noqa: C901, PLR0912, PLR0915 - one pass, top to bottom
         return None
     if label is None and speaker.casefold() in hidden:
         return None
-    rows = _rows(read(picture))
+    found = read(picture)
+    if any(line.text.strip() and not line.chars for line in found):
+        return None  # something was read without a box for its letters
+    rows = _rows(found)
     if not rows:
         return None
     chars: list[tuple[str, Region, int]] = []  # every letter read, with the row it stands on
@@ -114,11 +124,19 @@ def cover(  # noqa: C901, PLR0912, PLR0915 - one pass, top to bottom
             min(picture.shape[1], max(region.x + region.width for region in own) + wide // 2),
         ))  # fmt: skip
 
+    icons = len(stored.rstrip()) - len(stored.rstrip().rstrip(GLYPH + " "))
+    if icons:  # an emoji after the last word: no letter marks it, so the row goes on for it
+        top, bottom, left, right = bands[-1]  # (an icon is up to two row heights wide, #128)
+        more = 2 * (bottom - top) * stored.rstrip()[-icons:].count(GLYPH)
+        bands[-1] = (top, bottom, left, min(picture.shape[1], right + more))
+
     image = Image.fromarray(np.ascontiguousarray(picture[:, :, ::-1]))
     draw = ImageDraw.Draw(image)
+    gone: set[int] = set()  # the letters read that are no longer to be seen
     for name in hidden:  # in the text: a box over its letters, a letter wider on each side
-        for found in _named(name).finditer(stored, colon_at + 1):
-            span = [chars[at[index]] for index in range(*found.span()) if index in at]
+        for match in _named(name).finditer(stored, colon_at + 1):
+            gone.update(at[index] for index in range(*match.span()) if index in at)
+            span = [chars[at[index]] for index in range(*match.span()) if index in at]
             for number in range(len(rows)):
                 own = [region for _, region, n in span if n == number]
                 if own:
@@ -133,12 +151,19 @@ def cover(  # noqa: C901, PLR0912, PLR0915 - one pass, top to bottom
                         fill=CHIP,
                     )
 
-    # The speaker isn't covered but left out: the first row starts at the colon
+    # The speaker isn't covered but left out: the first row starts after the colon, and the
+    # colon is ours. A box may stand a letter beside its letter: the bracket and the colon
+    # are the room for that.
     top, bottom, left, right = bands[0]
     high = bottom - top
     font = _font("bold", max(8, round(high * 0.6)))
-    chip = 0 if label is None else round(font.getlength(label)) + high
-    first = image.crop((left if label is None else colon.x, top, right, bottom))
+    said = None if label is None else f"{label}:"
+    chip = 0 if said is None else round(font.getlength(said)) + high // 2
+    if said is not None:
+        gone.update(range(colon_at + 1))
+    first = image.crop(
+        (left if said is None else min(right, colon.x + colon.width), top, right, bottom)
+    )
     rest = [image.crop((b[2], b[0], b[3], b[1])) for b in bands[1:]]
     out = Image.new(
         "RGB",
@@ -151,10 +176,17 @@ def cover(  # noqa: C901, PLR0912, PLR0915 - one pass, top to bottom
         out.paste(row_picture, (0, y))
         y += row_picture.height
 
-    if _reads(read(np.ascontiguousarray(np.asarray(out)[:, :, ::-1])), hidden):
+    # Read it once more. No hidden name may stand in it, and what is left of the line must
+    # be read again: a reading that finds nothing can't say that a name is gone.
+    again = read(np.ascontiguousarray(np.asarray(out)[:, :, ::-1]))
+    if _reads(again, hidden | ({speaker.casefold()} if said is not None else set())):
         return None
-    if label is not None:
-        ImageDraw.Draw(out).text((high // 2, high // 2), label, font=font, fill=ACCENT, anchor="lm")
+    left_over = "".join(c for index, (c, _, _) in enumerate(chars) if index not in gone)
+    seen = _SPACES.sub("", "".join(line.text for line in _flat(again)))
+    if left_over and fuzz.ratio(left_over, seen) < SAME:
+        return None
+    if said is not None:
+        ImageDraw.Draw(out).text((high // 4, high // 2), said, font=font, fill=ACCENT, anchor="lm")
     return out
 
 

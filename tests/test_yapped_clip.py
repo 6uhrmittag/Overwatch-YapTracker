@@ -117,3 +117,9 @@ def test_a_bundled_emoji_is_drawn_and_a_missing_one_is_dropped():
 def test_an_emoji_never_stands_on_a_row_by_itself():
     rows = yapped_clip._wrapped("Nobody here says gg. Savages. \U0001f480", "bold", 52, 780)
     assert rows == ["Nobody here says gg.", "Savages. \U0001f480"]
+
+
+def test_the_first_number_says_what_it_counts():
+    kickers = {s.kicker: s for s in video().scenes}
+    scene = kickers["Chat lines I typed in Overwatch in 2026"]
+    assert "yapped" in scene.big.casefold()
