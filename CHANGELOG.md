@@ -4,6 +4,16 @@ What changed in YapTracker, newest first, in plain words. Every merge is a pre-r
 
 ## v1.4: on the way to v1.4.0
 
+### 2026-12-21 · Multi-part clips: numbered files and the done screen (#812)
+- Behind the scenes: the post kit can hold several parts (part-1.mp4, part-2.mp4, ...) with a caption each. The dialog offers parts next.
+
+### 2026-12-21 · Multi-part clips: the "Part 2" card (#811)
+- Behind the scenes: a clip can say "Part 1/3" and end on a "Part 2" card. The dialog offers parts next.
+
+### 2026-12-21 · YAPPED as a video (#791)
+- **Make a video** on YAPPED's last slide: your year as a 60 s vertical video for TikTok, Reels and Shorts, with a caption and sound ideas next to it.
+- No other player's name is ever in it. Your crew's name only with Hide names off.
+
 ### 2026-12-21 · Multi-part clips: splitting lines into parts (#807)
 - Behind the scenes: a long chat can be cut into parts without cutting a conversation. Nothing to see yet.
 
