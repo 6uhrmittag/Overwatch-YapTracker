@@ -4,6 +4,17 @@ What changed in YapTracker, newest first, in plain words. Every merge is a pre-r
 
 ## v1.4: on the way to v1.4.0
 
+### 2026-12-21 · Hook: the frames in front of a video (#828)
+- Behind the scenes: 2.5 seconds for the start of a video: one plain text on top, up to three chat lines popping in on the beat. Switched on in the dialogs next.
+
+### 2026-12-21 · Video art: a folder for your own logo and hero pictures (#832)
+- Behind the scenes: `data\video-art` holds your own logo.png and hero pictures for videos. YapTracker ships none; drawing them into the videos comes next.
+
+### 2026-12-21 · Hook texts, and YAPPED says what it is (#829)
+- YAPPED's captions say what this is: an app logs my Overwatch chat, this is my year.
+- YAPPED's video: the first number says what it counts ("Chat lines I typed in Overwatch in 2026").
+- Behind the scenes: the texts for the hook at the start of every video. The hook itself comes next.
+
 ### 2026-12-21 · TikTok kit: gaming hashtags, and emoji in the YAPPED video (#824)
 - The mood hashtags are gaming tags now (#overwatchclips, #gamingontiktok, ...): the old ones (#chaos, #sus) pushed clips into feeds that have nothing to do with games.
 - YAPPED's video draws the emoji it has a picture for (💀 😂 😭 👍 ❤ ...) instead of dropping every one.
