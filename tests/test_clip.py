@@ -1,10 +1,14 @@
-"""A yap clip's frames (#787): timing on the beat, and nothing drawn outside the safe zone."""
+"""A yap clip's frames (#787, the bubbles #843): timing on the beat, the stack of bubbles in the
+middle of its room, and nothing drawn outside the safe zone."""
+
+from dataclasses import replace
 
 import numpy as np
 import pytest
 from PIL import Image, ImageColor
 
-from yaptracker.clip import FPS, HEIGHT, SAFE, WIDTH, Clip, _card, plan
+from yaptracker import bubbles
+from yaptracker.clip import FPS, HEIGHT, SAFE, WIDTH, Clip, _badge, _card, plan
 from yaptracker.snaps import PRESETS, SnapLine, Style
 
 CHAT = [
@@ -14,22 +18,51 @@ CHAT = [
     SnapLine("system", "", "Player 2 left the game.", "0:55"),
     SnapLine("team", "Pudding", "we lost to a guy named gremlin dot exe", "1:02"),
 ]
-LONG = "this yap goes on and on and wraps over more than one row for sure, " * 3
+LONG = "this yap goes on and on and wraps over more than one row for sure"
 WALL = [
-    SnapLine("match", f"Player {i % 5 + 1}", LONG if i % 2 else "a" * 90 + " \U0001f602 \u25c7",
+    SnapLine("match", f"Player {i % 5 + 1}", LONG if i % 2 else "a" * 40 + " \U0001f602 \u25c7",
              "9:59", "\u201c" + LONG + "\u201d (from German)" if i % 3 == 0 else "")
     for i in range(20)
 ]  # fmt: skip
 EVERYTHING_ON = Style(timestamps=True, font="barlow")
+MAGENTA, GREEN = (255, 0, 255), (0, 255, 0)
+SAID = ["gg ez", "who touched the payload", "nobody. nobody touched it", "push?",
+        "i am the payload", "report gremlin.exe \U0001f602", "for what, being right?"]  # fmt: skip
+PEOPLE = ["Player 1", "Player 2", "Me", "Pudding"]
+
+
+def chat(count: int) -> list[SnapLine]:
+    """A chat as people type it: short lines, some two rows as bubbles."""
+    return [SnapLine(("match", "team")[i % 2], PEOPLE[i % 4], SAID[i % 7]) for i in range(count)]
+
+
+# a punchline of 120 letters: on its own taller than the room under a logo
+RANT = [*chat(2), SnapLine("team", "Me", ("so we lost to a guy named gremlin dot exe " * 3)[:120])]
 
 
 def outside_is_empty(clip: Clip, picture) -> bool:
-    """Every pixel outside the safe zone is plain background."""
-    pixels = np.asarray(picture).copy()
+    """Every pixel outside the safe zone is the ground, untouched."""
+    pixels, ground = np.asarray(picture), np.asarray(clip._ground)
     left, top, right, bottom = SAFE
-    ground = ImageColor.getrgb(clip.style.background)
-    pixels[top:bottom, left:right] = ground
-    return bool((pixels == ground).all())
+    around = (np.s_[:top], np.s_[bottom:], np.s_[top:bottom, :left], np.s_[top:bottom, right:])
+    return all(np.array_equal(pixels[part], ground[part]) for part in around)
+
+
+def test_the_ground_is_the_bubbles_ground_drawn_once_for_all_parts():
+    one, two = Clip(CHAT, part=(1, 2)), Clip(CHAT[:2], part=(2, 2))
+    assert one._ground is two._ground
+    assert one._ground.tobytes() == bubbles.ground(Style(), (WIDTH, HEIGHT)).tobytes()
+    before = one._ground.tobytes()
+    one.cover()
+    assert one._ground.tobytes() == before  # a frame is drawn on a copy
+
+
+def inside(box, zone=SAFE) -> bool:
+    return zone[0] <= box[0] < box[2] <= zone[2] and zone[1] <= box[1] < box[3] <= zone[3]
+
+
+def logo():
+    return Image.new("RGBA", (1200, 623), MAGENTA)
 
 
 @pytest.mark.parametrize("count", [1, 2, 3, 6, 12, 20])
@@ -63,23 +96,49 @@ def test_two_seconds_a_line_at_most(bpm, seconds, count):
 
 
 @pytest.mark.parametrize(
-    "lines,style",
-    [(CHAT, Style()), (WALL, EVERYTHING_ON), (WALL, PRESETS["pastel"][1]), (CHAT[:1], Style())],
-    ids=["chat", "wall-everything-on", "wall-pastel", "one-line"],
-)
-def test_nothing_leaves_the_safe_zone(lines, style):
-    clip = Clip(lines, style)
-    left, top, right, bottom = SAFE
-    for frame in range(clip.frames):  # the pop, the scroll and the punchline's shake included
+    "lines,style,with_logo",
+    [(CHAT, Style(), False), (chat(6), Style(), False), (chat(6), Style(), True),
+     (chat(20), PRESETS["pastel"][1], False), (chat(20), Style(), True), (RANT, Style(), False),
+     (RANT, Style(), True), (WALL, EVERYTHING_ON, False), (CHAT[:1], Style(), False)],
+    ids=["chat", "six", "six-logo", "twenty-pastel", "twenty-logo", "long-punchline",
+         "long-punchline-logo", "wall-everything-on", "one-line"],
+)  # fmt: skip
+def test_nothing_leaves_the_safe_zone(lines, style, with_logo):
+    clip = Clip(lines, style, logo=logo() if with_logo else None)
+    widest = 0
+    for frame in range(clip.frames):  # the pop, the stack's move and the shake included
         for box in clip.boxes(frame):
-            assert left <= box[0] < box[2] <= right and top <= box[1] < box[3] <= bottom, (
-                frame, box)  # fmt: skip
+            assert inside(box), (frame, box)
+            widest = max(widest, box[2] - box[0])
+    if lines is RANT:  # the punchline at its biggest was really among them
+        assert widest > max(u.picture.width for u in clip._units) * 1.07
     seen = 0
     for picture, _ in clip.runs():  # and the pixels agree with the boxes
         assert picture.size == (WIDTH, HEIGHT)
         assert outside_is_empty(clip, picture)
         seen += 1
     assert seen > len(lines)
+
+
+def test_the_boxes_are_what_is_drawn():
+    clip = Clip(CHAT[:2], Style(wordmark=False))
+    ground = np.asarray(clip.image(0))
+    for frame in (clip.pops[0], clip.pops[1], clip.pops[1] + 4, clip.pops[1] + 8, clip.frames - 1):
+        changed = np.argwhere((np.asarray(clip.image(frame)) != ground).any(axis=2))
+        boxes = clip.boxes(frame)
+        outer = (min(b[0] for b in boxes), min(b[1] for b in boxes),
+                 max(b[2] for b in boxes), max(b[3] for b in boxes))  # fmt: skip
+        top, left = changed.min(axis=0)
+        bottom, right = changed.max(axis=0) + 1
+        assert outer[0] <= left and outer[1] <= top and right <= outer[2] and bottom <= outer[3]
+        assert right - left > 0.8 * (outer[2] - outer[0])  # and no bigger than what is there
+
+
+def test_a_line_is_never_wider_than_the_zone_allows_at_its_biggest():
+    wide = SAFE[2] - SAFE[0]
+    for clip in (Clip(RANT), Clip(WALL), Clip(CHAT, part=(1, 2))):
+        for unit in clip._units:
+            assert unit.picture.width * bubbles.PEAK + 2 * 8 <= wide  # the peak and the shake
 
 
 def test_fixed_length_wall_stays_inside_too():
@@ -97,47 +156,153 @@ def test_every_frame_once_and_still_ones_are_reused():
     assert len(frames) == clip.frames and all(len(f) == WIDTH * HEIGHT * 4 for f in frames[:2])
 
 
+def test_equal_states_are_equal_pictures_and_the_stack_moves_while_the_state_does():
+    clip = Clip(CHAT[:2], bpm=140)
+    before = clip.image(0).tobytes()
+    for frame in range(1, clip.frames):
+        now = clip.image(frame).tobytes()
+        if clip._state(frame) == clip._state(frame - 1):
+            assert now == before, frame  # or `runs()` would hand out a stale picture
+        before = now
+    second = clip.pops[1]
+    tops = [clip._placed(frame)[0][3] for frame in range(second - 1, second + 12)]
+    assert tops[0] > tops[-1] and tops == sorted(tops, reverse=True)  # the first line moves up
+    moving = [n for n in range(1, len(tops)) if tops[n] != tops[n - 1]]
+    assert len(moving) >= 6 and moving[0] == 1  # over several frames, from the pop's frame on
+    for n in moving:  # every frame it moves in is a state of its own
+        assert clip._state(second - 1 + n) != clip._state(second - 2 + n)
+    states = [clip._state(frame) for frame in range(second, second + 12)]
+    assert len(set(states)) >= 8  # at least as long as the move takes (the pop: 7)
+
+
 def test_lines_pop_in_one_by_one_and_the_cover_has_them_all():
-    clip = Clip(CHAT)
+    clip = Clip(chat(5))  # they all fit: none has left at the top
     cards = [len(clip.boxes(frame)) - 1 for frame in range(clip.frames)]  # without the footer
-    assert cards[0] == 0 and cards[-1] == len(CHAT)
-    assert sorted(set(cards)) == list(range(len(CHAT) + 1)) and cards == sorted(cards)
+    assert cards[0] == 0 and cards[-1] == 5
+    assert sorted(set(cards)) == list(range(6)) and cards == sorted(cards)
     assert [cards[pop] for pop in clip.pops] == [1, 2, 3, 4, 5]
     assert clip.cover().tobytes() == clip.image(clip.frames - 1).tobytes()
     assert clip.cover().tobytes() != clip.image(clip.pops[-1] - 1).tobytes()
 
 
-def test_the_punchline_lands_harder():
+def width(clip: Clip, frame: int) -> int:
+    box = clip.boxes(frame)[-2]  # the newest line; after it the footer
+    return box[2] - box[0]
+
+
+def test_a_line_pops_and_the_punchline_lands_harder():
     clip = Clip(CHAT)
-    width = {frame: clip.boxes(frame)[-2][2] - clip.boxes(frame)[-2][0] for frame in
-             range(clip.pops[-1], clip.pops[-1] + 14)}  # fmt: skip
-    assert min(width.values()) < 0.8 * max(width.values())  # zooms in from small
-    lefts = {clip.boxes(frame)[-2][0] + (clip.boxes(frame)[-2][2] - clip.boxes(frame)[-2][0]) / 2
-             for frame in range(clip.pops[-1], clip.pops[-1] + 14)}  # fmt: skip
-    assert len(lefts) > 3  # and shakes
-    accent = ImageColor.getrgb(clip.style.accent)
-    box = clip.boxes(clip.frames - 1)[-2]
-    assert clip.cover().getpixel((box[0] + 200, box[1] + 1)) == accent  # its edge is the accent
+    first, full = clip.pops[0], clip._units[0].picture.width
+    assert width(clip, first) == round(full * 0.85)  # the frame it appears in
+    assert width(clip, first + 4) == round(full * 1.04)
+    assert [width(clip, first + step) for step in (7, 8, 20)] == [full] * 3
+    last, full = clip.pops[-1], clip._units[-1].picture.width
+    assert width(clip, last) == round(full * 0.8)
+    assert width(clip, last + 8) == round(full * bubbles.PEAK)
+    assert [width(clip, last + step) for step in (14, 15, 40)] == [full] * 3
+    middles = {(clip.boxes(frame)[-2][0] + clip.boxes(frame)[-2][2]) / 2
+               for frame in range(last, last + 14)}  # fmt: skip
+    assert len(middles) > 3  # and shakes
+    assert clip._units[-1].picture.height > 1.15 * clip._units[0].picture.height  # bigger text
 
 
-def test_a_long_chat_scrolls_so_the_newest_line_is_in_view():
-    clip = Clip(WALL)
-    for pop in clip.pops:
-        newest = clip.boxes(pop + 14)[-2]
-        assert newest[3] <= SAFE[3] - 60 and newest[3] - newest[1] > 100  # whole, above the footer
+@pytest.mark.parametrize("lines", [chat(20), chat(9), CHAT], ids=["twenty", "nine", "chat"])
+@pytest.mark.parametrize("with_logo", [False, True], ids=["plain", "logo"])
+def test_the_newest_line_is_whole_and_in_view_once_it_has_landed(lines, with_logo):
+    clip = Clip(lines, part=(1, 2), logo=logo() if with_logo else None)
+    room = clip._area[3] - clip._area[1]
+    ends = [*clip.pops[1:], clip.frames]
+    for number, (pop, end) in enumerate(zip(clip.pops, ends, strict=True)):
+        landed = pop + (14 if number == len(lines) - 1 else 8)
+        assert landed < end
+        for frame in range(landed, end):
+            which, picture, _, y = clip._placed(frame)[-1]
+            assert which == number and picture is clip._units[number].picture
+            assert y >= 0 and y + picture.height <= room, (number, frame)
+            if clip._scrolls[number] > 0:  # the stack is taller than the room: no hole under it
+                assert room - (y + picture.height) <= 60
+
+
+def test_a_stack_that_fits_stands_in_the_middle_of_the_room_after_every_line():
+    clip = Clip(chat(4))
+    room = clip._area[3] - clip._area[1]
+    assert clip._area[1] == SAFE[1]
+    for pop in (*clip.pops[1:], clip.frames):
+        placed = clip._placed(pop - 1)  # the frame before the next line: all is still
+        above = placed[0][3]
+        below = room - (placed[-1][3] + placed[-1][1].height)
+        assert above > 24 and abs(above - below) <= 2, (pop, above, below)
+
+
+def test_a_line_taller_than_the_room_shows_its_end():
+    clip = Clip(RANT, logo=logo())
+    room = clip._area[3] - clip._area[1]
+    assert clip._units[-1].picture.height > room  # it really is (until a bubble can be cut short)
+    which, picture, _, y = clip._placed(clip.frames - 1)[-1]
+    assert which == 2 and y < 0 and 0 < room - (y + picture.height) <= 120
+    assert all(inside(box, clip._area) or box == clip._logo[1] or box == clip._foot[1]
+               for frame in range(clip.frames) for box in clip.boxes(frame))  # fmt: skip
+
+
+def test_the_avatar_stands_in_the_middle_of_its_bubble():
+    lines = [*chat(2), SnapLine("team", "Pudding", "we lost to gremlin.exe again")]  # 1, 2, 3 rows
+    clip = Clip(lines, art=[None, Image.new("RGB", (9, 9), GREEN)])
+    placed = clip._placed(clip.frames - 1)
+    assert len(placed) >= 3 and len({u.picture.height for u in clip._units}) >= 3
+    for which, picture, _x, _y in placed:
+        made = clip._units[which].made
+        assert picture is made.picture
+        face, box = made.avatar, made.bubble
+        assert abs((face[1] + face[3]) / 2 - (box[1] + box[3]) / 2) <= 1
+        assert face[2] <= box[0] and face[3] - face[1] == face[2] - face[0] == 120
+    ring = np.asarray(clip._units[1].picture)  # and the drawn circle is where the box says
+    ys = np.nonzero(ring[:, 60, 3])[0]
+    made = clip._units[1].made
+    assert abs((ys.min() + ys.max() + 1) / 2 - (made.bubble[1] + made.bubble[3]) / 2) <= 1
+
+
+@pytest.mark.parametrize(
+    "who,badge",
+    [("Player 2", "2"), ("Player 12", "12"), ("Me", "ME"), ("NoodleBonk", "N"),
+     ("gremlin.exe", "GE"), ("Captain Pudding the Third", "CP"), ("?", "?"), ("", ""),
+     ("Player Two", "PT"), ("\u00e4rger", "\u00c4")],
+)  # fmt: skip
+def test_who_is_in_the_avatar_without_a_picture(who, badge):
+    assert _badge(who) == badge
+
+
+def test_a_line_says_who_and_a_system_line_has_no_one():
+    clip = Clip(CHAT, art=[Image.new("RGB", (112, 112), GREEN)] * 5)
+    named, system = clip._units[0], clip._units[3]
+    assert named.made.label is not None and system.made.label is None
+    face = system.made.avatar
+    assert not np.asarray(system.picture.crop(face))[..., 3].any()  # no ring, no face: nobody
+    assert not has(system.picture, GREEN) and has(named.picture, GREEN)
+    plain = Clip(CHAT)
+    assert not has(plain.cover(), GREEN)
+    assert plain._units[3].picture.tobytes() == system.picture.tobytes()
 
 
 def test_looks_like_its_snap_and_the_wordmark_can_go():
     pastel = PRESETS["pastel"][1]
     clip = Clip(CHAT, pastel)
-    colours = {colour for _, colour in clip.cover().getcolors(1 << 20)}
-    assert {
-        ImageColor.getrgb(c) for c in (pastel.background, pastel.card, pastel.accent)
-    } <= colours
-    with_mark = Clip(CHAT).image(0)
-    without = Clip(CHAT, Style(wordmark=False)).image(0)
-    assert len(without.getcolors(1 << 20)) == 1 and len(with_mark.getcolors(1 << 20)) > 1
+    colours = {colour for _, colour in clip.cover().getcolors(1 << 21)}
+    assert {ImageColor.getrgb(c) for c in (pastel.card, pastel.accent, pastel.team)} <= colours
+    ground = bubbles.ground(pastel, (WIDTH, HEIGHT))
+    assert Clip(CHAT, replace(pastel, wordmark=False)).image(0).tobytes() == ground.tobytes()
+    assert clip.image(0).tobytes() != ground.tobytes()  # "made with YAPTRACKER"
+    assert len(ground.getcolors(1 << 21)) > 100  # soft colour blobs, not one flat colour
     assert Clip(CHAT, Style(translations=False)).frames == Clip(CHAT).frames
+
+
+def test_the_footer_lets_the_ground_through():
+    clip = Clip(CHAT, part=(1, 3))
+    foot, box = clip._foot
+    assert foot.mode == "RGBA"
+    alpha = np.asarray(foot)[..., 3]
+    assert (alpha == 0).mean() > 0.5 and (alpha == 255).any()
+    corner = (box[0], box[1])
+    assert clip.image(0).getpixel(corner) == clip._ground.getpixel(corner)
 
 
 def test_twenty_lines_at_most_and_one_at_least():
@@ -147,15 +312,13 @@ def test_twenty_lines_at_most_and_one_at_least():
         Clip([])
 
 
-def test_the_channel_label_sits_on_the_names_line():
-    plain, labelled = Style(channel_labels=False), Style()
-    line = [SnapLine("match", "NoodleBonk", "gg ez")]
-    box = Clip(line, labelled).boxes(999)[0]
-    name_row = (box[0], box[1], box[2], box[1] + 44)  # above the name's letters: only card
-    with_label = Clip(line, labelled).cover().crop(name_row)
-    without = Clip(line, plain).cover().crop(name_row)
-    assert with_label.tobytes() == without.tobytes()  # the label doesn't float above the name
-    assert Clip(line, labelled).cover().tobytes() != Clip(line, plain).cover().tobytes()
+def test_the_hooks_card_keeps_its_channel_label_on_the_names_line():
+    """`_card`: the look before the bubbles, still the hook's redrawn lines (until #844)."""
+    line = SnapLine("match", "NoodleBonk", "gg ez")
+    labelled, plain = _card(line, Style()), _card(line, Style(channel_labels=False))
+    name_row = (0, 0, labelled.width, 44)  # above the name's letters: only card
+    assert labelled.crop(name_row).tobytes() == plain.crop(name_row).tobytes()
+    assert labelled.tobytes() != plain.tobytes()
 
 
 def test_the_preview_is_the_clip_small_and_stops_when_stale():
@@ -174,22 +337,22 @@ def test_the_preview_is_the_clip_small_and_stops_when_stale():
 
 def test_a_part_says_which_one_it_is_and_ends_on_the_next_parts_card():
     alone, first, last = Clip(CHAT), Clip(CHAT, part=(1, 3)), Clip(CHAT, part=(3, 3))
-    assert len(first._cards) == len(alone._cards) + 1  # "PART 2" and its arrow
-    assert len(last._cards) == len(alone._cards)  # the last part just ends
+    assert len(first._units) == len(alone._units) + 1  # "PART 2" and its arrow
+    assert len(last._units) == len(alone._units)  # the last part just ends
+    card = first._units[-1]
+    assert card.made is None and card.picture.width == max(u.picture.width for u in first._units)
+    assert has(card.picture, ImageColor.getrgb(first.style.accent))
     assert len(first.pops) == len(alone.pops) + 1
     assert first.pops[-1] >= first.pops[-2] + 14  # after the punchline has landed
     assert first.cover() != last.cover() != alone.cover()  # the label is in the picture
     assert Clip(CHAT, Style(wordmark=False), part=(1, 3)).boxes(0)  # the label stays without it
     assert not Clip(CHAT, Style(wordmark=False)).boxes(0)
     left, top, right, bottom = SAFE
-    for clip in (first, Clip(WALL, EVERYTHING_ON, part=(2, 3))):
+    for clip in (first, Clip(WALL, EVERYTHING_ON, part=(2, 3)), Clip(RANT, part=(1, 2))):
         for frame in range(clip.frames):
             for box in clip.boxes(frame):
                 assert left <= box[0] < box[2] <= right and top <= box[1] < box[3] <= bottom
-        assert all(outside_is_empty(clip, picture) for picture, _ in clip.runs())
-
-
-MAGENTA, GREEN = (255, 0, 255), (0, 255, 0)
+    assert all(outside_is_empty(first, picture) for picture, _ in first.runs())
 
 
 def has(picture, colour) -> bool:
@@ -212,7 +375,7 @@ def test_the_users_logo_comes_with_the_hold_and_no_card_sits_under_it():
                 if box is not mark:
                     assert box[1] >= mark[3] or box[3] <= mark[1] or box[0] >= mark[2] or (
                         box[2] <= mark[0]), (frame, box)  # fmt: skip
-        assert outside_is_empty(clip, clip.image(frame))
+    assert all(outside_is_empty(clip, picture) for picture, _ in clip.runs())
     assert not has(clip.image(0), MAGENTA)
     assert not has(clip.image(on - 1), MAGENTA)
     assert has(clip.cover(), MAGENTA)
@@ -271,31 +434,33 @@ def test_without_a_logo_nothing_changes():
     plain, none = Clip(CHAT), Clip(CHAT, logo=None, art=None)
     assert plain.frames == none.frames
     for frame in range(plain.frames):
-        assert plain.image(frame).tobytes() == none.image(frame).tobytes()
         assert plain._state(frame) == none._state(frame)
+    for (one, stays), (other, as_long) in zip(plain.runs(), none.runs(), strict=True):
+        assert stays == as_long and one.tobytes() == other.tobytes()
     wall = Clip(WALL, logo=Image.new("RGBA", (50, 50), MAGENTA))  # more lines than fit
     assert all(outside_is_empty(wall, p) for p, _ in wall.runs())
 
 
-def test_a_heros_picture_stands_on_its_own_card_only():
-    art = [None, Image.new("RGBA", (60, 60), GREEN), None, None, None]
-    clip = Clip(CHAT, art=art)
-    plain = Clip(CHAT)
+def test_a_heros_picture_is_its_own_lines_avatar_only():
+    art = [None, Image.new("RGBA", (112, 112), GREEN), None, None, None]
+    clip, plain = Clip(chat(5), art=art), Clip(chat(5))
     assert has(clip.cover(), GREEN) and not has(plain.cover(), GREEN)
-    cards = [c.picture for c in clip._cards]
-    assert [has(c, GREEN) for c in cards] == [False, True, False, False, False]
-    for card, other in zip(cards, plain._cards, strict=True):
-        if not has(card, GREEN):
-            assert card.tobytes() == other.picture.tobytes()
-    green = np.argwhere((np.asarray(cards[1].convert("RGB")) == np.asarray(GREEN)).all(axis=2))
-    assert green[:, 0].max() - green[:, 0].min() + 1 == 44  # 44 px high, top right
-    assert green[:, 1].max() == 820 - 28 - 1
-    empty = Clip(CHAT, art=[None] * 5)
-    for frame in range(plain.frames):
+    units = [u.picture for u in clip._units]
+    assert [has(u, GREEN) for u in units] == [False, True, False, False, False]
+    for unit, other in zip(units, plain._units, strict=True):
+        if not has(unit, GREEN):
+            assert unit.tobytes() == other.picture.tobytes()
+    face = clip._units[1].made.avatar
+    green = np.argwhere((np.asarray(units[1].convert("RGB")) == np.asarray(GREEN)).all(axis=2))
+    assert green[:, 1].min() >= face[0] and green[:, 1].max() < face[2]  # inside the circle
+    assert green[:, 0].min() >= face[1] and green[:, 0].max() < face[3]
+    assert green[:, 0].max() - green[:, 0].min() + 1 >= 100  # and filling it
+    empty = Clip(chat(5), art=[None] * 5)
+    for frame in (0, plain.pops[1] + 2, plain.frames - 1):
         assert empty.image(frame).tobytes() == plain.image(frame).tobytes()
 
 
-def test_a_long_name_doesnt_run_under_the_heros_picture():
+def test_a_long_name_doesnt_run_under_the_heros_picture_on_the_hooks_card():
     line = SnapLine("team", "w" * 40, "gg")
     card = _card(line, Style(), art=Image.new("RGBA", (60, 60), GREEN))
     pixels = np.asarray(card.convert("RGB")).astype(int)
