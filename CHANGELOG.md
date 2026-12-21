@@ -4,6 +4,10 @@ What changed in YapTracker, newest first, in plain words. Every merge is a pre-r
 
 ## v1.4: on the way to v1.4.0
 
+### 2026-12-21 · YAPPED's video: lighter, and never during a match (#822)
+- YAPPED's video dialog lets go of its pictures when you close it (it kept a few hundred MB before).
+- During a match it draws nothing and says so; the preview comes by itself once the match is over.
+
 ### 2026-12-21 · Clip dialog: the 60 s length is gone (#820)
 - Length is Auto, 15 s or 30 s again: 60 s cut parts exactly as 30 s does, so it was a choice that did nothing.
 
