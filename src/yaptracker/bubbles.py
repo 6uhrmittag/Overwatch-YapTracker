@@ -50,6 +50,7 @@ _POP_LOW, _PUNCH_LOW, _POP_TOP, _PUNCH_TOP = 0.85, 0.8, 4, 8  # where it starts;
 _PITCH = {TEXT: 88, BIG: 112, SMALL: 58}  # from one row of text to the next
 _CHIP_GAP = 10  # after an emoji
 _SMALL_GAP = 10  # between the text and its translation
+ELLIPSIS = "\u2026"  # ends a text that was cut short (`max_high`); both fonts have it
 _SMOOTH = 4  # shapes are drawn this much bigger and scaled down: smooth round edges
 _DISPLAY = "barlow-condensed-800-italic-{}.woff2"
 
@@ -161,16 +162,23 @@ def _wide(text: str, size: int, weight: int, family: str) -> float:
 
 
 def _split(token: str, size: int, weight: int, family: str, room: int) -> list[str]:
-    """A word wider than the bubble ("aaaaaaaa..." for a whole line) in pieces that fit."""
-    if _wide(token.rstrip(), size, weight, family) <= room:
-        return [token]
-    pieces, piece = [], ""
-    for ch in token:
-        if piece and _wide(piece + ch, size, weight, family) > room:
-            pieces.append(piece)
-            piece = ""
-        piece += ch
-    return [*pieces, piece]
+    """A word wider than the bubble ("aaaaaaaa..." for a whole line) in pieces that fit, each
+    cut between two letters marked with a hyphen (the piece fits with it)."""
+
+    def fits(piece: str) -> bool:
+        return _wide(piece, size, weight, family) <= room
+
+    def cut(at: int) -> str:
+        return rest[:at] + ("-" if rest[at - 1].isalnum() and rest[at].isalnum() else "")
+
+    pieces, rest = [], token
+    while len(rest.rstrip()) > 1 and not fits(rest.rstrip()):
+        at = 1  # one letter always goes, however narrow the room
+        while at + 1 < len(rest.rstrip()) and fits(cut(at + 1)):
+            at += 1
+        pieces.append(cut(at))
+        rest = rest[at:]
+    return [*pieces, rest]
 
 
 def _wrap(text: str, px: int, weight: int, colour: str, family: str, room: int) -> list[_Row]:
@@ -290,14 +298,89 @@ def _avatar(picture: Image.Image | None, badge: str, style: Style, colour: str) 
     return made
 
 
+def _size(text: str, family: str, room: int, punchline: bool) -> int:
+    """How big the text is: a punchline's is bigger, unless one of its words ("Entschuldigung")
+    would then not fit a row and be cut."""
+    if not punchline:
+        return TEXT
+    words = [w.rstrip() for w in _tokens(text) if w.strip() != GLYPH and _emoji_code(w) is None]
+    fit = all(_wide(word, BIG // SCALE, WEIGHT, family) <= room for word in words)
+    return BIG if fit else TEXT
+
+
 def _rows(line: SnapLine, style: Style, colour: str, room: int, punchline: bool) -> list[_Row]:
     """The line's text, and under it its translation: smaller and softer."""
     ink = colour if line.channel == "system" else style.text  # like Live and the card (#401)
-    rows = _wrap(line.text, BIG if punchline else TEXT, WEIGHT, ink, style.font, room)
+    px = _size(line.text, style.font, room, punchline)
+    rows = _wrap(line.text, px, WEIGHT, ink, style.font, room)
     if style.translations and line.translation:
         soft = _mix(style.text, style.card, 0.3)
         rows += _wrap(line.translation, SMALL, SMALL_WEIGHT, soft, style.font, room)
     return rows
+
+
+def _ends(row: _Row, room: int) -> _Row:
+    """The row ending in "…": more was said than is shown. It loses words until that fits."""
+    dots, font = _runs(ELLIPSIS, row.px // SCALE, row.weight, row.family)[0]
+    items, end = list(row.items), 0.0
+    while items:
+        last = items[-1]
+        if last.font is None:  # an emoji
+            end = last.x + row.px + _CHIP_GAP
+            if end + font.getlength(dots) <= room:
+                break
+            items.pop()
+            continue
+        said = last.what.rstrip(" -")  # no space and no cut's hyphen before the dots
+        end = last.x + last.font.getlength(said)
+        if said and end + font.getlength(dots) <= room:
+            items[-1] = _Item(last.x, last.kind, said, last.font)
+            break
+        if len(said) > 1 and len(items) == 1:  # the row's only word: it loses letters
+            items[-1] = _Item(last.x, last.kind, said[:-1], last.font)
+        else:
+            items.pop()
+    else:
+        end = 0.0
+    return _Row(
+        row.px, row.weight, row.colour, row.family, (*items, _Item(end, "text", dots, font))
+    )
+
+
+def _even(rows: list[_Row]) -> int:
+    """How high the bubble around the rows is. Even: the avatar's centre is the bubble's."""
+    high = 2 * PAD_Y + _tops(rows)[-1]
+    return high + high % 2
+
+
+def _stand(high: int, over: int) -> tuple[int, int]:
+    """Where a bubble `high` px high starts under `over` px of label, and how high the whole
+    unit is. A low bubble: room above and below for the avatar."""
+    top = max(over, (AVATAR - high + 1) // 2)
+    return top, max(top + high, top + high // 2 + AVATAR // 2)
+
+
+def _fitted(line: SnapLine, style: Style, colour: str, room: int, punchline: bool,
+            over: int, max_high: int | None) -> list[_Row]:  # fmt: skip
+    """The line's rows, no more of them than a unit `max_high` px high holds: first the
+    punchline's text gets as small as any line's, then the translation goes, then the text
+    loses its last rows and ends in "…"."""
+    rows = _rows(line, style, colour, room, punchline)
+
+    def fits() -> bool:
+        return max_high is None or _stand(_even(rows), over)[1] <= max_high
+
+    if not fits() and rows[0].px == BIG:
+        rows = _rows(line, style, colour, room, False)
+    if not fits():
+        rows = [row for row in rows if row.px != SMALL]
+    if fits():
+        return rows
+    while len(rows) > 1 and not fits():
+        rows.pop()
+    if not fits():
+        raise ValueError(f"a bubble needs more than {max_high} px of height")
+    return [*rows[:-1], _ends(rows[-1], room)]
 
 
 def _tops(rows: list[_Row]) -> list[int]:
@@ -335,26 +418,29 @@ def _write(picture: Image.Image, rows: list[_Row], box: Box) -> None:
 
 
 def bubble(line: SnapLine, style: Style, width: int, punchline: bool = False,
-           avatar: Image.Image | None = None, badge: str = "") -> Bubble:  # fmt: skip
+           avatar: Image.Image | None = None, badge: str = "",
+           max_high: int | None = None) -> Bubble:  # fmt: skip
     """The line as a bubble with its avatar and label, at most `width` wide (avatar, gap and
     bubble together; at least `MIN_WIDTH`). The bubble is as wide as its text needs and grows
     downwards with every row; the avatar's centre is always the bubble's centre.
 
-    `punchline`: the bigger text. `avatar`: the speaker's own picture; without one a circle
-    with `badge` in it ("2", "ME"). The label is `line.who` in capitals; "" means no label."""
+    `punchline`: the bigger text, as long as every word of it fits a row that big. `avatar`:
+    the speaker's own picture; without one a circle with `badge` in it ("2", "ME"). The label
+    is `line.who` in capitals; "" means no label. `max_high`: the whole picture (label and
+    bubble) is at most that high; a line too long for it loses its translation, then the end
+    of its text ("…"). Too little for the label and one row of text: a ValueError."""
     if width < MIN_WIDTH:
         raise ValueError(f"a bubble needs at least {MIN_WIDTH} px, not {width}")
     colour = channel_colour(line.channel, style)
     room = width - AVATAR - GAP  # the widest the bubble may be
-    rows = _rows(line, style, colour, room - 2 * PAD_X, punchline)
-    wide = max(MIN_WIDE, math.ceil(max(row.wide for row in rows)) + 2 * PAD_X)
-    high = 2 * PAD_Y + _tops(rows)[-1]
-    high += high % 2  # even: the avatar's centre is the bubble's, to the pixel
     label = _label(line.who, colour, room - LABEL_IN)
+    over = max(LABEL_HIGH, label[1] + LABEL_UP) if label else 0  # more for accents: "É"
+    rows = _fitted(line, style, colour, room - 2 * PAD_X, punchline, over, max_high)
+    wide = max(MIN_WIDE, math.ceil(max(row.wide for row in rows)) + 2 * PAD_X)
+    high = _even(rows)
 
     left = AVATAR + GAP
-    over = max(LABEL_HIGH, label[1] + LABEL_UP) if label else 0  # more for accents: "É"
-    top = max(over, (AVATAR - high + 1) // 2)  # a low bubble: room above for the avatar
+    top = _stand(high, over)[0]
     middle = top + high // 2
     box = (left, top, left + wide, top + high)
     face = (0, middle - AVATAR // 2, AVATAR, middle + AVATAR // 2)
