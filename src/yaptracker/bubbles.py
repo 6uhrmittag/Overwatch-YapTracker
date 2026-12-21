@@ -67,7 +67,9 @@ class Bubble:
 
 
 def pop(step: int) -> float:
-    """How big a bubble is `step` frames into its pop: 0.85, up to 1.04, back to exactly 1."""
+    """How big a bubble is `step` frames into its pop: 0.85, up to 1.04, back to exactly 1.
+    Step 0 is the frame it appears in (0.85), step `POP` and every later one is 1: ask with
+    `frame - its first frame`. Counting from 1 as `clip._state` does starts at 0.93."""
     return _curve(step, POP, _POP_TOP, _POP_LOW, POP_PEAK)
 
 
