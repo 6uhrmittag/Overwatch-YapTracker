@@ -388,10 +388,78 @@ def test_a_tiles_corner_behind_the_last_letter_is_cut_off(shift):
     picture, found = drawn(SUCKS, shift)
     end = drawn(SUCKS)[1][0].chars[-1][1]  # where the last letter really is
     clean = sucks(picture, found)
-    picture[26:36, end.x + end.width + 2 : end.x + end.width + 20] = TEAL[::-1]
+    picture[26:36, end.x + end.width + 5 : end.x + end.width + 23] = TEAL[::-1]
     out = sucks(picture, found)
     assert clean is not None and out is not None
     assert teal(Image.fromarray(picture[:, :, ::-1])) > 50
     assert teal(out) == 0
     # only margin went: the last letter is still whole
     assert max(white_columns(np.asarray(out))) == max(white_columns(np.asarray(clean)))
+
+
+OUTLINE = (255, 150, 210)
+
+
+def outlined(rows: list[list[tuple[str, bool]]]):
+    """`drawn` with a coloured outline round the letters, as the game draws them."""
+    picture, found = drawn(rows)
+    image = Image.fromarray(picture[:, :, ::-1])
+    draw, font = ImageDraw.Draw(image), _font("bold", 26)
+    for ch, box in found[0].chars:
+        if ch != " ":
+            draw.text((box.x, box.y), ch, font=font, fill=WHITE, stroke_width=1,
+                      stroke_fill=OUTLINE)  # fmt: skip
+    return np.ascontiguousarray(np.asarray(image)[:, :, ::-1]), found
+
+
+@pytest.mark.parametrize("by", [-17, -10, 0, 8])
+def test_a_last_box_beside_its_letter_never_halves_it(by):
+    picture, found = outlined([[("[gremlin.exe]: funnnn", False)]])
+    *head, (ch, box) = found[0].chars
+    moved_last = (ch, Region(box.x + by, box.y, box.width, box.height))
+    shifted = [CharLine(found[0].text, (*head, moved_last))]
+    out = sucks(picture, shifted, "funnnn", "funnnn")
+    assert out is not None
+    white = lambda a: (a.astype(int).min(axis=2) > 200).sum(axis=0)  # noqa: E731
+    letter = white(picture[:, box.x : box.x + box.width])
+    letter = letter[letter > 0]
+    shown = white(np.asarray(out))
+    shown = shown[shown > 0]
+    assert np.array_equal(shown[-len(letter) :], letter)  # the whole last "n"
+
+
+def test_something_of_the_letters_colour_running_on_from_the_last_letter_drops_it():
+    picture, found = outlined([[("[gremlin.exe]: funnnn", False)]])
+    end = found[0].chars[-1][1]
+    picture[20:26, end.x + end.width - 6 : end.x + end.width + 60] = WHITE
+    assert sucks(picture, found, "funnnn", "funnnn") is None
+
+
+@pytest.mark.parametrize("speaker_kept", [False, True])
+def test_nothing_left_but_covered_names_is_no_picture(speaker_kept):
+    picture, found = drawn([[("[", False), ("NoodleBonk", True), ("]: ", False),
+                             ("pixelgoat", True)]])  # fmt: skip
+    label, names = (None, {"pixelgoat"}) if speaker_kept else ("Player 1", NAMES)
+    again = "[NoodleBonk]:" if speaker_kept else ""
+    out = line_cover.cover(picture, "NoodleBonk", "pixelgoat", names, label, reader(found, again))
+    assert out is None
+
+
+def test_on_a_light_ground_the_dark_outline_is_not_taken_for_the_letters():
+    picture, found = drawn(SUCKS)
+    image = Image.new("RGB", (picture.shape[1], picture.shape[0]), (150, 180, 255))
+    draw, font = ImageDraw.Draw(image), _font("bold", 26)
+    for ch, box in found[0].chars:
+        if ch != " ":
+            draw.text((box.x, box.y), ch, font=font, fill=(255, 255, 255), stroke_width=1,
+                      stroke_fill=(60, 50, 90))  # fmt: skip
+    light = np.ascontiguousarray(np.asarray(image)[:, :, ::-1])
+    out = sucks(light, found)
+    assert out is not None
+    first = next(box for ch, box in found[0].chars if ch == "S")
+    colon = next(box for ch, box in found[0].chars if ch == ":")
+    cut = line_cover._text_start(
+        line_cover._letters(light, (2, 42, 33, 900), [b for _, b in found[0].chars[12:]]),
+        colon, 15, False, False,
+    )  # fmt: skip
+    assert cut is not None and colon.x + 5 <= cut <= first.x + 1
