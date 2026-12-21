@@ -2,6 +2,18 @@
   "base_hashtags": ["#overwatch2", "#overwatch", "#ow2"],
   "trending_songs_url": "https://ads.tiktok.com/business/creativecenter/inspiration/popular/music/pc/en",
   "sound_tip": "Original sound 0 %, added sound 100 %",
+  "yapped": {
+    "label": "yapped",
+    "captions": [
+      "my year in Overwatch chat, reviewed 💀",
+      "the numbers nobody asked for 📊",
+      "apparently this is my personality now 🎀",
+      "one year of typing instead of touching the point 😭"
+    ],
+    "hashtag": "#yapped",
+    "sounds": ["award show", "drum roll", "recap"],
+    "keywords": []
+  },
   "moods": {
     "chaotic": {
       "label": "chaotic",

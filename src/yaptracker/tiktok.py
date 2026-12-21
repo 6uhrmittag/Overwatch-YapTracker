@@ -13,6 +13,7 @@ from pathlib import Path
 DATA = Path(__file__).parent / "data" / "tiktok.json"
 DEFAULT_MOOD = "chaotic"
 FOREIGN = "foreign-chaos"
+YAPPED = "yapped"  # YAPPED's video (#791): its own captions, never a choice among the moods
 
 
 @cache
@@ -21,6 +22,8 @@ def _data() -> dict:
 
 
 def _mood(key: str) -> dict:
+    if key == YAPPED:
+        return _data()[YAPPED]
     all_moods = _data()["moods"]
     return all_moods.get(key) or all_moods[DEFAULT_MOOD]
 

@@ -124,6 +124,7 @@ function ytYapped(stage) {
   const onKey = (e) => {
     if (!stage.isConnected) { leave(); return; }
     if (e.ctrlKey || e.metaKey || e.altKey) return;  // Ctrl+A, Alt+Left: not ours
+    if (document.querySelector(".q-dialog")) return;  // a dialog over the show (the video): its keys
     const type = ytYappedKey(e.key);
     if (!type || e.target.closest("input:not([type=checkbox]), textarea")) return;
     // Enter or Space on one of the show's own buttons presses that button

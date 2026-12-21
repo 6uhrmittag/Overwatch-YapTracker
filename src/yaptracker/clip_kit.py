@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from yaptracker import paths, tiktok
-from yaptracker.clip import HEIGHT, WIDTH, Clip
+from yaptracker.clip import HEIGHT, WIDTH, Frames
 from yaptracker.clip_video import Opener, VideoUnavailable, windows_writer, write_mp4
 
 TIKTOK_UPLOAD = "https://www.tiktok.com/tiktokstudio/upload"
@@ -46,7 +46,7 @@ def _new_folder(root: Path, mood: str, now: float) -> Path:
 
 
 def export(
-    clip: Clip,
+    clip: Frames,
     mood: str,
     heroes=(),
     pick: int = 0,

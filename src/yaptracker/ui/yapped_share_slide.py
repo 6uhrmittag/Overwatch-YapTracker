@@ -1,5 +1,5 @@
 """YAPPED (#705), the last slide: the share picture. Exactly the PNG that gets saved, with
-Save, Copy and Hide names (on, like Yap snaps)."""
+Save, Copy and Hide names (on, like Yap snaps). And "Make a video" (#791): the show as a clip."""
 
 from nicegui import ui
 
@@ -34,6 +34,7 @@ def _share_card(y: Yapped, x: Extras) -> Slide:
                            hint="Off: your crew's name is on the picture. Other players "
                            "never are.").mark("yapped-share-hide")  # fmt: skip
                 button("Save picture", lambda: keep(), "primary").mark("yapped-share-save")
+                button("Make a video", lambda: video(), "secondary").mark("yapped-share-video")
                 copy = ui.element("button").classes("yt-btn yt-btn--secondary")
                 copy.props('type="button"').mark("yapped-share-copy")
                 with copy:
@@ -65,6 +66,11 @@ def _share_card(y: Yapped, x: Extras) -> Slide:
             said.set_text(f"Saved to {path}")
             if logs.folder_opens():
                 logs.open_folder(path.parent)
+
+        def video() -> None:
+            from yaptracker.ui import yapped_video  # it builds the slides: no circle up here
+
+            yapped_video.video_dialog(y, x)
 
         if x.finale is not None:
             x.finale.changed.append(draw)  # a new encore: its line is on the picture
