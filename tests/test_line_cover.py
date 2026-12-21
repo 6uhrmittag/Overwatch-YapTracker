@@ -202,3 +202,36 @@ def test_a_reading_that_lost_its_spaces_still_covers_a_short_name():
 def test_windows_own_ocr_gives_no_reader(monkeypatch):
     monkeypatch.setattr(ocr, "get", lambda name: object())
     assert line_cover.reader("windows") is None
+
+
+def test_a_hero_badge_sits_in_the_chip_and_the_second_reading_never_sees_it():
+    picture, found = drawn(LINE)
+    green = (0, 255, 0)
+    seen = []
+    answers = [list(found), [CharLine("gg you carried", ())]]
+
+    def read(shown):
+        seen.append(shown)
+        return answers.pop(0) if answers else []
+
+    args = (picture, "NoodleBonk", "gg pixelgoat you carried", NAMES, "Mercy")
+    plain = line_cover.cover(*args, reader(found, "gg you carried"))
+    out = line_cover.cover(*args, read, badge=Image.new("RGBA", (50, 50), green))
+    assert plain is not None and out is not None
+    assert out.width > plain.width and out.height == plain.height
+    pixels = np.asarray(out).astype(int)
+    assert ((pixels[:, :, 1] > 200) & (pixels[:, :, 0] < 50) & (pixels[:, :, 2] < 50)).sum() > 100
+    assert hot(out) == 0
+    assert len(seen) == 2
+    again = seen[1].astype(int)  # the covered picture the reader was given: BGR
+    assert not ((again[:, :, 1] > 200) & (again[:, :, 0] < 50) & (again[:, :, 2] < 50)).any()
+
+
+def test_a_badge_without_a_label_is_not_drawn():
+    picture, found = drawn([[("[Marv]: gg ", False), ("pixelgoat", True)]])
+    badge = Image.new("RGBA", (50, 50), (0, 255, 0))
+    args = (picture, "Marv", "gg pixelgoat", {"pixelgoat"}, None)
+    out = line_cover.cover(*args, reader(found, "[Marv]: gg"), badge=badge)
+    plain = line_cover.cover(*args, reader(found, "[Marv]: gg"))
+    assert out is not None and plain is not None
+    assert np.array_equal(np.asarray(out), np.asarray(plain))

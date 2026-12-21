@@ -122,3 +122,15 @@ def test_a_strip_that_would_be_huge_when_resized_is_not_used(tmp_path):
     path = tmp_path / "logo.png"
     Image.new("RGB", (4000, 2), (200, 30, 30)).save(path)
     assert video_art.picture(path, 200) is None
+
+
+def test_the_listing_changes_when_a_picture_is_put_in_or_swapped(tmp_path):
+    root = tmp_path / "video-art"
+    assert video_art.listing(root) == ()  # no folder yet
+    (root / "heroes").mkdir(parents=True)
+    empty = video_art.listing(root)
+    Image.new("RGB", (8, 8), (200, 30, 30)).save(root / "logo.png")
+    with_logo = video_art.listing(root)
+    assert with_logo != empty
+    Image.new("RGB", (8, 8), (30, 200, 30)).save(root / "heroes" / "mercy.png")
+    assert video_art.listing(root) != with_logo

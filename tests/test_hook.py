@@ -114,3 +114,40 @@ def test_lines_of_one_hook_are_enlarged_alike():
 def test_an_emoji_in_the_text_is_left_out():
     plain = Hooked(Clip(CHAT), "Overwatch chat today:")
     assert Hooked(Clip(CHAT), "Overwatch chat today: \U0001f480").text == plain.text
+
+
+def box_of(color: tuple[int, int, int], picture: Image.Image) -> tuple[int, int, int, int] | None:
+    pixels = (np.asarray(picture.convert("RGB")) == np.asarray(color)).all(axis=2)
+    ys, xs = np.nonzero(pixels)
+    if not len(xs):
+        return None
+    return int(xs.min()), int(ys.min()), int(xs.max()) + 1, int(ys.max()) + 1
+
+
+@pytest.mark.parametrize("size", [(400, 100), (100, 400), (30, 20)], ids=["wide", "tall", "tiny"])
+def test_the_users_logo_stands_at_the_top_from_the_first_frame(size):
+    magenta = (255, 0, 255)
+    hooked = Hooked(Clip(CHAT), TEXT, LINES, logo=Image.new("RGBA", size, magenta))
+    found = box_of(magenta, hooked.image(0))
+    assert found is not None
+    left, top, right, bottom = found
+    assert bottom - top <= 56 and right - left <= 420
+    assert top == SAFE[1] + 8 and abs((left + right) / 2 - (SAFE[0] + SAFE[2]) / 2) <= 1
+    assert found in [tuple(b) for b in hooked.boxes(0)] or any(
+        b[0] <= left and b[1] <= top and b[2] >= right and b[3] >= bottom for b in hooked.boxes(0)
+    )
+    title_top = min(b[1] for b in hooked.boxes(0) if b[1] > bottom)
+    assert title_top >= bottom  # the headline starts under it
+    assert box_of(magenta, hooked.image(FRAMES)) is None  # the video itself has none
+
+
+def test_a_logo_keeps_the_hook_inside_the_safe_zone():
+    hooked = Hooked(Clip(CHAT), TEXT, LINES, logo=Image.new("RGBA", (400, 100), (255, 0, 255)))
+    left, top, right, bottom = SAFE
+    for frame in range(FRAMES):
+        assert outside_is_ground(hooked.image(frame)), frame
+        for box in hooked.boxes(frame):
+            assert left <= box[0] and top <= box[1] and box[2] <= right and box[3] <= bottom
+        assert len(hooked.boxes(frame)) >= 2  # the text and the logo
+    plain = Hooked(Clip(CHAT), TEXT, LINES)
+    assert len(hooked.boxes(0)) == len(plain.boxes(0)) + 1

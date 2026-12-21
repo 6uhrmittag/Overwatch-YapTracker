@@ -6,6 +6,7 @@ and heroes\\<hero>.png, named like the hero ("lucio.png" fits "Lúcio"). They ar
 resized (aspect kept, no recolour, no crop), stay on this PC and go nowhere but the video.
 """
 
+import os
 import unicodedata
 from functools import lru_cache
 from pathlib import Path
@@ -83,6 +84,26 @@ def _load(path: Path, mtime_ns: int, height: int) -> Image.Image | None:
         return rgba.resize((new_width, height), Image.Resampling.LANCZOS)
     except (OSError, ValueError, Image.DecompressionBombError):
         return None
+
+
+def fitted(picture: Image.Image, high: int, wide: int) -> Image.Image:
+    """The picture resized to fit `high` x `wide`, aspect kept, never made bigger."""
+    scale = min(1.0, high / picture.height, wide / picture.width)
+    size = (max(1, round(picture.width * scale)), max(1, round(picture.height * scale)))
+    return picture.resize(size, Image.Resampling.LANCZOS)
+
+
+def listing(root: Path | None = None) -> tuple:
+    """What is in the folder now, to notice a change: every picture's name and time."""
+    root = root or folder()
+    found = []
+    for place in (root, root / "heroes"):
+        try:
+            found += [(entry.name, entry.stat().st_mtime_ns) for entry in os.scandir(place)
+                      if entry.is_file()]  # fmt: skip
+        except OSError:  # no folder yet
+            continue
+    return tuple(sorted(found))
 
 
 def forget() -> None:

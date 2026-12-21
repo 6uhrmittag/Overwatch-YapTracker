@@ -77,10 +77,13 @@ def cover(  # noqa: C901, PLR0912, PLR0915 - one pass, top to bottom
     names: Collection[str],
     label: str | None,
     read: Read,
+    badge: Image.Image | None = None,
 ) -> Image.Image | None:
     """The line cut out of its picture with every name in `names` gone, or None when that
     isn't sure. `label`: what stands where the speaker's name was; None keeps the speaker
-    (me, my crew), who then must not be in `names`. Blocks (two readings)."""
+    (me, my crew), who then must not be in `names`. `badge`: the user's own hero picture (#833),
+    drawn in the label's chip after the second reading, which never sees it. Blocks (two
+    readings)."""
     hidden = {name.casefold() for name in names if name}
     if not speaker or speaker == UNREADABLE or _SPACES.search(speaker):
         return None
@@ -158,7 +161,15 @@ def cover(  # noqa: C901, PLR0912, PLR0915 - one pass, top to bottom
     high = bottom - top
     font = _font("bold", max(8, round(high * 0.6)))
     said = None if label is None else f"{label}:"
-    chip = 0 if said is None else round(font.getlength(said)) + high // 2
+    if said is None or badge is None:
+        badge = None
+    else:  # about the height of the label's letters, aspect kept
+        small = max(1, round(high * 0.7))
+        badge = badge.convert("RGBA").resize(
+            (max(1, round(badge.width * small / badge.height)), small), Image.Resampling.LANCZOS
+        )
+    room = 0 if badge is None else badge.width + high // 4
+    chip = 0 if said is None else round(font.getlength(said)) + high // 2 + room
     if said is not None:
         gone.update(range(colon_at + 1))
     first = image.crop(
@@ -186,7 +197,10 @@ def cover(  # noqa: C901, PLR0912, PLR0915 - one pass, top to bottom
     if left_over and fuzz.ratio(left_over, seen) < SAME:
         return None
     if said is not None:
-        ImageDraw.Draw(out).text((high // 4, high // 2), said, font=font, fill=ACCENT, anchor="lm")
+        if badge is not None:
+            out.paste(badge, (high // 4, (high - badge.height) // 2), badge)
+        ImageDraw.Draw(out).text((high // 4 + room, high // 2), said, font=font, fill=ACCENT,
+                                 anchor="lm")  # fmt: skip
     return out
 
 
