@@ -4,6 +4,12 @@ What changed in YapTracker, newest first, in plain words. Every merge is a pre-r
 
 ## v1.4: on the way to v1.4.0
 
+### 2026-12-21 · Yap clips: the frames (#787)
+- Behind the scenes: your picked lines as a vertical video picture by picture: cards pop in on the beat, the last one lands as the punchline, and nothing sits under TikTok's buttons. The button for it comes next.
+
+### 2026-12-21 · TikTok kit: captions, hashtags and sound ideas (#795)
+- Behind the scenes: ready-made captions, hashtags and sound search words for yap clips, by mood. You'll see them once clips can be made.
+
 ### 2026-12-21 · Yap clips: which video encoder (#786)
 - Behind the scenes: yap clips will be written with the video encoder Windows already has, so the download stays the same size.
 
