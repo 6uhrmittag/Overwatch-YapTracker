@@ -250,6 +250,7 @@ async def test_all_lines_is_only_offered_for_a_video(user: User, store, monkeypa
     await user.should_see("0 of 20 picked")
 
 
-def test_sixty_seconds_is_a_remembered_length():
+def test_sixty_seconds_is_no_choice_any_more():
+    """It cut parts exactly as 30 s does (#820): a saved one falls back to Auto."""
     config.save_clip_choices({"seconds": 60})
-    assert clip_dialog._choices()["seconds"] == 60
+    assert clip_dialog._choices()["seconds"] is None and 60 not in clip_dialog._LENGTHS
