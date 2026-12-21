@@ -101,6 +101,93 @@ def test_a_line_is_never_wider_than_it_may_be(text, width, punchline):
     assert seen is not None or "\u2764" in text
 
 
+ROOM = WIDTH - AVATAR - GAP - 2 * PAD_X  # the text's room in a bubble of that width
+RAMBLE = ("who keeps taking the big health pack behind us every single time " * 4)[:200]
+ECHO = "wer nimmt immer das grosse Heilpaket hinter uns weg " * 3
+
+
+def _said(rows) -> list[str]:
+    return ["".join(item.what for item in row.items) for row in rows]
+
+
+@pytest.mark.parametrize("word", ["Entschuldigung", "wahrscheinlich"])
+def test_a_long_word_makes_the_punchline_smaller_instead_of_being_cut(word):
+    rows = bubbles._rows(SnapLine("team", "Me", word), NIGHT, "#ffffff", ROOM, True)
+    assert _said(rows) == [word + " "] and rows[0].px == bubbles.TEXT
+    assert rows[0].wide <= ROOM
+    short = bubbles._rows(SnapLine("team", "Me", "nein"), NIGHT, "#ffffff", ROOM, True)
+    assert short[0].px == bubbles.BIG  # a punchline that fits stays big
+    big = bubble(SnapLine("team", "Me", "nein"), NIGHT, WIDTH, True)
+    whole = bubble(SnapLine("team", "Me", word), NIGHT, WIDTH, True)
+    assert whole.bubble[3] - whole.bubble[1] < big.bubble[3] - big.bubble[1]  # one smaller row
+
+
+@pytest.mark.parametrize("punchline", [False, True])
+@pytest.mark.parametrize("width", [bubbles.MIN_WIDTH, WIDTH])
+def test_a_word_too_long_for_any_row_is_cut_with_hyphens(punchline, width):
+    word = "Rindfleischetikettierungsueberwachu"  # 35 letters
+    room = width - AVATAR - GAP - 2 * PAD_X
+    rows = bubbles._rows(SnapLine("team", "Me", f"{word} ok"), NIGHT, "#ffffff", room, punchline)
+    said = _said(rows)
+    pieces = [piece for piece in said if piece.strip() != "ok"]
+    pieces[-1] = pieces[-1].removesuffix("ok ")
+    assert len(pieces) > 1 and all(piece.endswith("-") for piece in pieces[:-1])
+    assert "".join(piece.rstrip().removesuffix("-") for piece in pieces) == word
+    assert all(row.wide <= room and row.px == bubbles.TEXT for row in rows)
+    made = bubble(SnapLine("team", "Me", f"{word} ok"), NIGHT, width, punchline, badge="ME")
+    assert made.picture.width <= width
+    # dots and question marks get no hyphen
+    marks = bubbles._rows(SnapLine("team", "Me", "?" * 60), NIGHT, "#ffffff", room, punchline)
+    assert len(marks) > 1 and not any("-" in piece for piece in _said(marks))
+
+
+@pytest.mark.parametrize("punchline", [False, True])
+@pytest.mark.parametrize("translation", ["", ECHO])
+def test_a_line_too_high_is_cut_and_ends_in_an_ellipsis(punchline, translation):
+    line = SnapLine("match", "Player 2", RAMBLE, translation=translation)
+    assert bubble(line, NIGHT, WIDTH, punchline, badge="2").picture.height > 1330
+    made = bubble(line, NIGHT, WIDTH, punchline, badge="2", max_high=600)
+    assert 400 < made.picture.height <= 600 and made.picture.width <= WIDTH
+    rows = bubbles._fitted(line, NIGHT, NIGHT.match, ROOM, punchline, bubbles.LABEL_HIGH, 600)
+    said = _said(rows)
+    assert said[-1].endswith(bubbles.ELLIPSIS) and not said[-1].endswith(" " + bubbles.ELLIPSIS)
+    assert all(row.px == bubbles.TEXT and row.wide <= ROOM for row in rows)  # no translation
+    assert RAMBLE.startswith(" ".join("".join(said).removesuffix(bubbles.ELLIPSIS).split()))
+    assert made.bubble[3] - made.bubble[1] == bubbles._even(rows)
+    # the shortened bubble: the avatar's centre is still its centre, the text in its middle
+    assert abs((made.avatar[1] + made.avatar[3]) - (made.bubble[1] + made.bubble[3])) <= 2
+    assert made.picture.crop(made.avatar).getchannel("A").getbbox() == (0, 0, AVATAR, AVATAR)
+    seen = _near(made.picture, NIGHT.text, _inside(made.bubble))
+    assert abs((seen[1] + seen[3]) - (made.bubble[1] + made.bubble[3])) <= 2
+    assert seen[2] <= made.bubble[2] - PAD_X + 2  # the dots stay inside too
+
+
+def test_a_height_limit_first_costs_the_big_text_then_the_translation():
+    line = SnapLine("match", "Player 2", "was that the gremlin again", translation="made up")
+    free = bubble(line, NIGHT, WIDTH, True, badge="2")
+    rows = lambda high: bubbles._fitted(  # noqa: E731
+        line, NIGHT, NIGHT.match, ROOM, True, bubbles.LABEL_HIGH, high)  # fmt: skip
+    assert bubble(line, NIGHT, WIDTH, True, badge="2", max_high=free.picture.height) \
+        .picture.tobytes() == free.picture.tobytes()  # enough room: nothing changes  # fmt: skip
+    assert [row.px for row in rows(None)] == [bubbles.BIG] * 3 + [bubbles.SMALL]
+    smaller = rows(free.picture.height - 1)
+    assert [row.px for row in smaller] == [bubbles.TEXT] * 2 + [bubbles.SMALL]
+    plain = rows(280)  # two rows and the label: 274
+    assert [row.px for row in plain] == [bubbles.TEXT] * 2
+    assert not _said(plain)[-1].endswith(bubbles.ELLIPSIS)  # all of the text is there
+    assert _said(rows(273))[-1].endswith(bubbles.ELLIPSIS)
+
+
+def test_too_little_height_is_said_out_loud():
+    least = bubble(SHORT, NIGHT, WIDTH).picture.height  # the label and one row
+    line = SnapLine("team", SHORT.who, RAMBLE)
+    assert bubble(line, NIGHT, WIDTH, max_high=least).picture.height == least
+    with pytest.raises(ValueError):
+        bubble(line, NIGHT, WIDTH, max_high=least - 1)
+    with pytest.raises(ValueError):
+        bubble(SHORT, NIGHT, WIDTH, True, max_high=least - 1)
+
+
 def test_too_little_room_is_said_out_loud():
     with pytest.raises(ValueError):
         bubble(SHORT, NIGHT, bubbles.MIN_WIDTH - 1)
