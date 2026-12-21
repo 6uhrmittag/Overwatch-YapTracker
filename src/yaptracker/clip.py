@@ -1,0 +1,310 @@
+"""A yap clip's frames (#787): the picked lines as a vertical video, drawn with Pillow.
+
+1080x1920 for a phone held upright. Each line is a card that pops in on the beat, the last one
+lands harder (the punchline), then the picture holds for a second. Same colours, fonts and
+switches as the yap snap (`snaps.Style`), so a clip looks like its snap. Everything drawn stays
+inside the part of the screen TikTok, Reels and Shorts leave free (`SAFE`); a test checks every
+kind of frame. Pure: no encoder here (`clip_video.py` writes the file).
+"""
+
+import math
+from collections.abc import Iterator
+from dataclasses import dataclass
+from functools import cached_property
+
+from PIL import Image, ImageDraw
+
+from yaptracker.glyphs import GLYPH
+from yaptracker.snaps import (
+    _CHANNELS,
+    MAX_LINES,
+    SnapLine,
+    Style,
+    _emoji,
+    _emoji_code,
+    _font,
+    _mix,
+    _runs,
+    _tokens,
+)
+
+WIDTH, HEIGHT, FPS = 1080, 1920, 30
+# Free of every app's buttons and captions: the overlap of TikTok's, Reels' and Shorts' safe zones.
+SAFE = (60, 210, 940, 1540)
+BEATS = (100, 120, 140)  # beats a minute; a line pops in on a beat
+LENGTHS = (None, 15, 30)  # seconds; None = as long as the lines need
+
+_FOOT = 60  # the bottom of the safe zone: "made with YapTracker"
+_AREA = (SAFE[0], SAFE[1], SAFE[2], SAFE[3] - _FOOT)  # where the cards live
+_CARD_W = 820  # narrower than the zone: room for the pop and the punchline's shake
+_PAD, _GAP, _EDGE = 28, 18, 20
+_POP, _PUNCH, _HOLD = 7, 14, FPS  # frames: a card's pop, the punchline's, the hold at the end
+_SHAKE = 8  # pixels, fading out
+_LINE_MAX = 2 * FPS  # no line waits longer than this for the next one, at any tempo
+# Sizes in the snap's units (its fonts are drawn at twice the number): 22 = 44 px on the phone.
+_NAME, _TEXT, _SMALL, _LABEL = 19, 22, 17, 13
+_ROW = {_NAME: 50, _TEXT: 58, _SMALL: 46}
+
+
+def plan(count: int, bpm: int = 120, seconds: int | None = None) -> tuple[tuple[int, ...], int]:
+    """When each line pops in (frame numbers) and how many frames the clip has.
+
+    As long as the lines need: 7 to 20 s where that works, never under 3 s. 15 or 30 s: the lines
+    spread over it (2 s a line at most), and the end holds for the rest."""
+    beat = FPS * 60 / bpm
+    most = max(1, int(_LINE_MAX // beat))  # beats a line may get
+    if seconds is None:
+        each = next((b for b in range(2, most + 1) if (1 + count * b) * beat + _HOLD >= 7 * FPS),
+                    most)  # fmt: skip
+        if each == 2 and (1 + count * each) * beat + _HOLD > 20 * FPS:
+            each = 1
+    else:
+        each = max(1, min(most, int((seconds * FPS - _HOLD - beat) // (count * beat))))
+    pops = tuple(round((1 + i * each) * beat) for i in range(count))
+    total = max(round((1 + count * each) * beat), pops[-1] + _PUNCH) + _HOLD
+    return pops, max(total, 3 * FPS, (seconds or 0) * FPS)
+
+
+def _back(p: float) -> float:
+    """Ease out with a small overshoot: 0 -> about 1.1 -> 1."""
+    return 1 + 2.70158 * (p - 1) ** 3 + 1.70158 * (p - 1) ** 2
+
+
+@dataclass(frozen=True)
+class _Card:
+    picture: Image.Image  # RGBA, _CARD_W wide
+    top: int  # in the stack of cards
+
+
+class Clip:
+    """`Clip(lines).runs()` gives the pictures in order, each with how many frames it stays."""
+
+    def __init__(self, lines: list[SnapLine], style: Style | None = None, bpm: int = 120,
+                 seconds: int | None = None) -> None:  # fmt: skip
+        if not lines:
+            raise ValueError("a clip needs at least one line")
+        # More than fit: the last line stays, it is the punchline.
+        self.lines = lines if len(lines) <= MAX_LINES else [*lines[: MAX_LINES - 1], lines[-1]]
+        self.style = style or Style()
+        self.pops, self.frames = plan(len(self.lines), bpm, seconds)
+
+    @property
+    def seconds(self) -> float:
+        return self.frames / FPS
+
+    @cached_property
+    def _cards(self) -> list[_Card]:
+        cards, top = [], 0
+        for i, line in enumerate(self.lines):
+            picture = _card(line, self.style, punchline=i == len(self.lines) - 1)
+            cards.append(_Card(picture, top))
+            top += picture.height + _GAP
+        return cards
+
+    @cached_property
+    def _scrolls(self) -> list[int]:
+        """How far the stack has moved up once line i is in: the newest card is always in view.
+        A stack that fits stands still, centred."""
+        room = _AREA[3] - _AREA[1]
+        last = self._cards[-1]
+        height = last.top + last.picture.height
+        if height + 2 * _EDGE <= room:
+            return [-(room - height) // 2] * len(self._cards)
+        return [max(-_EDGE, c.top + c.picture.height + _EDGE - room) for c in self._cards]
+
+    def _state(self, frame: int) -> tuple:
+        """What moves in this frame: (newest line, its step, ...). Equal states, equal pictures."""
+        shown = sum(1 for pop in self.pops if pop <= frame)
+        if not shown:
+            return (0, 0)
+        newest = shown - 1
+        steps = _PUNCH if newest == len(self.lines) - 1 else _POP
+        return (shown, min(frame - self.pops[newest] + 1, steps))
+
+    def _placed(self, frame: int) -> list[tuple[Image.Image, int, int]]:
+        """The cards in this frame: (picture, x, y) inside the card area."""
+        shown, step = self._state(frame)
+        if not shown:
+            return []
+        newest, last = shown - 1, len(self.lines) - 1
+        steps = _PUNCH if newest == last else _POP
+        p = step / steps
+        before = self._scrolls[newest - 1] if newest else self._scrolls[0]
+        slide = min(1.0, step / _POP)
+        scroll = before + (self._scrolls[newest] - before) * (1 - (1 - slide) ** 3)
+        left = (_AREA[2] - _AREA[0] - _CARD_W) // 2
+        placed = []
+        for i in range(shown):
+            card = self._cards[i]
+            picture, x, y = card.picture, left, round(card.top - scroll)
+            if i == newest and p < 1:
+                low = 0.7 if newest == last else 0.86
+                size = low + (1 - low) * _back(p)
+                w, h = round(picture.width * size), round(picture.height * size)
+                x += (picture.width - w) // 2
+                y += (picture.height - h) // 2
+                picture = picture.resize((w, h), Image.Resampling.BILINEAR)
+                if p < 0.4:  # fades in while it grows
+                    alpha = picture.getchannel("A").point(lambda v, a=p / 0.4: int(v * a))
+                    picture.putalpha(alpha)
+                if newest == last:  # the punchline shakes, less and less
+                    x += round(_SHAKE * math.sin(p * 6 * math.pi) * (1 - p))
+                    y += round(_SHAKE * 0.6 * math.sin(p * 8 * math.pi) * (1 - p))
+            placed.append((picture, x, y))
+        return placed
+
+    def boxes(self, frame: int) -> list[tuple[int, int, int, int]]:
+        """Every box drawn in this frame, in the picture's own pixels (for the safe-zone test)."""
+        found = []
+        for picture, x, y in self._placed(frame):
+            box = (_AREA[0] + x, max(_AREA[1], _AREA[1] + y), _AREA[0] + x + picture.width,
+                   min(_AREA[3], _AREA[1] + y + picture.height))  # fmt: skip
+            if box[1] < box[3]:  # not scrolled out of view
+                found.append(box)
+        if self.style.wordmark:
+            found.append(self._foot[1])
+        return found
+
+    @cached_property
+    def _foot(self) -> tuple[Image.Image, tuple[int, int, int, int]]:
+        """ "made with YAPTRACKER", small, centred along the bottom of the safe zone."""
+        style = self.style
+        small, mark = _runs("made with ", 13, 600, style.font), "YAPTRACKER"
+        font = _font("barlow-condensed-800-italic-latin.woff2", 17)
+        lead = sum(f.getlength(piece) for piece, f in small)
+        width, height = math.ceil(lead + font.getlength(mark)) + 8, 48
+        picture = Image.new("RGB", (width, height), style.background)
+        draw, x = ImageDraw.Draw(picture), 0.0
+        for piece, f in small:
+            draw.text((x, 12), piece, fill=_mix(style.text, style.background, 0.45), font=f)
+            x += f.getlength(piece)
+        draw.text((x, 4), mark, fill=style.accent, font=font)
+        left = (SAFE[0] + SAFE[2] - width) // 2
+        top = SAFE[3] - height - 4
+        return picture, (left, top, left + width, top + height)
+
+    def image(self, frame: int) -> Image.Image:
+        """One frame as a picture. The last one is the cover."""
+        style = self.style
+        picture = Image.new("RGB", (WIDTH, HEIGHT), style.background)
+        area = Image.new("RGB", (_AREA[2] - _AREA[0], _AREA[3] - _AREA[1]), style.background)
+        for card, x, y in self._placed(min(frame, self.frames - 1)):
+            area.paste(card, (x, y), card)  # what leaves the area is cut off
+        picture.paste(area, _AREA[:2])
+        if style.wordmark:
+            foot, box = self._foot
+            picture.paste(foot, box[:2])
+        return picture
+
+    def cover(self) -> Image.Image:
+        """The punchline frame: every line in, nothing moving."""
+        return self.image(self.frames - 1)
+
+    def runs(self) -> Iterator[tuple[Image.Image, int]]:
+        """(picture, frames it stays) from start to end: still stretches are drawn once."""
+        start = 0
+        state: tuple | None = self._state(0)
+        for frame in range(1, self.frames + 1):
+            now = self._state(frame) if frame < self.frames else None
+            if now != state:
+                yield self.image(start), frame - start
+                start, state = frame, now
+
+    def bgrx(self) -> Iterator[bytes]:
+        """Every frame as bytes for the encoder (blue, green, red, spare; top row first)."""
+        for picture, count in self.runs():
+            data = picture.tobytes("raw", "BGRX")
+            for _ in range(count):
+                yield data
+
+
+def _wide(text: str, size: int, weight: int, family: str) -> float:
+    return sum(font.getlength(piece) for piece, font in _runs(text, size, weight, family))
+
+
+def _split(token: str, size: int, weight: int, family: str, width: int) -> list[str]:
+    """A word wider than the card ("aaaaaaaa..." for a whole line) in pieces that fit."""
+    if _wide(token, size, weight, family) <= width:
+        return [token]
+    pieces, piece = [], ""
+    for ch in token:
+        if piece and _wide(piece + ch, size, weight, family) > width:
+            pieces.append(piece)
+            piece = ""
+        piece += ch
+    return [*pieces, piece]
+
+
+def _rows(pieces: list[tuple[str, str, int, int]], width: int, family: str) -> list[tuple]:
+    """Wrap (text, colour, size, weight) pieces into rows of (size, [(x, kind, what, colour,
+    font, size)]). "\n" starts a new row of its size."""
+    rows: list[tuple[int, list]] = []
+    x = 0.0
+    for text, colour, size, weight in pieces:
+        if text == "\n" or not rows:
+            rows.append((size, []))
+            x = 0.0
+            if text == "\n":
+                continue
+        for word in _tokens(text):
+            emoji = _emoji_code(word)
+            chip = word.strip() == GLYPH or emoji is not None
+            parts = [word] if chip else _split(word, size, weight, family, width)
+            for part in parts:
+                runs = [] if chip else _runs(part, size, weight, family)
+                wide = size * 2 + 10 if chip else sum(f.getlength(t) for t, f in runs)
+                if x and x + wide - (0 if chip else runs[-1][1].getlength(" ")) > width:
+                    rows.append((size, []))
+                    x = 0.0
+                if emoji:
+                    rows[-1][1].append((x, "emoji", emoji, colour, None, size))
+                elif chip:
+                    rows[-1][1].append((x, "glyph", "", colour, None, size))
+                step = x
+                for piece, font in runs:
+                    rows[-1][1].append((step, "text", piece, colour, font, size))
+                    step += font.getlength(piece)
+                x += wide
+    return rows
+
+
+def _card(line: SnapLine, style: Style, punchline: bool = False) -> Image.Image:
+    """One line as a card: who said it (in the channel's colour), the text, its translation."""
+    colour = getattr(style, line.channel) if line.channel in _CHANNELS else style.text
+    soft, faint = _mix(style.text, style.card, 0.25), _mix(style.text, style.card, 0.5)
+    inner = _CARD_W - 2 * _PAD
+    pieces: list[tuple[str, str, int, int]] = []
+    if line.who:
+        pieces.append((line.who, colour, _NAME, 800))
+        tag = line.channel.upper() if style.channel_labels and line.channel in _CHANNELS else ""
+        when = line.time if style.timestamps else ""
+        if tag or when:
+            pieces.append(("  " + " ".join(t for t in (tag, when) if t), faint, _LABEL, 800))
+        pieces.append(("\n", "", _TEXT, 0))
+    pieces.append((line.text, colour if line.channel == "system" else style.text, _TEXT, 600))
+    if style.translations and line.translation:
+        pieces.append(("\n", "", _SMALL, 0))
+        pieces.append((line.translation, soft, _SMALL, 400))
+    rows = _rows(pieces, inner, style.font)
+    height = 2 * _PAD + sum(_ROW.get(size, _ROW[_NAME]) for size, _ in rows) - 8
+    picture = Image.new("RGBA", (_CARD_W, height), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(picture)
+    edge = style.accent if punchline else _mix(style.card, style.text, 0.12)
+    draw.rounded_rectangle((0, 0, _CARD_W - 1, height - 1), radius=30 if style.rounded else 0,
+                           fill=style.card, outline=edge, width=4 if punchline else 2)  # fmt: skip
+    y = _PAD - 6
+    for size, items in rows:
+        tall = _ROW.get(size, _ROW[_NAME])
+        for x, kind, what, fill, font, own in items:
+            if kind == "emoji":
+                art = _emoji(what, own * 2)
+                picture.paste(art, (_PAD + round(x), y + 8), art)
+            elif kind == "glyph":  # an emoji or icon OCR couldn't spell: a drawn diamond
+                cx, cy, r = _PAD + round(x) + own, y + tall // 2 + 2, own - 6
+                draw.polygon([(cx, cy - r), (cx + r, cy), (cx, cy + r), (cx - r, cy)],
+                             outline=fill, width=4)  # fmt: skip
+            else:
+                drop = 16 if own == _LABEL else 0  # the small channel label sits on the name's line
+                draw.text((_PAD + x, y + drop), what, fill=fill, font=font)
+        y += tall
+    return picture
