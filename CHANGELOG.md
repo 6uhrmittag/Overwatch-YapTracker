@@ -4,6 +4,11 @@ What changed in YapTracker, newest first, in plain words. Every merge is a pre-r
 
 ## v1.4: on the way to v1.4.0
 
+### 2026-12-21 · Every video starts with a hook (#830)
+- Yap clips and YAPPED's video start with 2.5 seconds that say what this is ("this happened in an Overwatch lobby"), with up to three chat lines popping in.
+- The lines are their real pictures from the game where I'm sure every name is gone: other players become "Player 1" or the hero they played, a name in the text gets a box. Not sure: the line is redrawn. Never while a match runs.
+- Under More: "Start with a hook" (on) and "Another hook" for a different text.
+
 ### 2026-12-21 · Hook: names covered in a line picture (#827)
 - Behind the scenes: a chat line's picture can be shown in a video with every known name gone: the speaker is cut out and a label ("Player 1", or the hero) stands there, a name in the text gets a box. Not sure where a name is: the picture isn't used. The hook that shows them comes next.
 
