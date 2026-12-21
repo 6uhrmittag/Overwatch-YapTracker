@@ -149,6 +149,7 @@ def video_dialog(y: Yapped, x: Extras, export: Callable | None = None) -> None: 
         if state["busy"]:  # the video is being made from the choices as they were
             if hide_row is not None:
                 set_switch(hide_row, state["hide"])
+            hook_row()  # its switch flipped on the screen: back to what is being made
             return
         state.update({key: value, "failed": False})
         if key == "hook":
