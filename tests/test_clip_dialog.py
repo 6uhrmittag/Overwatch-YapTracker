@@ -175,3 +175,32 @@ async def test_an_unexpected_error_doesnt_leave_the_dialog_stuck(user: User, sto
     user.find(marker="clip-make").click()
     await user.should_see("That didn't work", retries=300)
     await user.should_see("Try again")
+
+
+async def test_choices_clicked_while_the_video_is_made_dont_count(user: User, store, monkeypatch):
+    import threading
+
+    go, made = threading.Event(), []
+
+    def slow(clip, mood, heroes=(), pick=0, **kwargs):
+        made.append(clip)
+        go.wait(20)
+        raise VideoUnavailable("nope.")
+
+    await open_clip(user, store, monkeypatch, [])
+    monkeypatch.setattr(clip_dialog.clip_kit, "export", slow)
+    user.find(marker="clip-hide").click()  # names shown
+    user.find(marker="clip-make").click()
+    await wait_for(lambda: made, "the export to start")
+    user.find(marker="clip-hide").click()  # too late: this video is already being made
+    user.find(marker="clip-length-30").click()
+    (hide,) = user.find(marker="clip-hide").elements
+    assert hide.props["aria-checked"] == "false"  # the switch shows what is true
+    go.set()
+    await user.should_see("nope.", retries=300)
+    assert config.clip_choices().get("seconds") is None
+    go.set()
+    user.find(marker="clip-make").click()  # Try again: still with names shown, as the switch says
+    await wait_for(lambda: len(made) == 2, "the second try")
+    assert [line.who for line in made[1].lines] == ["NoodleBonk", "gremlin.exe"]
+    await user.should_see("nope.", retries=300)  # and a late preview doesn't wipe the reason

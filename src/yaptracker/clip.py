@@ -9,7 +9,7 @@ kind of frame. Pure: no encoder here (`clip_video.py` writes the file).
 
 import io
 import math
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from functools import cached_property
 
@@ -213,13 +213,17 @@ class Clip:
                 yield self.image(start), frame - start
                 start, state = frame, now
 
-    def preview(self) -> bytes:
+    def preview(self, stale: Callable[[], bool] | None = None) -> bytes | None:
         """The whole clip small (360x640), as a looping animated WebP: what the dialog plays.
         The same pictures as the video, so the preview can't differ from it; while a card
-        moves it shows every second picture, which the eye doesn't miss at that size."""
+        moves it shows every second picture, which the eye doesn't miss at that size.
+        `stale` is asked along the way: once it says yes (a newer choice), the work stops
+        and nothing comes back."""
         pictures: list[Image.Image] = []
         stays: list[int] = []
         for i, (picture, count) in enumerate(self.runs()):
+            if stale is not None and stale():
+                return None
             if count == 1 and i % 2 and pictures:
                 stays[-1] += round(1000 / FPS)
                 continue

@@ -323,11 +323,12 @@ html, body { background: var(--yt-night); }
   .q-dialog__inner > section.yt-card { max-height: calc(100vh - 48px); overflow-y: auto; overscroll-behavior: contain; }
   .yt-clip-done { display: flex; flex-direction: column; gap: 12px; margin-top: 16px; }
   .yt-clip-done .yt-btn { width: 100%; min-height: 56px; font-size: 20px; }
-  .yt-clip { width: min(820px, 92vw); }
-  .yt-clip-cols { display: flex; align-items: flex-start; gap: 20px; }
+  .yt-snap.yt-clip { width: min(820px, 92vw); }
+  .yt-clip-cols { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 20px; }
   .yt-clip-preview { flex: 0 0 auto; width: min(270px, 34vw); aspect-ratio: 9 / 16; border-radius: 14px; background: var(--yt-ground); }  /* a phone held upright */
-  .yt-clip-choices { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 12px; }
+  .yt-clip-choices { flex: 1 1 280px; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 12px; }
   .yt-clip-choices .yt-seg-item { white-space: nowrap; padding: 0 14px; }
+  .yt-clip-choices .yt-seg--wrap { flex-wrap: wrap; max-width: 100%; }  /* five moods in a narrow window */
   .yt-clip-more { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; padding-top: 12px; border-top: 1px solid var(--yt-line); align-self: stretch; }
   .yt-snap { width: min(900px, 92vw); max-width: none !important; display: flex; flex-direction: column; overflow: hidden !important; }
   .yt-snap > .yt-card-body { display: flex; flex-direction: column; min-height: 0; flex: 1 1 auto; gap: 0; }

@@ -18,7 +18,13 @@ from yaptracker.clip import BEATS, LENGTHS, Clip
 from yaptracker.clip_video import VideoUnavailable
 from yaptracker.snaps import PRESETS, preset_of, remembered, snap_lines, with_preset
 from yaptracker.ui.clip_done import done_screen
-from yaptracker.ui.components import allow_switch, button, set_button_label, switch
+from yaptracker.ui.components import (
+    allow_switch,
+    button,
+    set_button_label,
+    set_switch,
+    switch,
+)
 
 _LENGTHS = {None: "Auto", 15: "15 s", 30: "30 s"}
 _BEATS = {100: "Chill", 120: "Normal", 140: "Fast"}
@@ -41,7 +47,7 @@ def _choices() -> dict:
 def clip_dialog(messages: list, started_at: float | None = 0.0,  # noqa: C901 - a page builder: its handlers need the page's elements (#311)
                 export: Callable | None = None) -> None:  # fmt: skip
     state = {"hide": True, "crew": True, "pick": 0, "busy": False, "done": 0, "frames": 1,
-             "drawn": 0, **_choices()}  # fmt: skip
+             "drawn": 0, "failed": False, **_choices()}  # fmt: skip
     state["mood"] = tiktok.guess_mood(snap_lines(messages, False, False, started_at))
     heroes = [m.hero for m in messages if getattr(m, "hero", None)]
     with ui.dialog() as dialog, ui.element("section").classes("yt-card yt-snap yt-clip"):
@@ -55,12 +61,13 @@ def clip_dialog(messages: list, started_at: float | None = 0.0,  # noqa: C901 - 
                 moods = ui.element("div")
                 caption = ui.label().classes("yt-hint").mark("clip-caption")
                 with ui.element("div").classes("yt-switches"):
-                    switch(
+                    hide_row = switch(
                         "Hide names",
                         True,
                         lambda on: hide(on),
                         hint="TikTok is public. Other players become Player 1, 2, 3...",
-                    ).mark("clip-hide")
+                    )
+                    hide_row.mark("clip-hide")
                 button("More", lambda: more.classes(toggle="yt-hidden"), "quiet").mark("clip-more")
                 more = ui.element("div").classes("yt-clip-more yt-hidden").mark("clip-more-box")
         with ui.element("div").classes("yt-row yt-snap-actions"):
@@ -124,16 +131,19 @@ def clip_dialog(messages: list, started_at: float | None = 0.0,  # noqa: C901 - 
                 ).mark("clip-wordmark")
 
     def choose(key: str, value) -> None:
-        if state["busy"]:
+        if state["busy"]:  # the video is being made from the choices as they were
+            set_switch(hide_row, state["hide"])
+            controls()
             return
-        state[key] = value
+        state[key], state["failed"] = value, False
         config.save_clip_choices({k: state[k] for k in ("seconds", "bpm", "preset", "wordmark")})
         controls()
         if key not in ("mood", "pick"):  # those change the caption, not the pictures
             redraw()
 
     def hide(on: bool) -> None:
-        state["crew"] = on  # with names hidden, you and your crew stay; without, nothing to keep
+        if not state["busy"]:
+            state["crew"] = on  # names hidden: you and your crew stay; shown: nothing to keep
         choose("hide", on)
 
     def redraw() -> None:
@@ -143,9 +153,16 @@ def clip_dialog(messages: list, started_at: float | None = 0.0,  # noqa: C901 - 
     async def draw() -> None:
         state["drawn"] += 1
         mine, wanted = state["drawn"], clip()
-        data = await run.io_bound(wanted.preview)
-        if mine == state["drawn"] and not preview.is_deleted:  # no newer choice since
-            preview.set_source("data:image/webp;base64," + base64.b64encode(data).decode())
+
+        def work() -> bytes | None:
+            with priority.lowest_for_now():  # the game goes first, here too
+                return wanted.preview(stale=lambda: mine != state["drawn"])
+
+        data = await run.io_bound(work)
+        if data is None or mine != state["drawn"] or preview.is_deleted:  # a newer choice
+            return
+        preview.set_source("data:image/webp;base64," + base64.b64encode(data).decode())
+        if not state["busy"] and not state["failed"]:  # never over the progress or an error
             said.set_text(f"{wanted.seconds:.0f} seconds.")
 
     def tell() -> None:
@@ -156,7 +173,7 @@ def clip_dialog(messages: list, started_at: float | None = 0.0,  # noqa: C901 - 
         if state["busy"]:
             return
         wanted = clip()
-        state.update(busy=True, done=0, frames=wanted.frames)
+        state.update(busy=True, failed=False, done=0, frames=wanted.frames)
         make.props("disabled")
         tell()
 
@@ -170,7 +187,7 @@ def clip_dialog(messages: list, started_at: float | None = 0.0,  # noqa: C901 - 
         except Exception as error:  # whatever went wrong: say it, and the button works again
             if not isinstance(error, VideoUnavailable):
                 log.exception("yap clip failed")
-            state["busy"] = False
+            state.update(busy=False, failed=True)
             if not said.is_deleted:
                 make.props(remove="disabled")
                 set_button_label(make, "Try again")

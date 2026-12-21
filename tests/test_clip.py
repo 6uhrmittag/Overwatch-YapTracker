@@ -156,3 +156,17 @@ def test_the_channel_label_sits_on_the_names_line():
     without = Clip(line, plain).cover().crop(name_row)
     assert with_label.tobytes() == without.tobytes()  # the label doesn't float above the name
     assert Clip(line, labelled).cover().tobytes() != Clip(line, plain).cover().tobytes()
+
+
+def test_the_preview_is_the_clip_small_and_stops_when_stale():
+    import io
+
+    from PIL import Image
+
+    clip = Clip(CHAT)
+    with Image.open(io.BytesIO(clip.preview())) as small:
+        assert small.size == (360, 640) and small.n_frames > len(CHAT)
+        assert getattr(small, "is_animated", False)
+    asked = []
+    assert clip.preview(stale=lambda: asked.append(1) or len(asked) > 3) is None
+    assert len(asked) == 4  # gave up at once, not after drawing everything
