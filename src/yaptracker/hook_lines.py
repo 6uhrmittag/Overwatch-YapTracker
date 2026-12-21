@@ -28,6 +28,7 @@ from yaptracker import (
     line_cover,
     paths,
     runtime,
+    video_art,
     yapped,
     yapped_ai,
 )
@@ -94,10 +95,12 @@ def _hero(conn: sqlite3.Connection, match_id: int | None, speaker: str, ts: floa
 
 
 def _covered(src: Sources, cache: dict, line: tuple, label: str | None,
-             keep_own: bool) -> Image.Image | None:  # fmt: skip
-    """The line's picture with the names gone, or None. line: id, ts, speaker, text."""
+             keep_own: bool, hero: str | None = None) -> Image.Image | None:  # fmt: skip
+    """The line's picture with the names gone, or None. line: id, ts, speaker, text. `hero`:
+    the label is this hero, whose own picture the user may have put in the video-art folder."""
     message_id, ts, speaker, text = line
-    key = (message_id, label, keep_own)
+    art = video_art.hero(hero) if hero and label == hero else None
+    key = (message_id, label, keep_own, art)
     if key not in cache:
         cache[key] = None
         try:
@@ -108,7 +111,9 @@ def _covered(src: Sources, cache: dict, line: tuple, label: str | None,
                     hidden.add(speaker.casefold())
                 else:  # kept by its role, as the clip's own card keeps it: Settings may
                     hidden.discard(speaker.casefold())  # spell the name another way
-                cache[key] = line_cover.cover(picture, speaker, text, hidden, label, src.read)
+                badge = video_art.picture(art, 64) if art else None
+                cache[key] = line_cover.cover(picture, speaker, text, hidden, label, src.read,
+                                              badge=badge)  # fmt: skip
         except Exception:  # a broken file, an OCR hiccup: the redrawn line stands in
             log.exception("hook: line picture %s not used", message_id)
     return cache[key]  # type: ignore[no-any-return]
@@ -138,11 +143,10 @@ def for_clip(  # noqa: PLR0913
                 if m.hero or not m.speaker_raw:
                     continue
                 kept = keep and m.role in ("me", "crew")
-                label = None if kept else (
-                    _hero(conn, m.match_id, m.speaker_raw, m.ts) or safe[i].who
-                )  # fmt: skip
+                hero = None if kept else _hero(conn, m.match_id, m.speaker_raw, m.ts)
+                label = None if kept else (hero or safe[i].who)
                 line = (m.id, m.ts, m.speaker_raw, m.text)
-                picture = _covered(src, cache, line, label, keep)
+                picture = _covered(src, cache, line, label, keep, hero)
                 if picture is not None:
                     pictures.append(picture)
         finally:
@@ -203,10 +207,12 @@ def for_year(y: Yapped, crew_shown: bool, src: Sources | None, cache: dict,
         pictures: list[Image.Image] = []
         if src is not None:
             for message_id, ts, speaker, text, role, _channel, match_id, _player in found[:TRIED]:
-                said = label(speaker, role)
+                said, hero = label(speaker, role), None
                 if said is not None and said != "Me":
-                    said = _hero(conn, match_id, speaker, ts) or said
-                picture = _covered(src, cache, (message_id, ts, speaker, text), said, crew_shown)
+                    hero = _hero(conn, match_id, speaker, ts)
+                    said = hero or said
+                picture = _covered(src, cache, (message_id, ts, speaker, text), said, crew_shown,
+                                   hero)  # fmt: skip
                 if picture is not None:
                     pictures.append(picture)
                 if len(pictures) == hook.MOST:

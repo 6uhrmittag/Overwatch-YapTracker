@@ -2,9 +2,9 @@
 
 import numpy as np
 import pytest
-from PIL import ImageColor
+from PIL import Image, ImageColor
 
-from yaptracker.clip import FPS, HEIGHT, SAFE, WIDTH, Clip, plan
+from yaptracker.clip import FPS, HEIGHT, SAFE, WIDTH, Clip, _card, plan
 from yaptracker.snaps import PRESETS, SnapLine, Style
 
 CHAT = [
@@ -187,3 +187,74 @@ def test_a_part_says_which_one_it_is_and_ends_on_the_next_parts_card():
             for box in clip.boxes(frame):
                 assert left <= box[0] < box[2] <= right and top <= box[1] < box[3] <= bottom
         assert all(outside_is_empty(clip, picture) for picture, _ in clip.runs())
+
+
+MAGENTA, GREEN = (255, 0, 255), (0, 255, 0)
+
+
+def has(picture, colour) -> bool:
+    return bool((np.asarray(picture.convert("RGB")) == np.asarray(colour)).all(axis=2).any())
+
+
+def test_the_users_logo_comes_with_the_hold_and_no_card_sits_under_it():
+    logo = Image.new("RGBA", (400, 100), MAGENTA)
+    clip = Clip(CHAT, logo=logo)
+    left, top, right, bottom = SAFE
+    on = clip.frames - FPS
+    for frame in range(clip.frames):
+        found = clip.boxes(frame)
+        for box in found:
+            assert left <= box[0] < box[2] <= right and top <= box[1] < box[3] <= bottom
+        shown = [b for b in found if b[3] - b[1] == 56]  # the logo is 224 x 56
+        assert bool(shown) == (frame >= on)
+        for mark in shown:
+            for box in found:
+                if box is not mark:
+                    assert box[1] >= mark[3] or box[3] <= mark[1] or box[0] >= mark[2] or (
+                        box[2] <= mark[0]), (frame, box)  # fmt: skip
+        assert outside_is_empty(clip, clip.image(frame))
+    assert not has(clip.image(0), MAGENTA)
+    assert not has(clip.image(on - 1), MAGENTA)
+    assert has(clip.cover(), MAGENTA)
+    assert clip._state(on - 1) != clip._state(on)
+    assert any(has(picture, MAGENTA) for picture, _ in clip.runs())  # runs() draws it
+
+
+def test_without_a_logo_nothing_changes():
+    plain, none = Clip(CHAT), Clip(CHAT, logo=None, art=None)
+    assert plain.frames == none.frames
+    for frame in range(plain.frames):
+        assert plain.image(frame).tobytes() == none.image(frame).tobytes()
+        assert plain._state(frame) == none._state(frame)
+    wall = Clip(WALL, logo=Image.new("RGBA", (50, 50), MAGENTA))  # more lines than fit
+    assert all(outside_is_empty(wall, p) for p, _ in wall.runs())
+
+
+def test_a_heros_picture_stands_on_its_own_card_only():
+    art = [None, Image.new("RGBA", (60, 60), GREEN), None, None, None]
+    clip = Clip(CHAT, art=art)
+    plain = Clip(CHAT)
+    assert has(clip.cover(), GREEN) and not has(plain.cover(), GREEN)
+    cards = [c.picture for c in clip._cards]
+    assert [has(c, GREEN) for c in cards] == [False, True, False, False, False]
+    for card, other in zip(cards, plain._cards, strict=True):
+        if not has(card, GREEN):
+            assert card.tobytes() == other.picture.tobytes()
+    green = np.argwhere((np.asarray(cards[1].convert("RGB")) == np.asarray(GREEN)).all(axis=2))
+    assert green[:, 0].max() - green[:, 0].min() + 1 == 44  # 44 px high, top right
+    assert green[:, 1].max() == 820 - 28 - 1
+    empty = Clip(CHAT, art=[None] * 5)
+    for frame in range(plain.frames):
+        assert empty.image(frame).tobytes() == plain.image(frame).tobytes()
+
+
+def test_a_long_name_doesnt_run_under_the_heros_picture():
+    line = SnapLine("team", "w" * 40, "gg")
+    card = _card(line, Style(), art=Image.new("RGBA", (60, 60), GREEN))
+    pixels = np.asarray(card.convert("RGB")).astype(int)
+    green = np.argwhere((pixels == np.asarray(GREEN)).all(axis=2))
+    left, (top, bottom) = green[:, 1].min(), (green[:, 0].min(), green[:, 0].max() + 1)
+    band = pixels[top:bottom, left - 8 : left]  # just left of the picture: card ground only
+    assert (band == band[0, 0]).all()
+    names = pixels[top:bottom, 28 : left - 8]
+    assert (names != band[0, 0]).any()  # and the name is there, to its left

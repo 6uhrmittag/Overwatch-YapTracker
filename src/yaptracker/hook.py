@@ -16,7 +16,7 @@ from functools import cached_property
 
 from PIL import Image, ImageDraw
 
-from yaptracker.clip import FPS, HEIGHT, SAFE, WIDTH, Frames
+from yaptracker.clip import FPS, HEIGHT, SAFE, WIDTH, Frames, placed_logo
 from yaptracker.yapped_clip import _PICTURES
 from yaptracker.yapped_share import ACCENT, NIGHT, TEXT, _rgba, _runs, _width, _wrap
 
@@ -66,7 +66,7 @@ def framed(picture: Image.Image) -> Image.Image:
 class Hooked(Frames):
     """`video` with the hook in front. `lines`: up to three pictures (RGBA), top to bottom:
     `cards()` of line pictures or a clip's own cards. `ground`, `ink`, `accent`: the video's
-    colours."""
+    colours. `logo`: the user's own logo (#833), at the top of the safe zone on every hook frame."""
 
     def __init__(
         self,
@@ -77,11 +77,13 @@ class Hooked(Frames):
         ink: str = TEXT,
         accent: str = ACCENT,
         bpm: int = 120,
+        logo: Image.Image | None = None,
     ) -> None:
         # no bundled font has emoji: they are left out, never drawn as boxes
         self.video, self.text = video, " ".join(_PICTURES.sub(" ", text).split())
         self.ground, self.ink, self.accent = ground, ink, accent
         self.frames = FRAMES + video.frames
+        self._logo = placed_logo(logo) if logo is not None else None  # the user's own (#833)
         self._title, bottom = self._headline()
         self._lines = self._fitted([line.convert("RGBA") for line in lines[:MOST]], bottom)
         beat = round(FPS * 60 / bpm)
@@ -139,6 +141,9 @@ class Hooked(Frames):
     def _base(self) -> Image.Image:
         picture = Image.new("RGB", (WIDTH, HEIGHT), self.ground)
         picture.paste(self._title, (_INNER[0], _TOP), self._title)
+        if self._logo is not None:
+            small, box = self._logo
+            picture.paste(small, box[:2], small)
         return picture
 
     def image(self, frame: int) -> Image.Image:
@@ -167,7 +172,8 @@ class Hooked(Frames):
         if frame >= FRAMES:
             return self.video.boxes(frame - FRAMES)  # type: ignore[attr-defined, no-any-return]
         title = (_INNER[0], _TOP, _INNER[0] + self._title.width, _TOP + self._title.height)
-        return [title] + [
+        logo = [self._logo[1]] if self._logo is not None else []
+        return [title, *logo] + [
             (x, y, x + line.width, y + line.height)
             for (line, x, y), phase in zip(self._lines, self._phases(frame), strict=True)
             if phase

@@ -26,8 +26,9 @@ def covers(monkeypatch, tmp_path):
     """Every line has a picture, and the cover says what it was asked: no OCR in this test."""
     asked: list[dict] = []
 
-    def cover(picture, speaker, text, names, label, read):
-        asked.append({"speaker": speaker, "text": text, "names": set(names), "label": label})
+    def cover(picture, speaker, text, names, label, read, badge=None):
+        asked.append({"speaker": speaker, "text": text, "names": set(names), "label": label,
+                      "badge": badge})  # fmt: skip
         return None if "unsure" in text else Image.new("RGB", (300, 40), (20, 23, 31))
 
     monkeypatch.setattr(line_cover, "cover", cover)
@@ -187,3 +188,23 @@ def test_the_names_come_from_the_database(db, monkeypatch):
     conn = yapped.open_read_only(path)
     assert src.names == frozenset(yapped.names(conn))
     conn.close()
+
+
+def test_a_heros_own_picture_goes_along_with_the_hero_label_only(db, covers, monkeypatch, tmp_path):
+    store, path = db
+    art = tmp_path / "art"
+    (art / "heroes").mkdir(parents=True)
+    Image.new("RGB", (20, 20), (0, 255, 0)).save(art / "heroes" / "mercy.png")
+    monkeypatch.setattr(hook_lines.video_art, "folder", lambda data_dir=None: art)
+    hook_lines.video_art.forget()
+    _, messages = chat(store)
+    hook_lines.for_clip(messages, True, True, Style(), NOW, source(path), {})
+    assert covers[0]["label"] == "Mercy" and covers[0]["badge"] is not None
+    assert covers[0]["badge"].height == 64
+    assert covers[1]["badge"] is None and covers[2]["badge"] is None  # kept names: no label
+    covers.clear()
+    for file in (art / "heroes").iterdir():
+        file.unlink()  # no picture: the plain hero name, as before
+    hook_lines.for_clip(messages, True, True, Style(), NOW, source(path), {})
+    assert covers[0]["label"] == "Mercy" and covers[0]["badge"] is None
+    hook_lines.video_art.forget()

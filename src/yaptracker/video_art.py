@@ -85,5 +85,12 @@ def _load(path: Path, mtime_ns: int, height: int) -> Image.Image | None:
         return None
 
 
+def fitted(picture: Image.Image, high: int, wide: int) -> Image.Image:
+    """The picture resized to fit `high` x `wide`, aspect kept, never made bigger."""
+    scale = min(1.0, high / picture.height, wide / picture.width)
+    size = (max(1, round(picture.width * scale)), max(1, round(picture.height * scale)))
+    return picture.resize(size, Image.Resampling.LANCZOS)
+
+
 def forget() -> None:
     _load.cache_clear()

@@ -137,3 +137,13 @@ def test_a_failing_second_part_leaves_no_folder(tmp_path):
 def test_export_parts_needs_a_clip(tmp_path):
     with pytest.raises(ValueError):
         clip_kit.export_parts([], "chaotic", root=tmp_path)
+
+
+def test_open_folder_opens_it_in_explorer_on_windows_only(monkeypatch, tmp_path):
+    calls = []
+    monkeypatch.setattr(clip_kit.sys, "platform", "win32")
+    assert clip_kit.open_folder(tmp_path / "video-art", calls.append) is True
+    assert calls == [f'explorer "{tmp_path / "video-art"}"']
+    monkeypatch.setattr(clip_kit.sys, "platform", "linux")
+    assert clip_kit.open_folder(tmp_path / "video-art", calls.append) is False
+    assert len(calls) == 1

@@ -9,12 +9,13 @@ kind of frame. Pure: no encoder here (`clip_video.py` writes the file).
 
 import io
 import math
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
 from functools import cached_property
 
 from PIL import Image, ImageDraw
 
+from yaptracker import video_art
 from yaptracker.glyphs import GLYPH
 from yaptracker.snaps import (
     _CHANNELS,
@@ -39,12 +40,26 @@ _FOOT = 60  # the bottom of the safe zone: "made with YapTracker"
 _AREA = (SAFE[0], SAFE[1], SAFE[2], SAFE[3] - _FOOT)  # where the cards live
 _CARD_W = 820  # narrower than the zone: room for the pop and the punchline's shake
 _PAD, _GAP, _EDGE = 28, 18, 20
+_LOGO_HIGH, _LOGO_WIDE, _LOGO_ROOM = (
+    56,
+    420,
+    72,
+)  # the user's logo (#833): its size, the room it takes
+_ART_HIGH, _ART_WIDE = 44, 88  # a hero's picture on a card
 _POP, _PUNCH, _HOLD = 7, 14, FPS  # frames: a card's pop, the punchline's, the hold at the end
 _SHAKE = 8  # pixels, fading out
 _LINE_MAX = 2 * FPS  # no line waits longer than this for the next one, at any tempo
 # Sizes in the snap's units (its fonts are drawn at twice the number): 22 = 44 px on the phone.
 _NAME, _TEXT, _SMALL, _LABEL = 19, 22, 17, 13
 _ROW = {_NAME: 50, _TEXT: 58, _SMALL: 46}
+
+
+def placed_logo(logo: Image.Image) -> tuple[Image.Image, tuple[int, int, int, int]]:
+    """The user's logo as it is drawn (resized, aspect kept) and its box: centred, at the top of
+    the safe zone. The hook and a clip's last picture put it in the same place."""
+    small = video_art.fitted(logo.convert("RGBA"), _LOGO_HIGH, _LOGO_WIDE)
+    left, top = (SAFE[0] + SAFE[2] - small.width) // 2, SAFE[1] + 8
+    return small, (left, top, left + small.width, top + small.height)
 
 
 def plan(count: int, bpm: int = 120, seconds: int | None = None,
@@ -149,11 +164,22 @@ class Clip(Frames):
         bpm: int = 120,
         seconds: int | None = None,
         part: tuple[int, int] | None = None,
+        logo: Image.Image | None = None,
+        art: Sequence[Image.Image | None] | None = None,
     ) -> None:
+        """`logo`, `art`: the user's own pictures (#833): the logo on the last picture, a hero's
+        picture on its line's card (one entry per line)."""
         if not lines:
             raise ValueError("a clip needs at least one line")
         # More than fit: the last line stays, it is the punchline.
-        self.lines = lines if len(lines) <= MAX_LINES else [*lines[: MAX_LINES - 1], lines[-1]]
+        keep = list(range(len(lines)))
+        if len(lines) > MAX_LINES:
+            keep = [*keep[: MAX_LINES - 1], keep[-1]]
+        self.lines = [lines[i] for i in keep]
+        self._art = [art[i] if art and i < len(art) else None for i in keep]
+        self._logo = placed_logo(logo) if logo is not None else None
+        top = SAFE[1] + (_LOGO_ROOM if logo is not None else 0)  # no card under the logo
+        self._area = (_AREA[0], top, _AREA[2], _AREA[3])
         self.style = style or Style()
         self.part = part  # (2, 3): the second of three videos (#811)
         self.more = part is not None and part[0] < part[1]  # it ends on "Part 3 ->"
@@ -169,7 +195,7 @@ class Clip(Frames):
     def _cards(self) -> list[_Card]:
         cards, top = [], 0
         for i, line in enumerate(self.lines):
-            picture = _card(line, self.style, punchline=i == len(self.lines) - 1)
+            picture = _card(line, self.style, punchline=i == len(self.lines) - 1, art=self._art[i])
             cards.append(_Card(picture, top))
             top += picture.height + _GAP
         if self.more and self.part:
@@ -180,7 +206,7 @@ class Clip(Frames):
     def _scrolls(self) -> list[int]:
         """How far the stack has moved up once line i is in: the newest card is always in view.
         A stack that fits stands still, centred."""
-        room = _AREA[3] - _AREA[1]
+        room = self._area[3] - self._area[1]
         last = self._cards[-1]
         height = last.top + last.picture.height
         if height + 2 * _EDGE <= room:
@@ -191,14 +217,18 @@ class Clip(Frames):
         """What moves in this frame: (newest line, its step, ...). Equal states, equal pictures."""
         shown = sum(1 for pop in self.pops if pop <= frame)
         if not shown:
-            return (0, 0)
+            return (0, 0) + self._logo_on(frame)
         newest = shown - 1
         steps = _PUNCH if newest == len(self.lines) - 1 else _POP
-        return (shown, min(frame - self.pops[newest] + 1, steps))
+        return (shown, min(frame - self.pops[newest] + 1, steps)) + self._logo_on(frame)
+
+    def _logo_on(self, frame: int) -> tuple[()] | tuple[bool]:
+        """Part of the state with a logo: it comes with the hold at the end."""
+        return () if self._logo is None else (frame >= self.frames - _HOLD,)
 
     def _placed(self, frame: int) -> list[tuple[Image.Image, int, int]]:
         """The cards in this frame: (picture, x, y) inside the card area."""
-        shown, step = self._state(frame)
+        shown, step = self._state(frame)[:2]
         if not shown:
             return []
         newest, last = shown - 1, len(self.lines) - 1
@@ -207,7 +237,7 @@ class Clip(Frames):
         before = self._scrolls[newest - 1] if newest else self._scrolls[0]
         slide = min(1.0, step / _POP)
         scroll = before + (self._scrolls[newest] - before) * (1 - (1 - slide) ** 3)
-        left = (_AREA[2] - _AREA[0] - _CARD_W) // 2
+        left = (self._area[2] - self._area[0] - _CARD_W) // 2
         placed = []
         for i in range(shown):
             card = self._cards[i]
@@ -234,12 +264,15 @@ class Clip(Frames):
         """Every box drawn in this frame, in the picture's own pixels (for the safe-zone test)."""
         found = []
         for picture, x, y in self._placed(frame):
-            box = (_AREA[0] + x, max(_AREA[1], _AREA[1] + y), _AREA[0] + x + picture.width,
-                   min(_AREA[3], _AREA[1] + y + picture.height))  # fmt: skip
+            area = self._area
+            box = (area[0] + x, max(area[1], area[1] + y), area[0] + x + picture.width,
+                   min(area[3], area[1] + y + picture.height))  # fmt: skip
             if box[1] < box[3]:  # not scrolled out of view
                 found.append(box)
         if self.style.wordmark or self.part:
             found.append(self._foot[1])
+        if self._logo is not None and frame >= self.frames - _HOLD:
+            found.append(self._logo[1])
         return found
 
     @cached_property
@@ -268,10 +301,15 @@ class Clip(Frames):
         """One frame as a picture. The last one is the cover."""
         style = self.style
         picture = Image.new("RGB", (WIDTH, HEIGHT), style.background)
-        area = Image.new("RGB", (_AREA[2] - _AREA[0], _AREA[3] - _AREA[1]), style.background)
-        for card, x, y in self._placed(min(frame, self.frames - 1)):
+        frame = min(frame, self.frames - 1)
+        here = self._area
+        area = Image.new("RGB", (here[2] - here[0], here[3] - here[1]), style.background)
+        for card, x, y in self._placed(frame):
             area.paste(card, (x, y), card)  # what leaves the area is cut off
-        picture.paste(area, _AREA[:2])
+        picture.paste(area, here[:2])
+        if self._logo is not None and frame >= self.frames - _HOLD:
+            small, box = self._logo
+            picture.paste(small, box[:2], small)
         if style.wordmark or self.part:
             foot, box = self._foot
             picture.paste(foot, box[:2])
@@ -295,9 +333,11 @@ def _split(token: str, size: int, weight: int, family: str, width: int) -> list[
     return [*pieces, piece]
 
 
-def _rows(pieces: list[tuple[str, str, int, int]], width: int, family: str) -> list[tuple]:
+def _rows(pieces: list[tuple[str, str, int, int]], width: int, family: str,
+          reserve: int = 0) -> list[tuple]:  # fmt: skip
     """Wrap (text, colour, size, weight) pieces into rows of (size, [(x, kind, what, colour,
-    font, size)]). "\n" starts a new row of its size."""
+    font, size)]). "\n" starts a new row of its size.
+    `reserve`: room the first row leaves free on the right (a hero's picture)."""
     rows: list[tuple[int, list]] = []
     x = 0.0
     for text, colour, size, weight in pieces:
@@ -309,11 +349,13 @@ def _rows(pieces: list[tuple[str, str, int, int]], width: int, family: str) -> l
         for word in _tokens(text):
             emoji = _emoji_code(word)
             chip = word.strip() == GLYPH or emoji is not None
-            parts = [word] if chip else _split(word, size, weight, family, width)
+            room = width - (reserve if len(rows) == 1 else 0)
+            parts = [word] if chip else _split(word, size, weight, family, room)
             for part in parts:
                 runs = [] if chip else _runs(part, size, weight, family)
                 wide = size * 2 + 10 if chip else sum(f.getlength(t) for t, f in runs)
-                if x and x + wide - (0 if chip else runs[-1][1].getlength(" ")) > width:
+                limit = width - (reserve if len(rows) == 1 else 0)
+                if x and x + wide - (0 if chip else runs[-1][1].getlength(" ")) > limit:
                     rows.append((size, []))
                     x = 0.0
                 if emoji:
@@ -349,8 +391,11 @@ def _next_card(number: int, style: Style) -> Image.Image:
     return picture
 
 
-def _card(line: SnapLine, style: Style, punchline: bool = False) -> Image.Image:
-    """One line as a card: who said it (in the channel's colour), the text, its translation."""
+def _card(line: SnapLine, style: Style, punchline: bool = False,
+          art: Image.Image | None = None) -> Image.Image:  # fmt: skip
+    """One line as a card: who said it (in the channel's colour), the text, its translation.
+    `art`: the hero's own picture (#833), top right on the first row, which leaves room for it."""
+    badge = video_art.fitted(art.convert("RGBA"), _ART_HIGH, _ART_WIDE) if art is not None else None
     colour = getattr(style, line.channel) if line.channel in _CHANNELS else style.text
     soft, faint = _mix(style.text, style.card, 0.25), _mix(style.text, style.card, 0.5)
     inner = _CARD_W - 2 * _PAD
@@ -366,7 +411,7 @@ def _card(line: SnapLine, style: Style, punchline: bool = False) -> Image.Image:
     if style.translations and line.translation:
         pieces.append(("\n", "", _SMALL, 0))
         pieces.append((line.translation, soft, _SMALL, 400))
-    rows = _rows(pieces, inner, style.font)
+    rows = _rows(pieces, inner, style.font, badge.width + 12 if badge is not None else 0)
     height = 2 * _PAD + sum(_ROW.get(size, _ROW[_NAME]) for size, _ in rows) - 8
     picture = Image.new("RGBA", (_CARD_W, height), (0, 0, 0, 0))
     draw = ImageDraw.Draw(picture)
@@ -388,4 +433,7 @@ def _card(line: SnapLine, style: Style, punchline: bool = False) -> Image.Image:
                 drop = 16 if own == _LABEL else 0  # the small channel label sits on the name's line
                 draw.text((_PAD + x, y + drop), what, fill=fill, font=font)
         y += tall
+    if badge is not None:
+        top = _PAD - 6 + (_ROW[_NAME] - badge.height) // 2  # on the name's row
+        picture.paste(badge, (_CARD_W - _PAD - badge.width, top), badge)
     return picture

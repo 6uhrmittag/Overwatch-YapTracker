@@ -125,7 +125,7 @@ async def test_choices_are_remembered_but_hide_names_is_not(user: User, store, m
     user.find(marker="clip-hide").click()  # names shown, this once
     user.find(marker="clip-mood-sus").click()
     assert config.clip_choices() == {"seconds": 15, "bpm": 140, "preset": "pastel",
-                                     "wordmark": False, "hook": True}  # fmt: skip
+                                     "wordmark": False, "hook": True, "logo": True}  # fmt: skip
     user.find(marker="clip-make").click()
     await user.should_see("Your clip is ready", retries=300)
     hooked, mood, _, _ = made[0]
@@ -140,7 +140,7 @@ async def test_choices_are_remembered_but_hide_names_is_not(user: User, store, m
 def test_odd_saved_choices_fall_back(tmp_path):
     config.save_clip_choices({"seconds": 99, "bpm": "fast", "preset": "neon", "wordmark": "no"})
     assert clip_dialog._choices() == {"seconds": None, "bpm": 120, "preset": None,
-                                      "wordmark": True, "hook": True}  # fmt: skip
+                                      "wordmark": True, "hook": True, "logo": True}  # fmt: skip
 
 
 async def test_a_failed_video_says_why_and_can_be_tried_again(user: User, store, monkeypatch):
@@ -281,3 +281,45 @@ async def test_the_hook_has_another_text_and_an_off_switch(user: User, store, mo
     clip, _, _, _ = made[0]
     assert isinstance(clip, clip_dialog.Clip)  # the video as it was before hooks
     assert clip_dialog._choices()["hook"] is False  # remembered
+
+
+async def test_the_art_folder_button_opens_the_folder_and_there_is_no_logo_switch_without_a_file(
+    user: User, store, monkeypatch
+):
+    opened: list = []
+    monkeypatch.setattr(clip_dialog.clip_kit, "open_folder", lambda path: opened.append(path))
+    await open_clip(user, store, monkeypatch, [])
+    user.find(marker="clip-more").click()
+    await user.should_see("Put your own logo.png and hero pictures here.")
+    await user.should_not_see(marker="clip-logo")
+    user.find(marker="clip-art-folder").click()
+    assert opened == [paths.data_dir() / "video-art"]
+    assert (paths.data_dir() / "video-art" / "heroes").is_dir()
+
+
+async def test_the_logo_switch_shows_with_a_file_and_is_remembered(user: User, store, monkeypatch):
+    from PIL import Image
+
+    (paths.data_dir() / "video-art").mkdir(parents=True)
+    Image.new("RGBA", (300, 80), (255, 0, 255, 255)).save(paths.data_dir() / "video-art/logo.png")
+    made: list = []
+    await open_clip(user, store, monkeypatch, made)
+    user.find(marker="clip-more").click()
+    (switch,) = user.find(marker="clip-logo").elements
+    assert switch.props["aria-checked"] == "true"  # on once a file exists
+    user.find(marker="clip-make").click()
+    await user.should_see("Your clip is ready", retries=300)
+    hooked, _, _, _ = made[0]
+    assert hooked.video._logo is not None and hooked._logo is not None
+    assert clip_dialog._choices()["logo"] is True
+
+    made.clear()
+    await open_clip(user, store, monkeypatch, made)
+    user.find(marker="clip-more").click()
+    user.find(marker="clip-logo").click()  # off
+    assert config.clip_choices()["logo"] is False
+    user.find(marker="clip-make").click()
+    await user.should_see("Your clip is ready", retries=300)
+    hooked, _, _, _ = made[0]
+    assert hooked.video._logo is None and hooked._logo is None
+    assert clip_dialog._choices()["logo"] is False

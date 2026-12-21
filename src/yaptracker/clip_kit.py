@@ -136,3 +136,11 @@ def show_file(path: Path, run: Callable[..., object] = subprocess.Popen) -> bool
     # together with the switch, and Explorer then opens some other folder.
     run(f'explorer /select,"{path}"')
     return True
+
+
+def open_folder(path: Path, run: Callable[..., object] = subprocess.Popen) -> bool:
+    """The folder opened in Explorer. False where there is no Explorer."""
+    if sys.platform != "win32":
+        return False
+    run(f'explorer "{path}"')  # one string, as in show_file
+    return True
