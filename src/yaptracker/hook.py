@@ -16,7 +16,7 @@ from functools import cached_property
 
 from PIL import Image, ImageDraw
 
-from yaptracker.clip import FPS, HEIGHT, SAFE, WIDTH, Frames, placed_logo
+from yaptracker.clip import FPS, HEIGHT, SAFE, WIDTH, Frames, below_logo, picked_logo
 from yaptracker.yapped_clip import _PICTURES
 from yaptracker.yapped_share import ACCENT, NIGHT, TEXT, _rgba, _runs, _width, _wrap
 
@@ -66,7 +66,8 @@ def framed(picture: Image.Image) -> Image.Image:
 class Hooked(Frames):
     """`video` with the hook in front. `lines`: up to three pictures (RGBA), top to bottom:
     `cards()` of line pictures or a clip's own cards. `ground`, `ink`, `accent`: the video's
-    colours. `logo`: the user's own logo (#833), at the top of the safe zone on every hook frame."""
+    colours. `logo`, `logo_dark`: the user's own logo (#833), at the top of the safe zone on every
+    hook frame; `clip.picked_logo` says which of the two this ground gets."""
 
     def __init__(
         self,
@@ -78,12 +79,16 @@ class Hooked(Frames):
         accent: str = ACCENT,
         bpm: int = 120,
         logo: Image.Image | None = None,
+        logo_dark: Image.Image | None = None,
     ) -> None:
         # no bundled font has emoji: they are left out, never drawn as boxes
         self.video, self.text = video, " ".join(_PICTURES.sub(" ", text).split())
         self.ground, self.ink, self.accent = ground, ink, accent
         self.frames = FRAMES + video.frames
-        self._logo = placed_logo(logo) if logo is not None else None  # the user's own (#833)
+        behind = Image.new("RGB", (WIDTH, HEIGHT), ground)
+        self._logo = picked_logo(logo, logo_dark, behind)  # the user's own (#833)
+        # the text moves down under a logo
+        self._top = _TOP if self._logo is None else max(_TOP, below_logo(self._logo[1]))
         self._title, bottom = self._headline()
         self._lines = self._fitted([line.convert("RGBA") for line in lines[:MOST]], bottom)
         beat = round(FPS * 60 / bpm)
@@ -108,7 +113,7 @@ class Hooked(Frames):
                 x += font.getlength(part)
         draw.rounded_rectangle((wide // 2 - 70, picture.height - 12, wide // 2 + 70,
                                 picture.height - 2), 5, _rgba(self.accent))  # fmt: skip
-        return picture, _TOP + picture.height
+        return picture, self._top + picture.height
 
     def _fitted(self, lines: list[Image.Image], top: int) -> list[tuple[Image.Image, int, int]]:
         """Each line with where it stands: centred, stacked under the text, inside the zone."""
@@ -140,7 +145,7 @@ class Hooked(Frames):
     @cached_property
     def _base(self) -> Image.Image:
         picture = Image.new("RGB", (WIDTH, HEIGHT), self.ground)
-        picture.paste(self._title, (_INNER[0], _TOP), self._title)
+        picture.paste(self._title, (_INNER[0], self._top), self._title)
         if self._logo is not None:
             small, box = self._logo
             picture.paste(small, box[:2], small)
@@ -171,7 +176,8 @@ class Hooked(Frames):
         """Every box drawn in this frame (for the safe-zone test)."""
         if frame >= FRAMES:
             return self.video.boxes(frame - FRAMES)  # type: ignore[attr-defined, no-any-return]
-        title = (_INNER[0], _TOP, _INNER[0] + self._title.width, _TOP + self._title.height)
+        left, top = _INNER[0], self._top
+        title = (left, top, left + self._title.width, top + self._title.height)
         logo = [self._logo[1]] if self._logo is not None else []
         return [title, *logo] + [
             (x, y, x + line.width, y + line.height)

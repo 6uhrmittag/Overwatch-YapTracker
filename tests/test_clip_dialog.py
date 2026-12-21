@@ -291,6 +291,7 @@ async def test_the_art_folder_button_opens_the_folder_and_there_is_no_logo_switc
     await open_clip(user, store, monkeypatch, [])
     user.find(marker="clip-more").click()
     await user.should_see("Put your own logo.png and hero pictures here.")
+    await user.should_see("logo-dark.png is used on light backgrounds.")
     await user.should_not_see(marker="clip-logo")
     user.find(marker="clip-art-folder").click()
     assert opened == [paths.data_dir() / "video-art"]
@@ -341,3 +342,22 @@ async def test_a_logo_put_into_the_folder_while_the_dialog_is_open_shows_up(
     user.find(marker="clip-make").click()
     await user.should_see("Your clip is ready", retries=300)
     assert made[0][0].video._logo is not None
+
+
+async def test_a_dark_logo_alone_brings_the_switch_and_is_drawn(user: User, store, monkeypatch):
+    from PIL import Image
+
+    made: list = []
+    await open_clip(user, store, monkeypatch, made)
+    user.find(marker="clip-more").click()
+    await user.should_not_see(marker="clip-logo")
+    folder = paths.data_dir() / "video-art"
+    folder.mkdir(parents=True, exist_ok=True)
+    Image.new("RGBA", (1200, 623), (255, 0, 255, 255)).save(folder / "logo-dark.png")
+    await user.should_see(marker="clip-logo", retries=300)
+    user.find(marker="clip-make").click()
+    await user.should_see("Your clip is ready", retries=300)
+    hooked, _, _, _ = made[0]
+    for video in (hooked, hooked.video):  # the one file there, on the night ground too
+        small, box = video._logo
+        assert small.size == (440, 228) and small.getpixel((220, 114)) == (255, 0, 255, 255)

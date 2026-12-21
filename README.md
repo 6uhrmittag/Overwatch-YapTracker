@@ -85,7 +85,7 @@ Everything lives in `%LOCALAPPDATA%\YapTracker\data` (**Settings â†’ Your data â
 - `yaptracker.db`: the chat log, your yappers and notes (SQLite)
 - `backups\`: a copy of the database every day (never during a match) and before every update of its format; the last 7 days plus one per week for 4 weeks
 - `lines\`: the picture of every chat line, so emoji and icons OCR can't spell are kept (switch off in Settings if disk space is tight)
-- `video-art\`: optional, your own `logo.png` and `heroes\<hero>.png` for videos; YapTracker ships none and never sends them anywhere
+- `video-art\`: optional, your own `logo.png` (and `logo-dark.png` for light backgrounds) and `heroes\<hero>.png` for videos; YapTracker ships none and never sends them anywhere
 - `debug\`: chat moments YapTracker found hard, kept 14 days and 1 GB at most, to make reading better later (switch off in Settings)
 - `logs\`: what the app did, for when something goes wrong
 

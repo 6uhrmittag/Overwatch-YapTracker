@@ -7,7 +7,7 @@ from PIL import Image, ImageColor, ImageDraw
 from yaptracker import hook
 from yaptracker.clip import FPS, SAFE, Clip
 from yaptracker.hook import FRAMES, Hooked
-from yaptracker.snaps import SnapLine
+from yaptracker.snaps import PRESETS, SnapLine
 from yaptracker.yapped_clip import Scene, YappedClip
 from yaptracker.yapped_share import NIGHT, _font
 
@@ -50,7 +50,7 @@ def test_the_video_follows_unchanged():
     assert sum(1 for _ in hooked.bgrx()) == hooked.frames
 
 
-@pytest.mark.parametrize(
+HOOKS = pytest.mark.parametrize(
     "text,lines",
     [
         (TEXT, LINES),
@@ -62,11 +62,20 @@ def test_the_video_follows_unchanged():
         (TEXT, [hook.framed(line("tall", 200, 400))] * 3),
     ],
 )
-def test_nothing_of_the_hook_leaves_the_safe_zone(text, lines):
-    hooked = Hooked(Clip(CHAT), text, lines)
+
+
+@pytest.mark.parametrize("logo_size", [None, (1200, 623), (1200, 200)],
+                         ids=["no-logo", "stacked", "wide"])  # fmt: skip
+@HOOKS
+def test_nothing_of_the_hook_leaves_the_safe_zone(text, lines, logo_size):
+    logo = Image.new("RGBA", logo_size, (255, 0, 255)) if logo_size else None
+    hooked = Hooked(Clip(CHAT, logo=logo), text, lines, logo=logo)
     left, top, right, bottom = SAFE
+    seen = set()
     for frame in range(FRAMES):
-        assert outside_is_ground(hooked.image(frame)), frame
+        if (state := hooked._state(frame)) not in seen:  # still frames are one picture
+            seen.add(state)
+            assert outside_is_ground(hooked.image(frame)), frame
         for box in hooked.boxes(frame):
             assert left <= box[0] and top <= box[1] and box[2] <= right and box[3] <= bottom
     assert hooked.boxes(FRAMES)  # the video's own boxes from here on
@@ -124,14 +133,21 @@ def box_of(color: tuple[int, int, int], picture: Image.Image) -> tuple[int, int,
     return int(xs.min()), int(ys.min()), int(xs.max()) + 1, int(ys.max()) + 1
 
 
-@pytest.mark.parametrize("size", [(400, 100), (100, 400), (30, 20)], ids=["wide", "tall", "tiny"])
+@pytest.mark.parametrize(
+    "size",
+    [(1200, 623), (1200, 200), (100, 400), (30, 20)],
+    ids=["stacked", "wide", "tall", "tiny"],
+)
 def test_the_users_logo_stands_at_the_top_from_the_first_frame(size):
     magenta = (255, 0, 255)
     hooked = Hooked(Clip(CHAT), TEXT, LINES, logo=Image.new("RGBA", size, magenta))
     found = box_of(magenta, hooked.image(0))
     assert found is not None
     left, top, right, bottom = found
-    assert bottom - top <= 56 and right - left <= 420
+    assert bottom - top <= 230 and right - left <= 440
+    assert bottom - top == 230 or right - left == 440  # fitted into the box, small ones too
+    if size[0] > size[1] * 1.5:
+        assert right - left >= 400
     assert top == SAFE[1] + 8 and abs((left + right) / 2 - (SAFE[0] + SAFE[2]) / 2) <= 1
     assert found in [tuple(b) for b in hooked.boxes(0)] or any(
         b[0] <= left and b[1] <= top and b[2] >= right and b[3] >= bottom for b in hooked.boxes(0)
@@ -139,6 +155,27 @@ def test_the_users_logo_stands_at_the_top_from_the_first_frame(size):
     title_top = min(b[1] for b in hooked.boxes(0) if b[1] > bottom)
     assert title_top >= bottom  # the headline starts under it
     assert box_of(magenta, hooked.image(FRAMES)) is None  # the video itself has none
+
+
+@pytest.mark.parametrize("with_logo", [True, False])
+def test_three_lines_still_fit_under_a_stacked_logo(with_logo):
+    logo = Image.new("RGBA", (1200, 623), (255, 0, 255)) if with_logo else None
+    hooked = Hooked(Clip(CHAT), TEXT, LINES, logo=logo)
+    assert len(hooked.boxes(FRAMES - 1)) == 1 + 3 + with_logo
+
+
+def test_the_hook_picks_its_logo_by_its_own_ground():
+    magenta, green = (255, 0, 255), (0, 255, 0)
+    light = Image.new("RGBA", (1200, 623), magenta)
+    dark = Image.new("RGBA", (1200, 623), green)
+    pink = PRESETS["pastel"][1]
+    video = Clip(CHAT, logo=light, logo_dark=dark)  # a night clip behind a pink hook
+    hooked = Hooked(video, TEXT, LINES, pink.background, pink.text, pink.accent,
+                    logo=light, logo_dark=dark)  # fmt: skip
+    assert box_of(green, hooked.image(0)) and not box_of(magenta, hooked.image(0))
+    assert box_of(magenta, hooked.cover()) and not box_of(green, hooked.cover())
+    only = Hooked(video, TEXT, LINES, logo_dark=dark)  # one file: also on the night ground
+    assert box_of(green, only.image(0))
 
 
 def test_a_logo_keeps_the_hook_inside_the_safe_zone():
