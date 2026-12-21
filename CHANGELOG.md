@@ -4,6 +4,12 @@ What changed in YapTracker, newest first, in plain words. Every merge is a pre-r
 
 ## v1.4: on the way to v1.4.0
 
+### 2026-12-21 · TikTok kit: the post kit (#792)
+- Behind the scenes: a finished yap clip gets its own folder in Videos\YapTracker with the video, a cover picture, a caption with hashtags and sound ideas, and a done screen with three buttons: Copy caption, Open TikTok, Show file. You'll see it once clips can be made.
+
+### 2026-12-21 · Yap clips: the video file (#788)
+- Behind the scenes: YapTracker can now write a video file phones and TikTok take as it is (H.264, 30 frames a second), with the encoder Windows already has. The button for it comes next.
+
 ### 2026-12-21 · Yap clips: the frames (#787)
 - Behind the scenes: your picked lines as a vertical video picture by picture: cards pop in on the beat, the last one lands as the punchline, and nothing sits under TikTok's buttons. The button for it comes next.
 
