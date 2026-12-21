@@ -4,6 +4,8 @@ The preview plays at once and loops; it is the video's own pictures, small. Thre
 view (Length, Mood, Hide names), the rest under More. More lines than one video holds become
 parts (#790): "Part 1/3", cut where the chat pauses, each ending on the next part's card.
 Length, beat and look are remembered.
+Every video starts with a hook (#826): 2.5 s that say what this is, with the clip's first
+lines as their real pictures, names covered. Under More: off, or another text.
 Hide names is not: it starts ON here every time, with you and your crew kept, because a clip
 goes to a public place. (Snaps start with names shown, #366: they mostly go to friends.)
 """
@@ -15,9 +17,10 @@ from dataclasses import replace
 
 from nicegui import run, ui
 
-from yaptracker import chat_colours, clip_kit, clip_parts, config, priority, tiktok
-from yaptracker.clip import BEATS, Clip
+from yaptracker import chat_colours, clip_kit, clip_parts, config, hook_lines, priority, tiktok
+from yaptracker.clip import BEATS, Clip, Frames
 from yaptracker.clip_video import VideoUnavailable
+from yaptracker.hook import Hooked
 from yaptracker.snaps import MAX_LINES, PRESETS, preset_of, remembered, snap_lines, with_preset
 from yaptracker.ui.clip_done import done_screen
 from yaptracker.ui.components import (
@@ -44,13 +47,14 @@ def _choices() -> dict:
         "bpm": saved.get("bpm") if saved.get("bpm") in BEATS else 120,
         "preset": saved.get("preset") if saved.get("preset") in PRESETS else None,
         "wordmark": saved.get("wordmark") is not False,
+        "hook": saved.get("hook") is not False,
     }
 
 
 def clip_dialog(messages: list, started_at: float | None = 0.0,  # noqa: C901 - a page builder: its handlers need the page's elements (#311)
                 export: Callable | None = None) -> None:  # fmt: skip
     state = {"hide": True, "crew": True, "pick": 0, "busy": False, "done": 0, "frames": 1,
-             "drawn": 0, "failed": False, **_choices()}  # fmt: skip
+             "drawn": 0, "failed": False, "hookpick": 0, "cache": {}, **_choices()}  # fmt: skip
     state["mood"] = tiktok.guess_mood(snap_lines(messages, False, False, started_at))
     heroes = [m.hero for m in messages if getattr(m, "hero", None)]
     with ui.dialog() as dialog, ui.element("section").classes("yt-card yt-snap yt-clip"):
@@ -112,6 +116,25 @@ def clip_dialog(messages: list, started_at: float | None = 0.0,  # noqa: C901 - 
             for n, part in enumerate(parts, 1)
         ]
 
+    def hooked(made: list[Clip], chosen: dict) -> list[Frames]:
+        """The hook in front of the video, or of part 1. Blocks (it reads line pictures):
+        from the worker only, with the choices as they were when it was asked for."""
+        if not chosen["hook"]:
+            return list(made)
+        look = made[0].style
+        try:
+            lines = hook_lines.for_clip(
+                messages, chosen["hide"], chosen["crew"], look, started_at,
+                hook_lines.sources(), state["cache"],
+            )  # fmt: skip
+        except Exception:  # the hook's lines are a nicety: the text alone still says it
+            log.exception("yap clip: no lines for the hook")
+            lines = []
+        text = tiktok.hook(chosen["mood"], chosen["hookpick"])
+        first = Hooked(made[0], text, lines, look.background, look.text, look.accent,
+                       chosen["bpm"])  # fmt: skip
+        return [first, *made[1:]]
+
     def controls() -> None:
         segment(lengths, _LENGTHS, state["seconds"], lambda v: choose("seconds", v), "length")
         segment(moods, tiktok.moods(), state["mood"], lambda v: choose("mood", v), "mood")
@@ -127,7 +150,18 @@ def clip_dialog(messages: list, started_at: float | None = 0.0,  # noqa: C901 - 
             button("Another caption", lambda: choose("pick", state["pick"] + 1), "quiet").mark(
                 "clip-another"
             )
+            if state["hook"]:
+                said_hook = tiktok.hook(state["mood"], state["hookpick"])
+                ui.label(f"Hook: {said_hook}").classes("yt-hint").mark("clip-hook-text")
+                button("Another hook", lambda: choose("hookpick", state["hookpick"] + 1),
+                       "quiet").mark("clip-hook-another")  # fmt: skip
             with ui.element("div").classes("yt-switches"):
+                switch(
+                    "Start with a hook",
+                    state["hook"],
+                    lambda on: choose("hook", on),
+                    hint="The first 2.5 seconds say what this is. TikTok decides that fast.",
+                ).mark("clip-hook")
                 crew = switch(
                     "Keep me & my crew",
                     state["crew"],
@@ -148,9 +182,12 @@ def clip_dialog(messages: list, started_at: float | None = 0.0,  # noqa: C901 - 
             controls()
             return
         state[key], state["failed"] = value, False
-        config.save_clip_choices({k: state[k] for k in ("seconds", "bpm", "preset", "wordmark")})
+        config.save_clip_choices(
+            {k: state[k] for k in ("seconds", "bpm", "preset", "wordmark", "hook")}
+        )
         controls()
-        if key not in ("mood", "pick"):  # those change the caption, not the pictures
+        # the caption changes no picture; the mood does when the hook says it
+        if key != "pick" and (key != "mood" or state["hook"]):
             redraw()
 
     def hide(on: bool) -> None:
@@ -164,21 +201,23 @@ def clip_dialog(messages: list, started_at: float | None = 0.0,  # noqa: C901 - 
 
     async def draw() -> None:
         state["drawn"] += 1
-        mine, made = state["drawn"], clips()
-        wanted = made[0]  # the preview plays part 1
+        mine, plain, chosen = state["drawn"], clips(), dict(state)
 
-        def work() -> bytes | None:
+        def work() -> tuple[bytes | None, list[float]]:
             with priority.lowest_for_now():  # the game goes first, here too
-                return wanted.preview(stale=lambda: mine != state["drawn"])
+                made = hooked(plain, chosen)
+                # the preview plays part 1
+                data = made[0].preview(stale=lambda: mine != state["drawn"])
+                return data, [part.seconds for part in made]
 
-        data = await run.io_bound(work)
-        if data is None or mine != state["drawn"] or preview.is_deleted:  # a newer choice
-            return
+        drawn = await run.io_bound(work)  # None: the app is closing
+        if drawn is None or drawn[0] is None or mine != state["drawn"] or preview.is_deleted:
+            return  # a newer choice
+        data, seconds = drawn
         preview.set_source("data:image/webp;base64," + base64.b64encode(data).decode())
         if not state["busy"] and not state["failed"]:  # never over the progress or an error
-            longest = max(part.seconds for part in made)
-            parts = f"{len(made)} parts, up to {longest:.0f} seconds each. This is part 1."
-            said.set_text(f"{wanted.seconds:.0f} seconds." if len(made) == 1 else parts)
+            parts = f"{len(seconds)} parts, up to {max(seconds):.0f} seconds each. This is part 1."
+            said.set_text(f"{seconds[0]:.0f} seconds." if len(seconds) == 1 else parts)
 
     def tell() -> None:
         if state["busy"] and not said.is_deleted:
@@ -187,13 +226,15 @@ def clip_dialog(messages: list, started_at: float | None = 0.0,  # noqa: C901 - 
     async def start() -> None:
         if state["busy"]:
             return
-        wanted = clips()
-        state.update(busy=True, failed=False, done=0, frames=sum(c.frames for c in wanted))
+        plain, chosen = clips(), dict(state)
+        state.update(busy=True, failed=False, done=0, frames=sum(c.frames for c in plain))
         make.props("disabled")
         tell()
 
         def work():
             with priority.lowest_for_now():  # the game goes first
+                wanted = hooked(plain, chosen)
+                state["frames"] = sum(part.frames for part in wanted)
                 heard = {"progress": lambda done: state.update(done=done)}
                 if len(wanted) > 1:  # `export` is a single video's door; parts have their own
                     return clip_kit.export_parts(wanted, state["mood"], heroes, state["pick"],
