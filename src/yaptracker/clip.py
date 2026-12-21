@@ -1,21 +1,24 @@
 """A yap clip's frames (#787): the picked lines as a vertical video, drawn with Pillow.
 
-1080x1920 for a phone held upright. Each line is a card that pops in on the beat, the last one
-lands harder (the punchline), then the picture holds for a second. Same colours, fonts and
-switches as the yap snap (`snaps.Style`), so a clip looks like its snap. Everything drawn stays
-inside the part of the screen TikTok, Reels and Shorts leave free (`SAFE`); a test checks every
-kind of frame. Pure: no encoder here (`clip_video.py` writes the file).
+1080x1920 for a phone held upright. Each line is a big bubble (`bubbles.py`, #841) that pops in
+on the beat, the last one lands harder (the punchline), then the picture holds for a second.
+The bubbles stand as one stack in the middle of the room they have, on the look's ground with
+its soft colour blobs. Same colours and font as the yap snap (`snaps.Style`), so a clip looks
+like its snap. Everything drawn stays inside the part of the screen TikTok, Reels and Shorts
+leave free (`SAFE`); a test checks every frame. Pure: no encoder here (`clip_video.py` writes
+the file).
 """
 
 import io
 import math
+import re
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
-from functools import cached_property
+from functools import cached_property, lru_cache
 
 from PIL import Image, ImageDraw, ImageStat
 
-from yaptracker import video_art
+from yaptracker import bubbles, video_art
 from yaptracker.glyphs import GLYPH
 from yaptracker.snaps import (
     _CHANNELS,
@@ -37,14 +40,21 @@ BEATS = (100, 120, 140)  # beats a minute; a line pops in on a beat
 LENGTHS = (None, 15, 30)  # seconds; None = as long as the lines need
 
 _FOOT = 60  # the bottom of the safe zone: "made with YapTracker"
-_AREA = (SAFE[0], SAFE[1], SAFE[2], SAFE[3] - _FOOT)  # where the cards live
-_CARD_W = 820  # narrower than the zone: room for the pop and the punchline's shake
-_PAD, _GAP, _EDGE = 28, 18, 20
+_AREA = (SAFE[0], SAFE[1], SAFE[2], SAFE[3] - _FOOT)  # where the bubbles live
+_SHAKE = 8  # pixels, fading out
+# A line with its avatar is at most this wide: at the punchline's biggest, shaken as far as it
+# goes, it still ends inside the safe zone (2 px spare for the rounding).
+_UNIT_W = int((SAFE[2] - SAFE[0] - 2 * _SHAKE - 2) / bubbles.PEAK) // 2 * 2
+_GAP, _EDGE = 24, 24  # between two lines; under the newest one when the stack scrolls
+_EASE, _FADE = 8, 2  # frames: the stack moving to its new place; a new line fading in
+_VEIL, _VEILED = 120, 32  # a line cut at the area's top fades over this much; cut this far: all on
+_NUMBERED = re.compile(r"Player (\d+)")  # as `snaps.snap_lines` names a hidden player
+_CARD_W, _PAD = 820, 28  # `_card`, the look before the bubbles: the hook's redrawn lines (#844)
 LOGO_HIGH, LOGO_WIDE = 230, 440  # the box the user's logo (#833) is fitted into (#840)
 _LOGO_TOP, _LOGO_GAP = 8, 16  # above the logo (from the safe zone's top) and under it
 _ART_HIGH, _ART_WIDE = 44, 88  # a hero's picture on a card
-_POP, _PUNCH, _HOLD = 7, 14, FPS  # frames: a card's pop, the punchline's, the hold at the end
-_SHAKE = 8  # pixels, fading out
+# frames: a line's pop, the punchline's, the hold at the end
+_POP, _PUNCH, _HOLD = bubbles.POP, bubbles.PUNCH, FPS
 _LINE_MAX = 2 * FPS  # no line waits longer than this for the next one, at any tempo
 # Sizes in the snap's units (its fonts are drawn at twice the number): 22 = 44 px on the phone.
 _NAME, _TEXT, _SMALL, _LABEL = 19, 22, 17, 13
@@ -100,8 +110,38 @@ def plan(count: int, bpm: int = 120, seconds: int | None = None,
 
 
 def _back(p: float) -> float:
-    """Ease out with a small overshoot: 0 -> about 1.1 -> 1."""
+    """Ease out with a small overshoot: 0 -> about 1.1 -> 1. (YAPPED's video pops with it.)"""
     return 1 + 2.70158 * (p - 1) ** 3 + 1.70158 * (p - 1) ** 2
+
+
+@lru_cache(maxsize=4)
+def _blobs(style: Style) -> Image.Image:
+    """The ground of every clip in this look: drawn once, shared (parts!), never drawn on."""
+    return bubbles.ground(style, (WIDTH, HEIGHT))
+
+
+@lru_cache(maxsize=64)
+def _veil(wide: int, high: int, level: int) -> Image.Image:
+    """The mask that lays the ground back over the top of the area: all of it at the very top,
+    nothing `high` px down. `level`: how much of that, in eighths. The last few rows of a line
+    that is nearly gone go altogether: no hairline is left standing."""
+    more = max(1.0, _VEILED / high)
+    column = Image.new("L", (1, high))
+    column.putdata([round(255 * level / 8 * min(1.0, more * (1 - y / high))) for y in range(high)])
+    return column.resize((wide, high))
+
+
+def _badge(who: str) -> str:
+    """What stands in the avatar of someone without a picture: the number of "Player 2", "ME"
+    for "Me" (the two names `snaps.snap_lines` gives hidden people), else the name's
+    initials, two at most. Never a face: only the caller knows whose hero is whose."""
+    numbered = _NUMBERED.fullmatch(who.strip())
+    if numbered:
+        return numbered[1]
+    if who.strip().casefold() == "me":
+        return "ME"
+    words = [word for word in re.split(r"[\W_]+", who) if word] or who.split()
+    return "".join(word[0] for word in words[:2]).upper()
 
 
 class Frames:
@@ -165,9 +205,10 @@ class Frames:
 
 
 @dataclass(frozen=True)
-class _Card:
-    picture: Image.Image  # RGBA, _CARD_W wide
-    top: int  # in the stack of cards
+class _Unit:
+    picture: Image.Image  # RGBA, at most _UNIT_W wide
+    top: int  # in the stack
+    made: bubbles.Bubble | None = None  # where its bubble and avatar are; None: the part card
 
 
 class Clip(Frames):
@@ -185,8 +226,8 @@ class Clip(Frames):
         logo_dark: Image.Image | None = None,
     ) -> None:
         """`logo`, `logo_dark`, `art`: the user's own pictures (#833): the logo on the last
-        picture (`picked_logo` says which), a hero's picture on its line's card (one entry per
-        line)."""
+        picture (`picked_logo` says which), a hero's picture as its line's avatar (one entry
+        per line; a line without one gets a number or initials, never a face)."""
         if not lines:
             raise ValueError("a clip needs at least one line")
         # More than fit: the last line stays, it is the punchline.
@@ -196,9 +237,10 @@ class Clip(Frames):
         self.lines = [lines[i] for i in keep]
         self._art = [art[i] if art and i < len(art) else None for i in keep]
         self.style = style or Style()
-        ground = Image.new("RGB", (WIDTH, HEIGHT), self.style.background)
-        self._logo = picked_logo(logo, logo_dark, ground)
-        top = SAFE[1] if self._logo is None else below_logo(self._logo[1])  # no card under it
+        self._logo = None  # the ground is only drawn here when a logo asks what it stands on
+        if logo is not None or logo_dark is not None:
+            self._logo = picked_logo(logo, logo_dark, self._ground)
+        top = SAFE[1] if self._logo is None else below_logo(self._logo[1])  # no line under it
         self._area = (_AREA[0], top, _AREA[2], _AREA[3])
         self.part = part  # (2, 3): the second of three videos (#811)
         self.more = part is not None and part[0] < part[1]  # it ends on "Part 3 ->"
@@ -211,83 +253,112 @@ class Clip(Frames):
             self.frames = max(self.frames, pops[-1] + _POP + _HOLD)
 
     @cached_property
-    def _cards(self) -> list[_Card]:
-        cards, top = [], 0
+    def _ground(self) -> Image.Image:
+        return _blobs(self.style)
+
+    @cached_property
+    def _units(self) -> list[_Unit]:
+        """Every line as a bubble with its avatar and label, stacked; then the part card."""
+        units, top, last = [], 0, len(self.lines) - 1
+        # One line alone, at the punchline's biggest and shaken, still fits the room whole
+        # (under the tallest logo that leaves 881 px); a longer one ends with an ellipsis.
+        room = self._area[3] - self._area[1]
+        most = int((room - 2 * (_EDGE + _SHAKE)) / bubbles.PEAK)
         for i, line in enumerate(self.lines):
-            picture = _card(line, self.style, punchline=i == len(self.lines) - 1, art=self._art[i])
-            cards.append(_Card(picture, top))
-            top += picture.height + _GAP
+            named = line.channel != "system" and bool(line.who)
+            made = bubbles.bubble(line, self.style, _UNIT_W, punchline=i == last,
+                                  avatar=self._art[i] if named else None,
+                                  badge=_badge(line.who) if named else "",
+                                  max_high=most)  # fmt: skip
+            units.append(_Unit(made.picture, top, made))
+            top += made.picture.height + _GAP
         if self.more and self.part:
-            cards.append(_Card(_next_card(self.part[0] + 1, self.style), top + _GAP))
-        return cards
+            units.append(_Unit(_next_card(self.part[0] + 1, self.style), top + _GAP))
+        return units
 
     @cached_property
     def _scrolls(self) -> list[int]:
-        """How far the stack has moved up once line i is in: the newest card is always in view.
-        A stack that fits stands still, centred."""
+        """How far the stack has moved up once line i is in. The lines so far stand in the
+        middle of the room; once they are taller than it the newest one stands at its bottom,
+        with room for its pop, and the oldest leave at the top."""
         room = self._area[3] - self._area[1]
-        last = self._cards[-1]
-        height = last.top + last.picture.height
-        if height + 2 * _EDGE <= room:
-            return [-(room - height) // 2] * len(self._cards)
-        return [max(-_EDGE, c.top + c.picture.height + _EDGE - room) for c in self._cards]
+        scrolls, last = [], len(self.lines) - 1
+        for i, unit in enumerate(self._units):
+            high = unit.picture.height
+            peak = bubbles.PEAK if i == last else bubbles.POP_PEAK
+            spare = _EDGE + math.ceil(high * (peak - 1) / 2) + (_SHAKE if i == last else 0)
+            height = unit.top + high
+            scrolls.append(max(-((room - height) // 2), height + spare - room))
+        return scrolls
 
     def _state(self, frame: int) -> tuple:
-        """What moves in this frame: (newest line, its step, ...). Equal states, equal pictures."""
+        """What moves in this frame: (lines shown, the newest one's step, ...). Step 0 is the
+        frame it appears in; it counts until the pop is over and the stack has stopped moving,
+        whichever takes longer. Equal states, equal pictures."""
         shown = sum(1 for pop in self.pops if pop <= frame)
         if not shown:
             return (0, 0) + self._logo_on(frame)
         newest = shown - 1
-        steps = _PUNCH if newest == len(self.lines) - 1 else _POP
-        return (shown, min(frame - self.pops[newest] + 1, steps)) + self._logo_on(frame)
+        steps = max(_PUNCH if newest == len(self.lines) - 1 else _POP, _EASE - 1)
+        return (shown, min(frame - self.pops[newest], steps)) + self._logo_on(frame)
 
     def _logo_on(self, frame: int) -> tuple[()] | tuple[bool]:
         """Part of the state with a logo: it comes with the hold at the end."""
         return () if self._logo is None else (frame >= self.frames - _HOLD,)
 
-    def _placed(self, frame: int) -> list[tuple[Image.Image, int, int]]:
-        """The cards in this frame: (picture, x, y) inside the card area."""
+    def _scroll(self, shown: int, step: int) -> float:
+        """How far up the stack is, `step` frames after the newest of `shown` lines came."""
+        newest = shown - 1
+        before = self._scrolls[newest - 1] if newest else self._scrolls[0]
+        slide = min(1.0, (step + 1) / _EASE)  # it moves from the first frame on
+        return before + (self._scrolls[newest] - before) * (1 - (1 - slide) ** 3)
+
+    def _placed(self, frame: int) -> list[tuple[int, Image.Image, int, int]]:
+        """The lines in this frame: (which, picture, x, y) inside the area. The stack eases to
+        its new place while the newest line pops in, scaled about its own middle (the avatar
+        stays on its bubble)."""
         shown, step = self._state(frame)[:2]
         if not shown:
             return []
         newest, last = shown - 1, len(self.lines) - 1
-        steps = _PUNCH if newest == last else _POP
-        p = step / steps
-        before = self._scrolls[newest - 1] if newest else self._scrolls[0]
-        slide = min(1.0, step / _POP)
-        scroll = before + (self._scrolls[newest] - before) * (1 - (1 - slide) ** 3)
-        left = (self._area[2] - self._area[0] - _CARD_W) // 2
+        scroll = self._scroll(shown, step)
+        left = (self._area[2] - self._area[0] - _UNIT_W) // 2
+        room = self._area[3] - self._area[1]
         placed = []
         for i in range(shown):
-            card = self._cards[i]
-            picture, x, y = card.picture, left, round(card.top - scroll)
-            if y + picture.height <= 0:
-                continue  # scrolled out of view
-            if i == newest and p < 1:
-                low = 0.7 if newest == last else 0.86
-                size = low + (1 - low) * _back(p)
-                w, h = round(picture.width * size), round(picture.height * size)
-                x += (picture.width - w) // 2
-                y += (picture.height - h) // 2
-                picture = picture.resize((w, h), Image.Resampling.BILINEAR)
-                if p < 0.4:  # fades in while it grows
-                    alpha = picture.getchannel("A").point(lambda v, a=p / 0.4: int(v * a))
+            unit = self._units[i]
+            picture, x, y = unit.picture, left, round(unit.top - scroll)
+            if i == newest:
+                size = bubbles.punch(step) if newest == last else bubbles.pop(step)
+                if size != 1.0:
+                    w = max(1, round(picture.width * size))
+                    h = max(1, round(picture.height * size))
+                    x += (picture.width - w) // 2
+                    y += (picture.height - h) // 2
+                    picture = picture.resize((w, h), Image.Resampling.BILINEAR)
+                if step < _FADE:  # fades in while it grows
+                    alpha = picture.getchannel("A").point(
+                        lambda v, a=(step + 1) / (_FADE + 1): int(v * a)
+                    )
+                    picture = picture.copy()
                     picture.putalpha(alpha)
-                if newest == last:  # the punchline shakes, less and less
+                if newest == last and step < _PUNCH:  # the punchline shakes, less and less
+                    p = step / _PUNCH
                     x += round(_SHAKE * math.sin(p * 6 * math.pi) * (1 - p))
                     y += round(_SHAKE * 0.6 * math.sin(p * 8 * math.pi) * (1 - p))
-            placed.append((picture, x, y))
+            if y + picture.height <= 0 or y >= room:
+                continue  # scrolled out of view
+            placed.append((i, picture, x, y))
         return placed
 
     def boxes(self, frame: int) -> list[tuple[int, int, int, int]]:
-        """Every box drawn in this frame, in the picture's own pixels (for the safe-zone test)."""
+        """Every box drawn in this frame, in the picture's own pixels (for the safe-zone test):
+        each line as big as it is right now, cut where it leaves the area."""
         found = []
-        for picture, x, y in self._placed(frame):
-            area = self._area
-            box = (area[0] + x, max(area[1], area[1] + y), area[0] + x + picture.width,
-                   min(area[3], area[1] + y + picture.height))  # fmt: skip
-            if box[1] < box[3]:  # not scrolled out of view
-                found.append(box)
+        area = self._area
+        for _, picture, x, y in self._placed(frame):
+            found.append((area[0] + x, max(area[1], area[1] + y), area[0] + x + picture.width,
+                          min(area[3], area[1] + y + picture.height)))  # fmt: skip
         if self.style.wordmark or self.part:
             found.append(self._foot[1])
         if self._logo is not None and frame >= self.frames - _HOLD:
@@ -297,41 +368,57 @@ class Clip(Frames):
     @cached_property
     def _foot(self) -> tuple[Image.Image, tuple[int, int, int, int]]:
         """ "made with YAPTRACKER", small, centred along the bottom of the safe zone; before it
-        which part this is ("Part 1/3"), also with the wordmark off."""
+        which part this is ("Part 1/3"), also with the wordmark off. See-through around the
+        letters: the ground's colours go on behind it."""
         style = self.style
         said = f"Part {self.part[0]}/{self.part[1]}" if self.part else ""
         if style.wordmark:
             said += " \u00b7 made with " if said else "made with "
-        small, mark = _runs(said, 13, 600, style.font), "YAPTRACKER" if style.wordmark else ""
+        small, mark = _runs(said, 13, 700, style.font), "YAPTRACKER" if style.wordmark else ""
         font = _font("barlow-condensed-800-italic-latin.woff2", 17)
         lead = sum(f.getlength(piece) for piece, f in small)
         width, height = math.ceil(lead + font.getlength(mark)) + 8, 48
-        picture = Image.new("RGB", (width, height), style.background)
-        draw, x = ImageDraw.Draw(picture), 0.0
+        words, name = Image.new("L", (width, height), 0), Image.new("L", (width, height), 0)
+        draw, x = ImageDraw.Draw(words), 0.0
         for piece, f in small:
-            draw.text((x, 12), piece, fill=_mix(style.text, style.background, 0.45), font=f)
+            draw.text((x, 12), piece, fill=255, font=f)
             x += f.getlength(piece)
-        draw.text((x, 4), mark, fill=style.accent, font=font)
+        ImageDraw.Draw(name).text((x, 4), mark, fill=255, font=font)
+        picture = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+        soft = _mix(style.text, style.background, 0.3)
+        for mask, colour in ((words, soft), (name, style.accent)):
+            layer = Image.new("RGBA", (width, height), colour)
+            layer.putalpha(mask)
+            picture.alpha_composite(layer)
         left = (SAFE[0] + SAFE[2] - width) // 2
         top = SAFE[3] - height - 4
         return picture, (left, top, left + width, top + height)
 
     def image(self, frame: int) -> Image.Image:
         """One frame as a picture. The last one is the cover."""
-        style = self.style
-        picture = Image.new("RGB", (WIDTH, HEIGHT), style.background)
+        picture = self._ground.copy()
         frame = min(frame, self.frames - 1)
         here = self._area
-        area = Image.new("RGB", (here[2] - here[0], here[3] - here[1]), style.background)
-        for card, x, y in self._placed(frame):
-            area.paste(card, (x, y), card)  # what leaves the area is cut off
-        picture.paste(area, here[:2])
+        room = here[3] - here[1]
+        cut = left = 0  # how far a line is over the area's top, and how much of it is left
+        for _, unit, x, y in self._placed(frame):
+            if y < 0:
+                cut, left = max(cut, -y), max(left, min(room, y + unit.height))
+            if y < 0 or y + unit.height > room:  # what leaves the area is cut off
+                top = max(0, -y)
+                unit = unit.crop((0, top, unit.width, min(unit.height, room - y)))
+                y += top
+            picture.paste(unit, (here[0] + x, here[1] + y), unit)
+        if cut > 0:  # it fades into the ground, no hard edge; the lines under it stay clear
+            edge = (here[0], here[1], here[2], here[1] + min(_VEIL, left))
+            veil = _veil(edge[2] - edge[0], edge[3] - edge[1], round(8 * min(1.0, cut / _VEILED)))
+            picture.paste(self._ground.crop(edge), edge[:2], veil)
         if self._logo is not None and frame >= self.frames - _HOLD:
             small, box = self._logo
             picture.paste(small, box[:2], small)
-        if style.wordmark or self.part:
+        if self.style.wordmark or self.part:
             foot, box = self._foot
-            picture.paste(foot, box[:2])
+            picture.paste(foot, box[:2], foot)
         return picture
 
 
@@ -390,16 +477,16 @@ def _rows(pieces: list[tuple[str, str, int, int]], width: int, family: str,
 
 
 def _next_card(number: int, style: Style) -> Image.Image:
-    """The card a part ends on: "PART 2" and an arrow, in the accent colour. It goes on."""
+    """What a part ends on: "PART 2" and an arrow, in the accent colour, as wide as a line may
+    be and round like a bubble. It goes on."""
     said = f"PART {number}"
-    font = _font("barlow-condensed-800-italic-latin.woff2", 36)
-    wide, height, arrow = font.getlength(said), 132, 46
-    picture = Image.new("RGBA", (_CARD_W, height), (0, 0, 0, 0))
+    font = _font("barlow-condensed-800-italic-latin.woff2", 40)
+    wide, height, arrow = font.getlength(said), 150, 50
+    radius = bubbles.RADIUS if style.rounded else 0
+    picture = bubbles.shape((_UNIT_W, height), radius, style.accent, style.accent)
     draw = ImageDraw.Draw(picture)
-    draw.rounded_rectangle((0, 0, _CARD_W - 1, height - 1), radius=30 if style.rounded else 0,
-                           fill=style.accent)  # fmt: skip
     ink = _mix(style.background, style.accent, 0.1)
-    x = (_CARD_W - wide - 24 - arrow * 1.7) / 2
+    x = (_UNIT_W - wide - 24 - arrow * 1.7) / 2
     draw.text((x, height / 2), said, fill=ink, font=font, anchor="lm")
     x, mid = x + wide + 24, height / 2
     for n in range(2):  # two chevrons: drawn, the font has no arrow
@@ -412,7 +499,9 @@ def _next_card(number: int, style: Style) -> Image.Image:
 
 def _card(line: SnapLine, style: Style, punchline: bool = False,
           art: Image.Image | None = None) -> Image.Image:  # fmt: skip
-    """One line as a card: who said it (in the channel's colour), the text, its translation.
+    """One line as a card, the look before the bubbles: the hook's redrawn lines still use it
+    (`hook_lines`), until the hook gets its bubbles (#844). Who said it (in the channel's
+    colour), the text, its translation.
     `art`: the hero's own picture (#833), top right on the first row, which leaves room for it."""
     badge = video_art.fitted(art.convert("RGBA"), _ART_HIGH, _ART_WIDE) if art is not None else None
     colour = getattr(style, line.channel) if line.channel in _CHANNELS else style.text

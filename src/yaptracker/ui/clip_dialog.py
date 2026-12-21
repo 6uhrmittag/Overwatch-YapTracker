@@ -123,7 +123,8 @@ def clip_dialog(messages: list, started_at: float | None = 0.0,  # noqa: C901 - 
         paths = (video_art.logo(), video_art.logo_dark()) if logo_on else (None, None)
         logo, dark = (video_art.boxed(p, LOGO_HIGH, LOGO_WIDE) if p else None for p in paths)
         found = [video_art.hero(getattr(m, "hero", None)) for m in messages]
-        art = [video_art.picture(p, 112) if p else None for p in found]
+        art = [video_art.picture(p, 360) if p else None for p in found]  # the avatar fills a
+        # 110 px circle by its shorter side: enough for a portrait up to 3:1 (#843)
         return logo, dark, art if any(art) else None
 
     def clips(chosen: dict, look, pics: tuple) -> list[Clip]:

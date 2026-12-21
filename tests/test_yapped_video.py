@@ -178,11 +178,19 @@ async def test_chapters_make_numbered_files(videos, monkeypatch):
 
 
 def test_pictures_are_let_go_and_a_counting_number_is_never_kept():
+    import time
+
     from yaptracker import yapped_clip
 
-    yapped_clip.forget()
-    clip = yapped_clip.YappedClip([yapped_clip.Scene(big="You yapped {n} times.", count=3337)])
-    list(clip.runs())
+    # A dialog test before this one may still be drawing its preview in a worker thread, into
+    # the same caches (seen in CI, #843): wait until that is over, don't count its texts.
+    for _ in range(40):
+        yapped_clip.forget()
+        clip = yapped_clip.YappedClip([yapped_clip.Scene(big="You yapped {n} times.", count=3337)])
+        list(clip.runs())
+        if yapped_clip._text.cache_info().currsize <= 2:
+            break
+        time.sleep(0.5)
     assert yapped_clip._text.cache_info().currsize <= 2  # the standing text, not its 14 steps
     assert yapped_clip._ground.cache_info().currsize == 1
     yapped_clip.forget()
