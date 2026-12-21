@@ -1,0 +1,85 @@
+"""Frames in, a yap clip out (#788): an MP4 that phones and TikTok take as it is.
+
+The encoder sits behind a small door (`Writer`), so everything around it runs and is tested on
+Linux: Windows' own H.264 encoder writes the file (`mf_writer.py`, #786), then the index moves to
+the front and the result is checked. No encoder (not Windows, or Windows without H.264):
+`VideoUnavailable`, in words the dialog can show.
+"""
+
+import contextlib
+import sys
+from collections.abc import Callable, Iterable
+from pathlib import Path
+from typing import Protocol
+
+from yaptracker import mp4
+
+FPS = 30
+BITRATE = 8_000_000  # what the encoder aims for; flat chat cards need far less
+MAX_BYTES = 50 * 1024 * 1024
+
+
+class VideoUnavailable(RuntimeError):
+    """No video could be written; the message says why, for the user."""
+
+
+class Writer(Protocol):
+    def write(self, frame: bytes) -> None: ...  # BGRX bytes, top row first
+
+    def close(self) -> None: ...
+
+
+Opener = Callable[[Path, int, int, int, int], Writer]
+
+
+def windows_writer(path: Path, width: int, height: int, fps: int, bitrate: int) -> Writer:
+    if sys.platform != "win32":
+        raise VideoUnavailable("Videos are made by Windows' own encoder: this needs Windows.")
+    from yaptracker.mf_writer import EncoderError, MfWriter
+
+    try:
+        return MfWriter(path, width, height, fps, bitrate)
+    except EncoderError as error:
+        raise VideoUnavailable(f"Windows couldn't start its video encoder: {error}.") from error
+
+
+def write_mp4(
+    path: Path,
+    frames: Iterable[bytes],
+    width: int,
+    height: int,
+    fps: int = FPS,
+    opener: Opener = windows_writer,
+    progress: Callable[[int], None] | None = None,
+) -> mp4.Info:
+    """Write the frames to `path`; `progress` hears how many are done. No file stays behind
+    when it fails."""
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        writer = opener(path, width, height, fps, BITRATE)
+        try:
+            for done, frame in enumerate(frames, 1):
+                writer.write(frame)
+                if progress:
+                    progress(done)
+        except BaseException:
+            _abandon(writer)
+            raise
+        writer.close()
+        mp4.faststart(path)
+        if path.stat().st_size > MAX_BYTES:
+            raise VideoUnavailable("The video came out over 50 MB. Try fewer lines.")
+        return mp4.info(path)
+    except BaseException as error:
+        path.unlink(missing_ok=True)
+        if isinstance(error, OSError | ValueError):
+            raise VideoUnavailable(f"The video couldn't be written: {error}.") from error
+        raise
+
+
+def _abandon(writer: Writer) -> None:
+    """Let go of the file without finishing it, however the writer does that."""
+    drop = getattr(writer, "abandon", None) or writer.close
+    with contextlib.suppress(OSError):
+        drop()
