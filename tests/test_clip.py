@@ -580,6 +580,13 @@ def test_a_short_gap_shows_the_receipt_for_what_there_is(monkeypatch, gap, shown
     assert (clip.receipt is None) == (shown == 0)
 
 
+def test_before_the_receipt_the_clip_is_the_one_without():
+    with_it, plain = Clip(chat(4), receipt=proof()), Clip(chat(4))
+    for frame in range(with_it.pops[3] - 9):
+        assert with_it._state(frame) == plain._state(frame)
+        assert with_it.image(frame).tobytes() == plain.image(frame).tobytes()
+
+
 def test_without_a_receipt_nothing_is_different():
     plain, none = Clip(chat(4)), Clip(chat(4), receipt=None)
     assert none.receipt is None
@@ -587,3 +594,5 @@ def test_without_a_receipt_nothing_is_different():
         state = plain._state(frame)
         assert state == none._state(frame) and len(state) == 2  # nothing new in it
         assert plain.boxes(frame) == none.boxes(frame)
+    for (one, stays), (other, as_long) in zip(plain.runs(), none.runs(), strict=True):
+        assert stays == as_long and one.tobytes() == other.tobytes()

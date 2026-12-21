@@ -509,6 +509,7 @@ def test_a_receipt_that_fails_is_none(db, monkeypatch):
 
     monkeypatch.setattr(hook_lines, "snap_lines", broken)
     assert proof(path, messages) is None
+    assert proof(path, [object()]) is None  # nor on a line that lacks what is asked of it
 
 
 @pytest.mark.parametrize("hide", [True, False])

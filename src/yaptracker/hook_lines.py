@@ -145,11 +145,11 @@ def receipt(
     name and my crew's follow the switches. Blocks (two readings)."""
     if src is None or not messages:
         return None
-    last = messages[-1]  # the clip's punchline, also when it has more lines than it shows
-    if last.channel == "system" or last.hero or not last.speaker_raw:
-        return None  # only "[Name]: text" can be covered; never another line's picture
     keep = crew if hide else True  # may my own name and my crew's show?
     try:
+        last = messages[-1]  # the clip's punchline, also when it has more lines than it shows
+        if last.channel == "system" or getattr(last, "hero", None) or not last.speaker_raw:
+            return None  # only "[Name]: text" can be covered; never another line's picture
         kept = keep and last.role in ("me", "crew")
         # what the clip's bubble calls this speaker with the others hidden
         label = None if kept else snap_lines(messages, True, keep, started_at)[-1].who
