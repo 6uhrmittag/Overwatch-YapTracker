@@ -12,6 +12,10 @@ wrapped row that wasn't found, an icon read as a letter: all out). The covered p
 then read once more, and no hidden name may still stand in it. Only typed lines
 ("[Name]: text"); the redrawn line stands in for everything else.
 
+The boxes say roughly where a letter is, no more (#845). So where the text starts after the
+speaker's colon is found in the pixels, and a later "row" that doesn't look like a wrapped
+one (a game tile under the chat, read as a digit) means no picture.
+
 What it can't know: a nickname in the text that nobody ever had as a name.
 """
 
@@ -70,6 +74,94 @@ def _reads(found: list[CharLine], names: Collection[str]) -> bool:
     )
 
 
+def _off(pixels: np.ndarray, colour: np.ndarray) -> np.ndarray:
+    """How far each pixel is from a colour."""
+    return np.linalg.norm(pixels.astype(float) - colour, axis=-1)
+
+
+def _ground(pixels: np.ndarray) -> tuple[np.ndarray, float]:
+    """A row's ground colour, and how far its brightest letters stand from it."""
+    ground = np.median(pixels.reshape(-1, 3), axis=0)
+    return ground, float(np.percentile(_off(pixels, ground), 98))
+
+
+def _spans(filled: np.ndarray) -> list[tuple[int, int]]:
+    """The unbroken stretches of True, as (start, end past it)."""
+    edges = np.flatnonzero(np.diff(np.concatenate(([False], filled, [False])).astype(int)))
+    return [(int(a), int(b)) for a, b in zip(edges[::2], edges[1::2], strict=True)]
+
+
+def _text_start(picture: np.ndarray, band: tuple, colon: Region, wide: int) -> int | None:
+    """Where the first row is cut after "[Name]:", or None when that isn't sure. Read from the
+    pixels: a tall "]", then two small dots one above the other (near the colon's box), then a
+    clear space, then ink. The cut is at the space's far end."""
+    top, bottom, left, right = band
+    high = bottom - top
+    row = picture[top:bottom, :right]
+    ground, contrast = _ground(row[:, left:])
+    ink = _off(row, ground) > max(40.0, 0.45 * contrast)
+    found = _spans(ink.any(axis=0))
+    for before, (start, end), after in zip(found, found[1:], found[2:], strict=False):
+        dots = _spans(ink[:, start:end].any(axis=1))
+        bracket = np.flatnonzero(ink[:, before[0] : before[1]].any(axis=1))
+        if (
+            end - start <= 0.6 * wide
+            and len(dots) == 2
+            and dots[1][0] - dots[0][1] >= 2
+            and all(b - a <= 0.3 * high for a, b in dots)
+            and bracket[-1] - bracket[0] >= 0.5 * high
+            and abs((start + end) / 2 - (colon.x + colon.width / 2)) <= 1.5 * wide
+            and 0.35 * wide <= after[0] - end <= 2 * wide
+        ):
+            return max(end + 1, after[0] - 2)
+    return None
+
+
+def _wrapped(picture: np.ndarray, rows: list[list[Region]], bands: list[tuple], wide: int) -> bool:
+    """Does every later row look like the first line wrapped on: letters of about the same
+    size, not starting left of it, on the same kind of ground?"""
+    size = float(np.median([region.height for region in rows[0]]))
+    start = min(region.x for region in rows[0])
+    top, bottom, left, right = bands[0]
+    ground, contrast = _ground(picture[top:bottom, left:right])
+    for own, (top, bottom, left, right) in zip(rows[1:], bands[1:], strict=True):
+        if abs(float(np.median([region.height for region in own])) - size) > 0.25 * size:
+            return False
+        if min(region.x for region in own) < start - wide:
+            return False
+        other = np.median(picture[top:bottom, left:right].reshape(-1, 3), axis=0)
+        if _off(other, ground) > max(40.0, 0.2 * contrast):
+            return False
+    return True
+
+
+def _row_end(picture: np.ndarray, band: tuple, own: list[Region]) -> int:
+    """Where a row's right margin ends: before anything behind its last letter that is
+    neither the ground, nor the letters' colour, nor a mix or a shadow of them (a corner of
+    a game tile)."""
+    top, bottom, left, right = band
+    last = max(region.x + region.width for region in own)
+    ground, contrast = _ground(picture[top:bottom, left:right])
+    least = max(40.0, 0.2 * contrast)
+    tail = np.concatenate([
+        picture[top:bottom, region.x : region.x + region.width].reshape(-1, 3)
+        for region in sorted(own, key=lambda r: r.x)[-4:]
+    ]).astype(float)  # fmt: skip
+    lit = tail[_off(tail, ground) > max(40.0, 0.45 * contrast)]
+    if last >= right or not len(lit):
+        return right
+    step = np.median(lit, axis=0) - ground  # from the ground to the letters' colour
+    margin = picture[top:bottom, last:right].astype(float)
+    share = np.clip((margin - ground) @ step / max(float(step @ step), 1.0), 0, 1)
+    foreign = (
+        (_off(margin, ground) > least)
+        & (np.linalg.norm(margin - (ground + share[..., None] * step), axis=-1) > least)
+        & (margin.max(axis=-1) > ground.max())  # darker than the ground: a letter's shadow
+    )
+    hit = np.flatnonzero(foreign.sum(axis=0) >= 2)
+    return last + int(hit[0]) if len(hit) else right
+
+
 def cover(  # noqa: C901, PLR0912, PLR0915 - one pass, top to bottom
     picture: np.ndarray,
     speaker: str,
@@ -117,8 +209,8 @@ def cover(  # noqa: C901, PLR0912, PLR0915 - one pass, top to bottom
 
     wide = sorted(region.width for _, region, _ in chars)[len(chars) // 2]  # a usual letter
     bands = []  # each row: top, bottom, left, right
-    for number in range(len(rows)):
-        own = [region for _, region, n in chars if n == number]
+    letters = [[region for _, region, n in chars if n == number] for number in range(len(rows))]
+    for own in letters:
         tall = max(region.height for region in own)
         bands.append((
             max(0, min(region.y for region in own) - tall // 8),
@@ -127,7 +219,16 @@ def cover(  # noqa: C901, PLR0912, PLR0915 - one pass, top to bottom
             min(picture.shape[1], max(region.x + region.width for region in own) + wide // 2),
         ))  # fmt: skip
 
+    if not _wrapped(picture, letters, bands, wide):
+        return None
+    after_colon = None if label is None else _text_start(picture, bands[0], colon, wide)
+    if label is not None and after_colon is None:
+        return None
+
     icons = len(stored.rstrip()) - len(stored.rstrip().rstrip(GLYPH + " "))
+    for number in range(len(bands) - (1 if icons else 0)):
+        top, bottom, left, _ = bands[number]
+        bands[number] = (top, bottom, left, _row_end(picture, bands[number], letters[number]))
     if icons:  # an emoji after the last word: no letter marks it, so the row goes on for it
         top, bottom, left, right = bands[-1]  # (an icon is up to two row heights wide, #128)
         more = 2 * (bottom - top) * stored.rstrip()[-icons:].count(GLYPH)
@@ -154,9 +255,8 @@ def cover(  # noqa: C901, PLR0912, PLR0915 - one pass, top to bottom
                         fill=CHIP,
                     )
 
-    # The speaker isn't covered but left out: the first row starts after the colon, and the
-    # colon is ours. A box may stand a letter beside its letter: the bracket and the colon
-    # are the room for that.
+    # The speaker isn't covered but left out: the first row starts after the colon (found
+    # in the pixels, `_text_start`), and the colon is ours.
     top, bottom, left, right = bands[0]
     high = bottom - top
     font = _font("bold", max(8, round(high * 0.6)))
@@ -172,9 +272,7 @@ def cover(  # noqa: C901, PLR0912, PLR0915 - one pass, top to bottom
     chip = 0 if said is None else round(font.getlength(said)) + high // 2 + room
     if said is not None:
         gone.update(range(colon_at + 1))
-    first = image.crop(
-        (left if said is None else min(right, colon.x + colon.width), top, right, bottom)
-    )
+    first = image.crop((left if after_colon is None else after_colon, top, right, bottom))
     rest = [image.crop((b[2], b[0], b[3], b[1])) for b in bands[1:]]
     out = Image.new(
         "RGB",
@@ -196,6 +294,10 @@ def cover(  # noqa: C901, PLR0912, PLR0915 - one pass, top to bottom
     seen = _SPACES.sub("", "".join(line.text for line in _flat(again)))
     if left_over and fuzz.ratio(left_over, seen) < SAME:
         return None
+    if said is not None:  # what is left of "]:" reads first: more of it than the text has
+        wanted = _SPACES.sub("", text)
+        if len(seen) - len(seen.lstrip(":]")) > len(wanted) - len(wanted.lstrip(":]")):
+            return None
     if said is not None:
         if badge is not None:
             out.paste(badge, (high // 4, (high - badge.height) // 2), badge)

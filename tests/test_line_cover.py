@@ -235,3 +235,131 @@ def test_a_badge_without_a_label_is_not_drawn():
     plain = line_cover.cover(*args, reader(found, "[Marv]: gg"))
     assert out is not None and plain is not None
     assert np.array_equal(np.asarray(out), np.asarray(plain))
+
+
+TEAL = (0, 128, 128)
+SUCKS = [[("[", False), ("gremlin.exe", True), ("]: Sucks to suck", False)]]
+
+
+def teal(image: Image.Image) -> int:
+    """How many pixels have the game tile's colour (also a blend with the ground)."""
+    r, g, b = (np.asarray(image.convert("RGB")).astype(int)[:, :, i] for i in range(3))
+    return int(((g - r > 40) & (b - r > 40)).sum())
+
+
+def moved(found: list[CharLine], by: int) -> list[CharLine]:
+    """The reading with only the colon's box beside its letter."""
+    chars = tuple(
+        (ch, Region(r.x + by, r.y, r.width, r.height) if ch == ":" else r)
+        for ch, r in found[0].chars
+    )
+    return [CharLine(found[0].text, chars), *found[1:]]
+
+
+def sucks(picture, found, text="Sucks to suck", after="Sucks to suck"):
+    return line_cover.cover(picture, "gremlin.exe", text, {"gremlin.exe"}, "Player 2",
+                            reader(found, after))  # fmt: skip
+
+
+def white_columns(image: np.ndarray) -> list[int]:
+    return np.flatnonzero((image.astype(int).min(axis=2) > 150).any(axis=0)).tolist()
+
+
+@pytest.mark.parametrize("by", [-16, -14, -10, -6, -3, 0, 3, 6, 10, 14])
+@pytest.mark.parametrize("all_boxes", [False, True])
+def test_the_games_colon_is_never_kept_and_the_first_letter_is_whole(by, all_boxes):
+    picture, found = drawn(SUCKS, by if all_boxes else 0)
+    out = sucks(picture, found if all_boxes else moved(found, by))
+    assert out is not None
+    assert hot(out) == 0
+    plain, exact = drawn(SUCKS)
+    first = next(region for ch, region in exact[0].chars if ch == "S")
+    top = 6 - (ROW - 8) // 8  # the band starts a little above the boxes
+    letter = plain[top : top + out.height, first.x : first.x + first.width - 2, ::-1]
+    shown = np.asarray(out)
+    at = [
+        x
+        for x in range(shown.shape[1] - letter.shape[1])
+        if np.array_equal(shown[:, x : x + letter.shape[1]], letter)
+    ]
+    assert len(at) == 1  # the whole "S", pixel for pixel
+    ink = min(white_columns(letter))
+    assert min(white_columns(shown)) == at[0] + ink  # nothing of the game's colon before it
+
+
+@pytest.mark.parametrize("by", [-60, -40, 40, 80])
+def test_a_colon_box_far_from_the_colon_gives_no_picture(by):
+    picture, found = drawn(SUCKS)
+    assert sucks(picture, moved(found, by)) is None
+
+
+def test_no_clear_space_after_the_colon_gives_no_picture():
+    picture, found = drawn(SUCKS)
+    colon = next(region for ch, region in found[0].chars if ch == ":")
+    picture[20:22, colon.x + 4 : colon.x + 24] = WHITE  # something bright across the space
+    assert sucks(picture, found) is None
+
+
+@pytest.mark.parametrize("still", [": Sucks to suck", " ] Sucks to suck", "]:Sucks to suck"])
+def test_a_colon_read_again_in_the_covered_picture_drops_it(still):
+    picture, found = drawn(SUCKS)
+    assert sucks(picture, found, after=still) is None
+
+
+def test_a_text_that_starts_with_a_colon_may_read_so():
+    picture, found = drawn([[("[", False), ("gremlin.exe", True), ("]: :) nice one", False)]])
+    assert sucks(picture, found, ":) nice one", ":) nice one") is not None
+
+
+def test_no_cut_into_the_colon_of_a_smiley():
+    picture, found = drawn([[("[", False), ("gremlin.exe", True), ("]: :) nice one", False)]])
+    plain = sucks(picture, found, ":) nice one", ":) nice one")
+    assert plain is not None
+    shifted = sucks(picture, moved(found, 14), ":) nice one", ":) nice one")
+    assert shifted is not None and np.array_equal(np.asarray(plain), np.asarray(shifted))
+
+
+def stray(x: int, top: int, size: int, ground: tuple):
+    """SUCKS with a "2" read as a row of its own under it, on a square of `ground`."""
+    picture, found = drawn(SUCKS)
+    picture = np.vstack([picture, np.full((60, picture.shape[1], 3), GROUND[::-1], np.uint8)])
+    image = Image.fromarray(picture[:, :, ::-1])
+    draw = ImageDraw.Draw(image)
+    draw.rectangle((x - 9, top, x + 23, top + 50), fill=ground)
+    draw.text((x, top + 4), "2", font=_font("bold", size - 6), fill=WHITE)
+    two = CharLine("2", (("2", Region(x, top + 4, 15, size)),))
+    return np.ascontiguousarray(np.asarray(image)[:, :, ::-1]), [*found, two]
+
+
+@pytest.mark.parametrize(
+    "x,size,ground,fine",
+    [
+        (40, 32, GROUND, True),  # a wrapped row as it should be
+        (90, 32, GROUND, True),  # ... or indented
+        (12, 32, GROUND, False),  # left of where the line starts
+        (60, 46, GROUND, False),  # bigger letters
+        (60, 32, TEAL, False),  # on a tile, not on the chat's ground
+    ],
+)
+def test_a_row_that_doesnt_look_wrapped_gives_no_picture(x, size, ground, fine):
+    picture, found = stray(x, 44, size, ground)
+    out = sucks(picture, found, "Sucks to suck 2", "Sucks to suck 2")
+    assert (out is not None) == fine
+
+
+def test_a_picture_with_the_shifted_colon_and_the_tile_is_not_used():
+    picture, found = stray(12, 44, 32, TEAL)
+    out = sucks(picture, moved(found, -14), "Sucks to suck 2", "Sucks to suck 2")
+    assert out is None
+
+
+def test_a_tiles_corner_behind_the_last_letter_is_cut_off():
+    picture, found = drawn(SUCKS)
+    end = found[0].chars[-1][1]
+    clean = sucks(picture, found)
+    picture[26:36, end.x + end.width + 2 : end.x + end.width + 20] = TEAL[::-1]
+    out = sucks(picture, found)
+    assert clean is not None and out is not None
+    assert teal(Image.fromarray(picture[:, :, ::-1])) > 50
+    assert teal(out) == 0
+    assert clean.width - out.width <= 6  # only the margin went
