@@ -4,6 +4,10 @@ What changed in YapTracker, newest first, in plain words. Every merge is a pre-r
 
 ## v1.4: on the way to v1.4.0
 
+### 2026-12-22 · The hook shows big bubbles too (#844)
+- The first 2.5 seconds of a yap clip, its parts and the YAPPED video show their chat lines as the same big bubbles as the clip, on the same ground, standing in the middle of the room under the hook text. No more cut-out line pictures.
+- YAPPED's hook still names nobody else: other players are "Player 1", "Player 2" or the hero they played, and a line with a known name in it is left out.
+
 ### 2026-12-22 · Yap clips in big bubbles (#843)
 - A yap clip's lines are big chat bubbles now, readable on a phone: who said it above the bubble, a round avatar beside it (your own hero picture when you have one, else the player's number or "ME"), on a ground with soft colour blobs. Parts look the same.
 - The bubbles stand together in the middle of the picture and move up smoothly as lines come in; the newest line is always in view, older ones fade out at the top.
