@@ -4,6 +4,9 @@ What changed in YapTracker, newest first, in plain words. Every merge is a pre-r
 
 ## v1.4: on the way to v1.4.0
 
+### 2026-12-21 · Clip dialog: the 60 s length is gone (#820)
+- Length is Auto, 15 s or 30 s again: 60 s cut parts exactly as 30 s does, so it was a choice that did nothing.
+
 ### 2026-12-21 · YAPPED as a video: one part per chapter (#816)
 - The YAPPED video dialog has a choice: **Best of, 60 s** or **Chapters**: you, your habits, your people and the finale as "Part 1/4" to "Part 4/4", with every slide your year has.
 
