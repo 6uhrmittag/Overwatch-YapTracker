@@ -43,7 +43,8 @@ _INNER = (SAFE[0] + 30, SAFE[2] - 30)  # left and right edge of the text
 _TOP = SAFE[1] + 70
 _GAP = 24  # between two lines, as in a clip
 _MARGIN = 32  # the least room over and under the lines: a pop's peak fits in it
-_LEAST = 280  # a line cut short keeps two rows of text; less room than that: one line fewer
+# a line cut short keeps two rows of text; less room than that: one line fewer
+_LEAST = bubbles.LABEL_HIGH + 2 * bubbles.PAD_Y + 2 * bubbles._PITCH[bubbles.TEXT]
 _FIRST = 10  # the first line's frame: a third of a second after the text
 
 

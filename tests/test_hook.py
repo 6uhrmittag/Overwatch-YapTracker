@@ -205,11 +205,11 @@ def test_lines_that_dont_fit_are_cut_short_or_left_out_never_made_smaller():
     assert len(roomy._units) == 3
     cut = roomy._units[1][0].picture  # the long one takes what the short ones leave
     assert cut.height < bubbled(RANT.line, Style()).picture.height
-    assert cut.height >= 280  # still two rows of text
+    assert cut.height >= 274  # still two rows of text
     assert roomy._units[0][0].picture.tobytes() == bubbled(SHORT[0].line, Style()).picture.tobytes()
     tight = Hooked(Clip(CHAT), LONG_TEXT, [RANT] * 3, Style(), logo=logo)
     assert 1 <= len(tight._units) < 3 and tight.lines == [RANT] * len(tight._units)
-    assert all(unit.picture.height >= 280 for unit, _, _ in tight._units)
+    assert all(unit.picture.height >= 274 for unit, _, _ in tight._units)
 
 
 def test_three_lines_still_fit_under_a_stacked_logo():
@@ -220,9 +220,11 @@ def test_three_lines_still_fit_under_a_stacked_logo():
         assert len(hooked.boxes(FRAMES - 1)) == 1 + 3 + bool(given)
         uncut = [bubbled(line.line, Style()).picture.size for line in lines]
         assert [unit.picture.size for unit, _, _ in hooked._units] == uncut  # and whole
-    assert len(Hooked(Clip(CHAT), TEXT, LINES, Style())._units) == 3
-    # a third line of four rows would be cut to one under the logo: it is left out
-    assert len(Hooked(Clip(CHAT), TEXT, LINES, Style(), logo=logo)._units) == 2
+    # a third line of four rows: whole without the logo, under it cut to two rows
+    whole = Hooked(Clip(CHAT), TEXT, LINES, Style())._units[2][0].picture
+    assert whole.size == bubbled(CHAT[2], Style()).picture.size
+    under = Hooked(Clip(CHAT), TEXT, LINES, Style(), logo=logo)._units
+    assert len(under) == 3 and under[2][0].picture.height == 274 < whole.height
 
 
 def test_yapped_gets_a_hook_in_its_own_colours():
