@@ -117,30 +117,50 @@ def _text_start(picture: np.ndarray, band: tuple, colon: Region, wide: int) -> i
     return None
 
 
+def _light(picture: np.ndarray, band: tuple, own: list[Region]) -> int:
+    """1: the row's letters are lighter than its ground, -1: darker, 0: none to be seen."""
+    top, bottom, left, right = band
+    ground, contrast = _ground(picture[top:bottom, left:right])
+    boxes = np.concatenate([
+        picture[top:bottom, region.x : region.x + region.width].reshape(-1, 3) for region in own
+    ]).astype(float)  # fmt: skip
+    lit = boxes[_off(boxes, ground) > max(40.0, 0.45 * contrast)]
+    return int(np.sign(np.median(lit, axis=0).sum() - ground.sum())) if len(lit) else 0
+
+
 def _wrapped(picture: np.ndarray, rows: list[list[Region]], bands: list[tuple], wide: int) -> bool:
     """Does every later row look like the first line wrapped on: letters of about the same
-    size, not starting left of it, on the same kind of ground?"""
+    size, starting under the row before it (not left of the line, not past that row's end),
+    on the same kind of ground, light on dark (or dark on light) as the first?"""
     size = float(np.median([region.height for region in rows[0]]))
     start = min(region.x for region in rows[0])
     top, bottom, left, right = bands[0]
     ground, contrast = _ground(picture[top:bottom, left:right])
-    for own, (top, bottom, left, right) in zip(rows[1:], bands[1:], strict=True):
+    light = _light(picture, bands[0], rows[0])
+    for before, own, band in zip(rows, rows[1:], bands[1:], strict=False):
+        top, bottom, left, right = band
         if abs(float(np.median([region.height for region in own])) - size) > 0.25 * size:
             return False
-        if min(region.x for region in own) < start - wide:
+        first = min(region.x for region in own)
+        if first < start - wide or first >= max(region.x + region.width for region in before):
             return False
         other = np.median(picture[top:bottom, left:right].reshape(-1, 3), axis=0)
         if _off(other, ground) > max(40.0, 0.2 * contrast):
             return False
+        if _light(picture, band, own) != light:
+            return False
     return True
 
 
-def _row_end(picture: np.ndarray, band: tuple, own: list[Region]) -> int:
+def _row_end(picture: np.ndarray, band: tuple, own: list[Region], icons: bool) -> int:
     """Where a row's right margin ends: before anything behind its last letter that is
     neither the ground, nor the letters' colour, nor a mix or a shadow of them (a corner of
     a game tile)."""
     top, bottom, left, right = band
-    last = max(region.x + region.width for region in own)
+    end = max(own, key=lambda r: r.x + r.width)
+    # Looked at from the last letter's box on, not from its end: the box may stand a letter
+    # right of its letter. With icons in the text only behind it, so none of them is cut.
+    last = end.x + end.width if icons else max(left, end.x)
     ground, contrast = _ground(picture[top:bottom, left:right])
     least = max(40.0, 0.2 * contrast)
     tail = np.concatenate([
@@ -221,18 +241,20 @@ def cover(  # noqa: C901, PLR0912, PLR0915 - one pass, top to bottom
 
     if not _wrapped(picture, letters, bands, wide):
         return None
-    after_colon = None if label is None else _text_start(picture, bands[0], colon, wide)
-    if label is not None and after_colon is None:
-        return None
-
     icons = len(stored.rstrip()) - len(stored.rstrip().rstrip(GLYPH + " "))
     for number in range(len(bands) - (1 if icons else 0)):
         top, bottom, left, _ = bands[number]
-        bands[number] = (top, bottom, left, _row_end(picture, bands[number], letters[number]))
+        end = _row_end(picture, bands[number], letters[number], GLYPH in stored)
+        bands[number] = (top, bottom, left, end)
     if icons:  # an emoji after the last word: no letter marks it, so the row goes on for it
         top, bottom, left, right = bands[-1]  # (an icon is up to two row heights wide, #128)
         more = 2 * (bottom - top) * stored.rstrip()[-icons:].count(GLYPH)
         bands[-1] = (top, bottom, left, min(picture.shape[1], right + more))
+
+    # after the icons' room: a text may be nothing but one
+    after_colon = None if label is None else _text_start(picture, bands[0], colon, wide)
+    if label is not None and after_colon is None:
+        return None
 
     image = Image.fromarray(np.ascontiguousarray(picture[:, :, ::-1]))
     draw = ImageDraw.Draw(image)
@@ -295,7 +317,7 @@ def cover(  # noqa: C901, PLR0912, PLR0915 - one pass, top to bottom
     if left_over and fuzz.ratio(left_over, seen) < SAME:
         return None
     if said is not None:  # what is left of "]:" reads first: more of it than the text has
-        wanted = _SPACES.sub("", text)
+        wanted = _SPACES.sub("", text).replace(GLYPH, "")
         if len(seen) - len(seen.lstrip(":]")) > len(wanted) - len(wanted.lstrip(":]")):
             return None
     if said is not None:

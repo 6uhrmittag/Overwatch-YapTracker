@@ -319,47 +319,79 @@ def test_no_cut_into_the_colon_of_a_smiley():
     assert shifted is not None and np.array_equal(np.asarray(plain), np.asarray(shifted))
 
 
-def stray(x: int, top: int, size: int, ground: tuple):
-    """SUCKS with a "2" read as a row of its own under it, on a square of `ground`."""
+def test_a_text_that_is_nothing_but_an_icon_keeps_it():
+    picture, found = drawn([[("[", False), ("gremlin.exe", True), ("]: ", False)]])
+    colon = next(region for ch, region in found[0].chars if ch == ":")
+    heart = colon.x + 18
+    picture[10:30, heart : heart + 20] = (60, 220, 60)
+    out = sucks(picture, found, "\u25c7", "")
+    assert out is not None
+    pixels = np.asarray(out).astype(int)
+    assert ((pixels[:, :, 1] - pixels[:, :, 0] > 100) & (pixels[:, :, 1] > 200)).sum() >= 300
+
+
+def under(x: int, size: int = 32, ground: tuple = GROUND, ink: tuple = WHITE, badge=None):
+    """SUCKS with a "2" read as a row of its own under it. `badge`: a round game badge of
+    that colour behind it, reaching up to the right end of the line."""
     picture, found = drawn(SUCKS)
     picture = np.vstack([picture, np.full((60, picture.shape[1], 3), GROUND[::-1], np.uint8)])
     image = Image.fromarray(picture[:, :, ::-1])
     draw = ImageDraw.Draw(image)
-    draw.rectangle((x - 9, top, x + 23, top + 50), fill=ground)
-    draw.text((x, top + 4), "2", font=_font("bold", size - 6), fill=WHITE)
-    two = CharLine("2", (("2", Region(x, top + 4, 15, size)),))
+    if badge is not None:
+        end = found[0].chars[-1][1]
+        draw.ellipse((end.x + end.width + 1, 22, end.x + end.width + 71, 108), fill=badge)
+    draw.text((x, 48), "2", font=_font("bold", size - 6), fill=ink)
+    two = CharLine("2", (("2", Region(x, 44, 15, size)),))
     return np.ascontiguousarray(np.asarray(image)[:, :, ::-1]), [*found, two]
 
 
+def line_end() -> int:
+    last = drawn(SUCKS)[1][0].chars[-1][1]
+    return last.x + last.width
+
+
 @pytest.mark.parametrize(
-    "x,size,ground,fine",
+    "x,size,ground,ink,fine",
     [
-        (40, 32, GROUND, True),  # a wrapped row as it should be
-        (90, 32, GROUND, True),  # ... or indented
-        (12, 32, GROUND, False),  # left of where the line starts
-        (60, 46, GROUND, False),  # bigger letters
-        (60, 32, TEAL, False),  # on a tile, not on the chat's ground
+        (40, 32, GROUND, WHITE, True),  # a wrapped row as it should be
+        (90, 32, GROUND, WHITE, True),  # ... or indented
+        (12, 32, GROUND, WHITE, False),  # left of where the line starts
+        (None, 32, GROUND, WHITE, False),  # past the end of the row above
+        (60, 46, GROUND, WHITE, False),  # bigger letters
+        (60, 32, TEAL, WHITE, False),  # not on the chat's ground
+        (60, 32, GROUND, (0, 0, 0), False),  # dark letters where the line's are light
     ],
 )
-def test_a_row_that_doesnt_look_wrapped_gives_no_picture(x, size, ground, fine):
-    picture, found = stray(x, 44, size, ground)
+def test_a_row_that_doesnt_look_wrapped_gives_no_picture(x, size, ground, ink, fine):
+    x = line_end() + 30 if x is None else x
+    picture, found = under(x, size)
+    if ground != GROUND:
+        picture[44:100, x - 9 : x + 24] = ground[::-1]
+    if ground != GROUND or ink != WHITE:
+        image = Image.fromarray(picture[:, :, ::-1])
+        ImageDraw.Draw(image).text((x, 48), "2", font=_font("bold", size - 6), fill=ink)
+        picture = np.ascontiguousarray(np.asarray(image)[:, :, ::-1])
     out = sucks(picture, found, "Sucks to suck 2", "Sucks to suck 2")
     assert (out is not None) == fine
 
 
-def test_a_picture_with_the_shifted_colon_and_the_tile_is_not_used():
-    picture, found = stray(12, 44, 32, TEAL)
-    out = sucks(picture, moved(found, -14), "Sucks to suck 2", "Sucks to suck 2")
-    assert out is None
+def test_a_picture_with_the_shifted_colon_and_a_game_badge_is_not_used():
+    picture, found = under(line_end() + 25, ink=(10, 40, 40), badge=TEAL)
+    text = "Sucks to suck \u25c7 2"
+    assert teal(Image.fromarray(picture[:, :, ::-1])) > 500
+    assert sucks(picture, moved(found, -14), text, "Sucks to suck 2") is None
+    assert sucks(picture, found, text, "Sucks to suck 2") is None
 
 
-def test_a_tiles_corner_behind_the_last_letter_is_cut_off():
-    picture, found = drawn(SUCKS)
-    end = found[0].chars[-1][1]
+@pytest.mark.parametrize("shift", [-6, 0, 6, 10])
+def test_a_tiles_corner_behind_the_last_letter_is_cut_off(shift):
+    picture, found = drawn(SUCKS, shift)
+    end = drawn(SUCKS)[1][0].chars[-1][1]  # where the last letter really is
     clean = sucks(picture, found)
     picture[26:36, end.x + end.width + 2 : end.x + end.width + 20] = TEAL[::-1]
     out = sucks(picture, found)
     assert clean is not None and out is not None
     assert teal(Image.fromarray(picture[:, :, ::-1])) > 50
     assert teal(out) == 0
-    assert clean.width - out.width <= 6  # only the margin went
+    # only margin went: the last letter is still whole
+    assert max(white_columns(np.asarray(out))) == max(white_columns(np.asarray(clean)))
