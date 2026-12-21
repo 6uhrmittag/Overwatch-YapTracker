@@ -79,7 +79,13 @@ def video_dialog(y: Yapped, x: Extras, export: Callable | None = None) -> None:
                 wanted = clip(y, x, hidden)
                 return wanted.preview(stale=lambda: mine != state["drawn"]), wanted.seconds
 
-        data, seconds = await run.io_bound(work)
+        try:
+            data, seconds = await run.io_bound(work)
+        except Exception as error:  # say it: "Drawing..." must not stand there forever
+            log.exception("YAPPED's preview failed")
+            if mine == state["drawn"] and not state["busy"] and not said.is_deleted:
+                said.set_text(f"No preview: {error}. Make the video still works.")
+            return
         if data is None or mine != state["drawn"] or preview.is_deleted:  # a newer choice
             return
         preview.set_source("data:image/webp;base64," + base64.b64encode(data).decode())

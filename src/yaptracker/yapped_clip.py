@@ -20,7 +20,7 @@ from typing import Protocol
 
 from PIL import Image, ImageDraw
 
-from yaptracker import yapped_cards, yapped_share
+from yaptracker import yapped_ai, yapped_cards, yapped_share
 from yaptracker.clip import FPS, HEIGHT, SAFE, WIDTH, Frames, _back
 from yaptracker.yapped import Yapped
 from yaptracker.yapped_ai import Encore
@@ -105,11 +105,13 @@ def best_of(slides: Iterable[Shown], y: Yapped, encore: Encore,
     picture (podium names, notes, chat lines). Build the slides without the crew's name unless
     it may show; `crew` is for the share picture, with the same rule."""
     card = yapped_cards.of(y)
+    # Of the encore only its one line: that is what was checked for names when it was kept.
+    # The award under it is the house one, made of numbers (an AI's could hold a name).
     ending = [
         Scene(kicker="Your yapper card", big="You are\u2026", line=card.says(y), mood=card.mood,
               shake=True, beats=12, card=card),
         Scene(kicker="Play of the year", big=f"\u201c{encore.tagline}\u201d", mood=card.mood,
-              line=": ".join(encore.awards[0]) if encore.awards else "", beats=10),
+              line=": ".join(yapped_ai.template(y).awards[0]), beats=10),
         Scene(mood=card.mood, beats=10, picture=yapped_share.render(y, crew, encore.tagline)),
     ]  # fmt: skip
     room = (seconds * FPS - sum(s.beats for s in ending) * BEAT) // (8 * BEAT)

@@ -106,3 +106,23 @@ async def test_a_failed_video_says_why_and_can_be_tried_again(videos, monkeypatc
         user.find(marker="yapped-video-make").click()
         await user.should_see("this needs Windows", retries=300)
         await user.should_see("Try again")
+
+
+def test_an_ai_award_never_gets_into_the_video():
+    """Only the encore's one line was checked for names when it was kept."""
+    from yaptracker.yapped_ai import Finale
+
+    leaky = replace(yapped_demo._AI, awards=(("Best Duo", "Biscuit carried again."),))
+    clip = yapped_video.clip(YEAR, replace(EXTRAS, finale=Finale(leaky)))
+    assert "Biscuit" not in said(clip) and leaky.tagline in said(clip)
+
+
+async def test_a_preview_that_fails_says_so(videos, monkeypatch):
+    def broken(*args, **kwargs):
+        raise OSError("font file gone")
+
+    monkeypatch.setattr(yapped_video, "clip", broken)
+    async with user_simulation(root=page()) as user:
+        await user.open("/")
+        user.find(marker="yapped-share-video").click()
+        await user.should_see("No preview: font file gone", retries=300)
