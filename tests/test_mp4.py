@@ -85,7 +85,14 @@ def test_index_already_in_front_is_left_alone(tmp_path):
     assert path.read_bytes() == before
 
 
-@pytest.mark.parametrize("junk", [b"", b"not a video at all", struct.pack(">I4s", 999, b"ftyp")])
+CUT_OFF = [fake_mp4()[:n] for n in (40, 90, 150, 200, 260)] + [fake_mp4(index_first=True)[:120]]
+
+
+@pytest.mark.parametrize(
+    "junk",
+    [b"", b"not a video at all", struct.pack(">I4s", 999, b"ftyp"), struct.pack(">I4s", 1, b"ftyp"),
+     *CUT_OFF],
+)  # fmt: skip
 def test_not_an_mp4_says_so(tmp_path, junk):
     path = tmp_path / "clip.mp4"
     path.write_bytes(junk)
@@ -93,3 +100,34 @@ def test_not_an_mp4_says_so(tmp_path, junk):
         mp4.info(path)
     with pytest.raises(ValueError, match="not an MP4"):
         mp4.faststart(path)
+
+
+def test_a_failed_move_leaves_the_file_as_it_was(tmp_path, monkeypatch):
+    path = tmp_path / "clip.mp4"
+    path.write_bytes(fake_mp4())
+    before = path.read_bytes()
+
+    def held(self, target):
+        raise PermissionError("in use")
+
+    monkeypatch.setattr(mp4.time, "sleep", lambda s: None)
+    monkeypatch.setattr(type(path), "replace", held)
+    with pytest.raises(PermissionError):
+        mp4.faststart(path)
+    assert path.read_bytes() == before and list(tmp_path.iterdir()) == [path]
+
+
+def test_a_file_held_for_a_moment_is_tried_again(tmp_path, monkeypatch):
+    path = tmp_path / "clip.mp4"
+    path.write_bytes(fake_mp4())
+    real, tries = type(path).replace, []
+
+    def held_once(self, target):
+        tries.append(1)
+        if len(tries) == 1:
+            raise PermissionError("in use")
+        return real(self, target)
+
+    monkeypatch.setattr(mp4.time, "sleep", lambda s: None)
+    monkeypatch.setattr(type(path), "replace", held_once)
+    assert mp4.faststart(path) is True and mp4.info(path).faststart

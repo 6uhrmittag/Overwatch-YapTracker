@@ -32,7 +32,6 @@ _FRAME_RATE = _guid("c459a2e8-3d2c-4e44-b132-fee5156c7bb0")
 _PIXEL_ASPECT = _guid("c6376a1e-8d0a-4027-be45-6d9a0ad39bb6")
 _PROFILE = _guid("ad76a80b-2d5c-4e0b-b375-64e520137036")
 _DEFAULT_STRIDE = _guid("644b4e48-1e02-4516-b0eb-c01ca9d49ac6")
-_NO_THROTTLING = _guid("08b845d8-2b74-4afe-9d53-be16d2d5ae4f")
 
 # Where each method sits in its COM interface (mfobjects.h, mfreadwrite.h).
 _RELEASE = 2
@@ -101,12 +100,12 @@ class MfWriter:
         return kind
 
     def _open(self, path: Path, width: int, height: int, fps: int, bitrate: int) -> None:
-        options, out, source = c_void_p(), c_void_p(), c_void_p()
+        out, source = c_void_p(), c_void_p()
         try:
-            _check(self._plat.MFCreateAttributes(byref(options), 1), "making the options")
-            _call(options, _SET_UINT32, "options", _NO_THROTTLING, 1)  # as fast as it can
+            # No "as fast as it can" option: with it frames queue up unencoded (2 GB for a
+            # 30 s clip, measured) and it was no faster (2.0 s against 2.1 s).
             create = ctypes.WinDLL("mfreadwrite").MFCreateSinkWriterFromURL  # type: ignore[attr-defined]
-            _check(create(c_wchar_p(str(path)), None, options, byref(self._writer)),
+            _check(create(c_wchar_p(str(path)), None, None, byref(self._writer)),
                    "opening the video file")  # fmt: skip
             out = self._media_type(_H264, width, height, fps)
             _call(out, _SET_UINT32, "bitrate", _AVG_BITRATE, bitrate)
@@ -119,7 +118,7 @@ class MfWriter:
                   c_void_p())  # fmt: skip
             _call(self._writer, _BEGIN, "starting the encoder (H.264 missing?)")
         finally:
-            for obj in (options, out, source):
+            for obj in (out, source):
                 _release(obj)
 
     def write(self, frame: bytes) -> None:

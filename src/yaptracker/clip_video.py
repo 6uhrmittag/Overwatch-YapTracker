@@ -51,13 +51,17 @@ def write_mp4(
     fps: int = FPS,
     opener: Opener = windows_writer,
     progress: Callable[[int], None] | None = None,
+    count: int | None = None,
 ) -> mp4.Info:
-    """Write the frames to `path`; `progress` hears how many are done. No file stays behind
-    when it fails."""
+    """Write the frames to `path`; `progress` hears how many are done. `count`, the number of
+    frames if known, keeps a long clip under 50 MB. Written next to `path` first: when it
+    fails nothing stays behind, and a video already at `path` stays as it was."""
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
+    draft = path.with_name(f"{path.stem}.writing{path.suffix}")  # the encoder needs the .mp4
+    bitrate = min(BITRATE, int(MAX_BYTES * 8 * 0.9 * fps / count)) if count else BITRATE
     try:
-        writer = opener(path, width, height, fps, BITRATE)
+        writer = opener(draft, width, height, fps, bitrate)
         try:
             for done, frame in enumerate(frames, 1):
                 writer.write(frame)
@@ -67,15 +71,18 @@ def write_mp4(
             _abandon(writer)
             raise
         writer.close()
-        mp4.faststart(path)
-        if path.stat().st_size > MAX_BYTES:
+        if draft.stat().st_size > MAX_BYTES:
             raise VideoUnavailable("The video came out over 50 MB. Try fewer lines.")
-        return mp4.info(path)
-    except BaseException as error:
-        path.unlink(missing_ok=True)
-        if isinstance(error, OSError | ValueError):
-            raise VideoUnavailable(f"The video couldn't be written: {error}.") from error
-        raise
+        mp4.faststart(draft)
+        was = mp4.info(draft)
+        mp4.replace(draft, path)
+        return was
+    except (OSError, ValueError) as error:
+        raise VideoUnavailable(f"The video couldn't be written: {error}.") from error
+    finally:
+        for spare in (draft, draft.with_suffix(draft.suffix + ".part")):
+            with contextlib.suppress(OSError):
+                spare.unlink(missing_ok=True)
 
 
 def _abandon(writer: Writer) -> None:

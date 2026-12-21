@@ -16,14 +16,15 @@ def frame(top: tuple[int, int, int], bottom: tuple[int, int, int]) -> bytes:
 
 def test_writes_a_clip_phones_take(tmp_path):
     from yaptracker import mp4
-    from yaptracker.clip_video import VideoUnavailable, write_mp4
+    from yaptracker.clip_video import BITRATE, VideoUnavailable, windows_writer, write_mp4
 
-    path = tmp_path / "video.mp4"
-    red_over_blue = frame((0, 0, 255), (255, 0, 0))
-    try:
-        was = write_mp4(path, (red_over_blue for _ in range(45)), W, H)
+    try:  # only a missing encoder skips; once it opens, every later failure fails the test
+        windows_writer(tmp_path / "probe.mp4", W, H, 30, BITRATE).close()
     except VideoUnavailable as error:  # a Windows Server without the media feature
         pytest.skip(f"no H.264 encoder on this machine: {error}")
+    path = tmp_path / "video.mp4"
+    red_over_blue = frame((0, 0, 255), (255, 0, 0))
+    was = write_mp4(path, (red_over_blue for _ in range(45)), W, H, count=45)
     assert was.codec == "avc1" and was.profile in ("High", "Main")
     assert (was.width, was.height, was.frames) == (W, H, 45)
     assert was.fps == pytest.approx(30, abs=0.1) and was.seconds == pytest.approx(1.5, abs=0.1)

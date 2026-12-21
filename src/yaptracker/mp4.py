@@ -5,7 +5,9 @@ second, where the index sits) and to move the index (`moov`) to the front, so a 
 playing before it has fully loaded. Windows' own encoder writes it at the end.
 """
 
+import contextlib
 import struct
+import time
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -56,7 +58,14 @@ def _walk(data: bytes, start: int, end: int):
 
 
 def info(path: Path) -> Info:
-    data = Path(path).read_bytes()
+    """What the file is. ValueError("not an MP4: ...") for anything else, a cut-off file too."""
+    try:
+        return _info(Path(path).read_bytes())
+    except (struct.error, IndexError) as error:
+        raise ValueError("not an MP4: it is cut off") from error
+
+
+def _info(data: bytes) -> Info:
     top = list(_boxes(data))
     order = tuple(kind.decode("latin-1") for kind, *_ in top)
     if "moov" not in order or "mdat" not in order:
@@ -92,16 +101,44 @@ def _u32(data: bytes | bytearray, at: int) -> int:
     return struct.unpack_from(">I", data, at)[0]
 
 
+def replace(fresh: Path, path: Path) -> None:
+    """Put the new file in place. A virus scanner may hold a just-written file for a moment."""
+    for wait in (0.1, 0.3, 1.0, None):
+        try:
+            fresh.replace(path)
+            return
+        except PermissionError:
+            if wait is None:
+                raise
+            time.sleep(wait)
+
+
 def faststart(path: Path) -> bool:
-    """Move the index to the front, right after `ftyp`. False if it already was there."""
+    """Move the index to the front, right after `ftyp`. False if it already was there.
+    When it fails the file stays as it was, and nothing else stays behind."""
     path = Path(path)
-    data = path.read_bytes()
+    spare = path.with_suffix(path.suffix + ".part")
+    try:
+        fresh = _index_first(path.read_bytes())
+        if fresh is None:
+            return False
+        spare.write_bytes(fresh)
+        replace(spare, path)
+        return True
+    except (struct.error, IndexError) as error:
+        raise ValueError("not an MP4: it is cut off") from error
+    finally:
+        with contextlib.suppress(OSError):
+            spare.unlink(missing_ok=True)
+
+
+def _index_first(data: bytes) -> bytes | None:
     top = list(_boxes(data))
     kinds = [kind for kind, *_ in top]
     if b"moov" not in kinds or b"mdat" not in kinds:
         raise ValueError("not an MP4: no index or no pictures")
     if kinds.index(b"moov") < kinds.index(b"mdat"):
-        return False
+        return None
     _, at, body, stop = top[kinds.index(b"moov")]
     moov = bytearray(data[at:stop])
     # Every box behind `ftyp` moves back by the index's size, so the index's pointers to the
@@ -111,12 +148,7 @@ def faststart(path: Path) -> bool:
             fmt, width = (">I", 4) if kind == b"stco" else (">Q", 8)
             for i in range(_u32(moov, content + 4)):
                 spot = content + 8 + width * i
-                struct.pack_into(
-                    fmt, moov, spot, struct.unpack_from(fmt, moov, spot)[0] + len(moov)
-                )
+                moved = struct.unpack_from(fmt, moov, spot)[0] + len(moov)
+                struct.pack_into(fmt, moov, spot, moved)
     first = top[0][3] if kinds[0] == b"ftyp" else 0
-    fresh = data[:first] + bytes(moov) + data[first:at] + data[stop:]
-    spare = path.with_suffix(path.suffix + ".part")
-    spare.write_bytes(fresh)
-    spare.replace(path)
-    return True
+    return data[:first] + bytes(moov) + data[first:at] + data[stop:]
