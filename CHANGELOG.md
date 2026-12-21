@@ -4,6 +4,12 @@ What changed in YapTracker, newest first, in plain words. Every merge is a pre-r
 
 ## v1.4: on the way to v1.4.0
 
+### 2026-12-21 · Multi-part clips: splitting lines into parts (#807)
+- Behind the scenes: a long chat can be cut into parts without cutting a conversation. Nothing to see yet.
+
+### 2026-12-21 · YAPPED as a video: the frames (#806)
+- Behind the scenes: YAPPED can be drawn as a 60 s vertical video. The button comes next.
+
 ### 2026-12-21 · Yap clips: make a video of your yaps (#789)
 - New: **Video** in the yap snap dialog turns the picked lines into a vertical video for TikTok, Reels or Shorts. The preview plays at once; pick a length and a mood, and names are hidden unless you say otherwise.
 - A finished clip lands in Videos\YapTracker with a cover, a caption with hashtags and sound ideas, and three buttons: Copy caption, Open TikTok, Show file.
