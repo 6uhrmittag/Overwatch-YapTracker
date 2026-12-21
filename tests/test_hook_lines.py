@@ -198,6 +198,36 @@ def test_yapped_leaves_out_every_line_with_a_known_name_in_it(db, no_ocr):
         assert shown(lines) == [("Player 1", "this lobby needs a nap")]
 
 
+def test_yapped_leaves_out_a_line_with_a_name_only_settings_know(db, no_ocr, monkeypatch):
+    store, path = db
+    monkeypatch.setattr(hook_lines, "own_names", lambda: OWN | {"pudding"})  # never stored
+    laughed(store, text="pudding is cooking tonight", who="NoodleBonk", at=0)
+    laughed(store, text="this lobby needs a nap", who="NoodleBonk", at=100)
+    for crew_shown in (False, True):
+        lines = hook_lines.for_year(year(store), crew_shown, path)
+        assert shown(lines) == [("Player 1", "this lobby needs a nap")]
+
+
+def test_yapped_bans_the_podium_and_nopes_by_name_too(db, no_ocr):
+    store, path = db
+    bestie, nope = store.add_player("PixelGoat", NOW), store.add_player("SaltShaker", NOW)
+    store.add_alias(nope, "SaltierShaker")
+    store.set_verdict(nope, "avoid")
+    other = store.add_player("Wobble", NOW)
+    # their lines, stored without their player or under somebody else's row
+    laughed(store, who="SaltShaker", text="nope line without a player", at=0)
+    laughed(store, who="saltiershaker", text="nope line under an alias", at=100)
+    laughed(store, who="SaltShaker", text="nope line on another row", player=other, at=200)
+    laughed(store, who="PixelGoat", text="podium line without a player", at=300)
+    laughed(store, who="Quiet", text="this lobby needs a nap", at=400)
+    y = year(store, podium=(Person(bestie, "PixelGoat", "friend", 3, 9),),
+             nopes=(Person(nope, "SaltShaker", "avoid", 1, 2),))  # fmt: skip
+    assert shown(hook_lines.for_year(y, False, path)) == [("Player 1", "this lobby needs a nap")]
+    plain = year(store)  # the verdict alone bans the Nope, the podium is the year's
+    texts = [text for _, text in shown(hook_lines.for_year(plain, False, path))]
+    assert texts == ["this lobby needs a nap", "podium line without a player"]
+
+
 def test_yapped_names_the_hero_and_shows_my_own_picture_of_it(db, no_ocr, art):
     store, path = db
     laughed(store, who="NoodleBonk", text="this lobby needs a nap", at=300, hero="Mercy")

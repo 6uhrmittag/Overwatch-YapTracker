@@ -43,8 +43,8 @@ _INNER = (SAFE[0] + 30, SAFE[2] - 30)  # left and right edge of the text
 _TOP = SAFE[1] + 70
 _GAP = 24  # between two lines, as in a clip
 _MARGIN = 32  # the least room over and under the lines: a pop's peak fits in it
-# a line cut short keeps two rows of text; less room than that: one line fewer
-_LEAST = bubbles.LABEL_HIGH + 2 * bubbles.PAD_Y + 2 * bubbles._PITCH[bubbles.TEXT]
+# a line cut short keeps two rows of text (its bubble is this high); else: one line fewer
+_TWO_ROWS = 2 * bubbles.PAD_Y + 2 * bubbles._PITCH[bubbles.TEXT]
 _FIRST = 10  # the first line's frame: a third of a second after the text
 
 
@@ -124,16 +124,18 @@ class Hooked(Frames):
         for _ in lines:  # a line under its share leaves the rest to the others
             short = [high for high in highs if high <= most]
             most = (free - sum(short)) // (len(highs) - len(short))
-        if most < _LEAST and len(lines) > 1:
-            return None
-        try:
-            return [
-                unit if unit.picture.height <= most
-                else bubbled(line.line, style, line.avatar, line.badge, max_high=most)
-                for line, unit in zip(lines, made, strict=True)
-            ]  # fmt: skip
-        except ValueError:  # no room for even one row
-            return None
+        fitted = []
+        for line, unit in zip(lines, made, strict=True):
+            if unit.picture.height > most:
+                try:
+                    unit = bubbled(line.line, style, line.avatar, line.badge, max_high=most)
+                except ValueError:  # no room for even one row
+                    return None
+                # measured on the bubble itself: a label with an accent ("LÚCIO") is higher
+                if unit.bubble[3] - unit.bubble[1] < _TWO_ROWS and len(lines) > 1:
+                    return None
+            fitted.append(unit)
+        return fitted
 
     def _stacked(
         self, lines: list[HookLine], top: int

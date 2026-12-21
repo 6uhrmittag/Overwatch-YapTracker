@@ -292,3 +292,16 @@ def test_a_logo_keeps_the_hook_inside_the_safe_zone():
         assert len(hooked.boxes(frame)) >= 2  # the text and the logo
     plain = Hooked(Clip(CHAT), TEXT, LINES)
     assert len(hooked.boxes(0)) == len(plain.boxes(0)) + 1
+
+
+@pytest.mark.parametrize("who", ["L\u00facio", "J\u00f6rg", "Lucio"])
+def test_a_cut_line_keeps_two_rows_under_a_label_with_an_accent_too(who):
+    logo = Image.new("RGBA", (1200, 623), MAGENTA)
+    long = HookLine(SnapLine("team", who, RANT.line.text))
+    two = HookLine(SnapLine("team", who, "he is not wrong tho"))
+    for lines in ([SHORT[0], two, long], [SHORT[0], long, long]):
+        hooked = Hooked(Clip(CHAT), TEXT, lines, Style(), logo=logo)  # a two-row hook text
+        assert 2 <= len(hooked._units) <= 3
+        for unit, _, _ in hooked._units[1:]:  # two rows of text or more, never one and "…"
+            assert unit.bubble[3] - unit.bubble[1] >= 2 * 26 + 2 * 88
+        assert all(inside(box) for box in hooked.boxes(FRAMES - 1))

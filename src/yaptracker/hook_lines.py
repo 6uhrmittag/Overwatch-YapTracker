@@ -172,10 +172,21 @@ def _candidates(conn: sqlite3.Connection, y: Yapped) -> list[tuple]:
         *(f"%{laugh}%" for laugh in LAUGHS),
     )
     banned = {person.player_id for person in (*y.podium, *y.nopes)}
+    # and by name: a line of theirs may be stored without its player, or under another row
+    named = {person.name for person in (*y.podium, *y.nopes)}
+    marks = ",".join("?" * len(banned))
+    named.update(name for (name,) in conn.execute(
+        "SELECT display_name FROM players WHERE verdict = 'avoid' "
+        f"OR id IN ({marks}) UNION SELECT alias FROM player_aliases WHERE player_id IN "
+        f"(SELECT id FROM players WHERE verdict = 'avoid' OR id IN ({marks}))",
+        (*banned, *banned),
+    ) if name)  # fmt: skip
+    names = {form.casefold() for name in named for form in (name, identity.clean(name))}
     seen: set[str] = set()
     kept = []
     for row in rows:
-        if row[7] in banned or row[3].casefold() in seen:
+        speaker = {row[2].casefold(), identity.clean(row[2]).casefold()}
+        if row[7] in banned or speaker & names or row[3].casefold() in seen:
             continue
         seen.add(row[3].casefold())
         kept.append(row)
@@ -198,7 +209,9 @@ def for_year(y: Yapped, crew_shown: bool, db: Path | None = None) -> list[HookLi
     try:
         found = _candidates(conn, y)
         own = own_names()
-        keys = {yapped.name_key(name) for name in yapped.names(conn)} - {""}
+        # every name anybody has here, and mine and my crew's as Settings spell them: OCR
+        # may never have stored those that way (as in `yapped_ai.lines`)
+        keys = {yapped.name_key(name) for name in (*yapped.names(conn), *own)} - {""}
         numbers: dict[str, str] = {}  # speaker -> "2": taken only when a line shows it
         lines: list[HookLine] = []
         for _id, ts, speaker, text, role, channel, match_id, _player in found:
