@@ -70,7 +70,7 @@ class Bubble:
 def pop(step: int) -> float:
     """How big a bubble is `step` frames into its pop: 0.85, up to 1.04, back to exactly 1.
     Step 0 is the frame it appears in (0.85), step `POP` and every later one is 1: ask with
-    `frame - its first frame`. Counting from 1 as `clip._state` does starts at 0.93."""
+    `frame - its first frame`, as `clip._state` counts its steps."""
     return _curve(step, POP, _POP_TOP, _POP_LOW, POP_PEAK)
 
 
@@ -216,7 +216,7 @@ def _mask(size: tuple[int, int], radius: int) -> Image.Image:
     return big.reduce(_SMOOTH)
 
 
-def _shape(size: tuple[int, int], radius: int, fill: str, edge: str) -> Image.Image:
+def shape(size: tuple[int, int], radius: int, fill: str, edge: str) -> Image.Image:
     """A rounded box in `fill` with an outline (`EDGE` px) in `edge`."""
     picture = Image.new("RGBA", size, edge)
     picture.putalpha(_mask(size, radius))
@@ -277,7 +277,7 @@ def _avatar(picture: Image.Image | None, badge: str, style: Style, colour: str) 
     empty ring would only raise a question."""
     if picture is None and not badge.strip():
         return Image.new("RGBA", (AVATAR, AVATAR), (0, 0, 0, 0))
-    made = _shape((AVATAR, AVATAR), AVATAR // 2, style.card, colour)
+    made = shape((AVATAR, AVATAR), AVATAR // 2, style.card, colour)
     inner = AVATAR - 2 * EDGE
     if picture is not None:
         rgba = picture.convert("RGBA")
@@ -452,7 +452,7 @@ def bubble(line: SnapLine, style: Style, width: int, punchline: bool = False,
 
     picture = Image.new("RGBA", size, (0, 0, 0, 0))
     radius = min(RADIUS, high // 2, wide // 2) if style.rounded else 0
-    picture.alpha_composite(_shape((wide, high), radius, style.card, colour), box[:2])
+    picture.alpha_composite(shape((wide, high), radius, style.card, colour), box[:2])
     picture.alpha_composite(_avatar(avatar, badge, style, colour), face[:2])
     if label and named:
         picture.alpha_composite(label[0], named[:2])

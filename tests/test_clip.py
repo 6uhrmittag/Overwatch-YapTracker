@@ -234,14 +234,52 @@ def test_a_stack_that_fits_stands_in_the_middle_of_the_room_after_every_line():
         assert above > 24 and abs(above - below) <= 2, (pop, above, below)
 
 
-def test_a_line_taller_than_the_room_shows_its_end():
-    clip = Clip(RANT, logo=logo())
+@pytest.mark.parametrize("with_logo", [False, True], ids=["plain", "logo"])
+def test_a_line_too_long_for_the_room_is_cut_short_and_stands_whole(with_logo):
+    lines = [*chat(2), SnapLine("team", "Me", "so we lost to a guy named gremlin dot exe " * 9)]
+    clip = Clip(lines, logo=logo() if with_logo else None)
     room = clip._area[3] - clip._area[1]
-    assert clip._units[-1].picture.height > room  # it really is (until a bubble can be cut short)
-    which, picture, _, y = clip._placed(clip.frames - 1)[-1]
-    assert which == 2 and y < 0 and 0 < room - (y + picture.height) <= 120
-    assert all(inside(box, clip._area) or box == clip._logo[1] or box == clip._foot[1]
-               for frame in range(clip.frames) for box in clip.boxes(frame))  # fmt: skip
+    most = int((room - 2 * (24 + 8)) / bubbles.PEAK)
+    unit = clip._units[-1]
+    whole = bubbles.bubble(lines[-1], clip.style, 798, punchline=True, badge="ME")
+    short = bubbles.bubble(lines[-1], clip.style, 798, punchline=True, badge="ME", max_high=most)
+    assert whole.picture.height > room >= most >= unit.picture.height  # too long, so cut
+    assert unit.picture.tobytes() == short.picture.tobytes()  # by the bubble: "…" at its end
+    # once the stack has moved up (7 frames): whole in every frame, its biggest (step 8) included
+    for frame in range(clip.pops[-1] + 7, clip.frames):
+        which, picture, _, y = clip._placed(frame)[-1]
+        assert which == 2 and y >= 0 and y + picture.height <= room, frame
+
+
+def test_any_room_a_clip_can_have_holds_any_line():
+    tall = Image.new("RGBA", (10, 2000), MAGENTA)  # fitted into the logo's box: 230 px high
+    name = "\u00c5ngstr\u00f6m the Very Long Named Player Of Them All"
+    lines = [SnapLine("team", name, LONG * 4, "1:00", LONG * 4), SnapLine("system", "", LONG * 4)]
+    for clip in (Clip(lines, logo=tall), Clip(lines, EVERYTHING_ON, logo=tall, part=(1, 2))):
+        room = clip._area[3] - clip._area[1]
+        assert room == SAFE[3] - 60 - (SAFE[1] + 8 + 230 + 16)  # the least there is
+        assert all(u.picture.height * bubbles.PEAK + 2 * (24 + 8) <= room for u in clip._units)
+
+
+def test_the_top_fades_only_where_a_line_is_cut():
+    clip = Clip(chat(12), logo=logo())
+    left, top, right, bottom = clip._area
+    seen = set()
+    for pop in (*clip.pops[1:], clip.frames):
+        frame = pop - 1  # all is still
+        placed = clip._placed(frame)
+        ends = [y + p.height for _, p, _, y in placed if y < 0]  # where a cut line ends
+        plain = clip._ground.copy()
+        for _, picture, x, y in placed:
+            if y >= 0:
+                plain.paste(picture, (left + x, top + y), picture)
+        under = (left, top + max(ends, default=0), right, bottom)  # all that isn't cut
+        assert clip.image(frame).crop(under).tobytes() == plain.crop(under).tobytes(), frame
+        if ends:  # and the cut line has no hard edge: its top row is the ground again
+            row = (left, top, right, top + 1)
+            assert clip.image(frame).crop(row).tobytes() == clip._ground.crop(row).tobytes()
+        seen.add(bool(ends))
+    assert seen == {True, False}
 
 
 def test_the_avatar_stands_in_the_middle_of_its_bubble():

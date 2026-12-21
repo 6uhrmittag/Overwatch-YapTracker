@@ -47,7 +47,7 @@ _SHAKE = 8  # pixels, fading out
 _UNIT_W = int((SAFE[2] - SAFE[0] - 2 * _SHAKE - 2) / bubbles.PEAK) // 2 * 2
 _GAP, _EDGE = 24, 24  # between two lines; under the newest one when the stack scrolls
 _EASE, _FADE = 8, 2  # frames: the stack moving to its new place; a new line fading in
-_VEIL, _VEILED = 120, 32  # the top of the area where lines leaving it fade; cut this far: all on
+_VEIL, _VEILED = 120, 32  # a line cut at the area's top fades over this much; cut this far: all on
 _NUMBERED = re.compile(r"Player (\d+)")  # as `snaps.snap_lines` names a hidden player
 _CARD_W, _PAD = 820, 28  # `_card`, the look before the bubbles: the hook's redrawn lines (#844)
 LOGO_HIGH, LOGO_WIDE = 230, 440  # the box the user's logo (#833) is fitted into (#840)
@@ -120,13 +120,15 @@ def _blobs(style: Style) -> Image.Image:
     return bubbles.ground(style, (WIDTH, HEIGHT))
 
 
-@lru_cache(maxsize=16)
-def _veil(wide: int, level: int) -> Image.Image:
+@lru_cache(maxsize=64)
+def _veil(wide: int, high: int, level: int) -> Image.Image:
     """The mask that lays the ground back over the top of the area: all of it at the very top,
-    nothing `_VEIL` px down. `level`: how much of that, in eighths."""
-    column = Image.new("L", (1, _VEIL))
-    column.putdata([round(255 * level / 8 * (1 - y / _VEIL)) for y in range(_VEIL)])
-    return column.resize((wide, _VEIL))
+    nothing `high` px down. `level`: how much of that, in eighths. The last few rows of a line
+    that is nearly gone go altogether: no hairline is left standing."""
+    more = max(1.0, _VEILED / high)
+    column = Image.new("L", (1, high))
+    column.putdata([round(255 * level / 8 * min(1.0, more * (1 - y / high))) for y in range(high)])
+    return column.resize((wide, high))
 
 
 def _badge(who: str) -> str:
@@ -258,11 +260,16 @@ class Clip(Frames):
     def _units(self) -> list[_Unit]:
         """Every line as a bubble with its avatar and label, stacked; then the part card."""
         units, top, last = [], 0, len(self.lines) - 1
+        # One line alone, at the punchline's biggest and shaken, still fits the room whole
+        # (under the tallest logo that leaves 881 px); a longer one ends with an ellipsis.
+        room = self._area[3] - self._area[1]
+        most = int((room - 2 * (_EDGE + _SHAKE)) / bubbles.PEAK)
         for i, line in enumerate(self.lines):
             named = line.channel != "system" and bool(line.who)
             made = bubbles.bubble(line, self.style, _UNIT_W, punchline=i == last,
                                   avatar=self._art[i] if named else None,
-                                  badge=_badge(line.who) if named else "")  # fmt: skip
+                                  badge=_badge(line.who) if named else "",
+                                  max_high=most)  # fmt: skip
             units.append(_Unit(made.picture, top, made))
             top += made.picture.height + _GAP
         if self.more and self.part:
@@ -393,18 +400,18 @@ class Clip(Frames):
         frame = min(frame, self.frames - 1)
         here = self._area
         room = here[3] - here[1]
+        cut = left = 0  # how far a line is over the area's top, and how much of it is left
         for _, unit, x, y in self._placed(frame):
+            if y < 0:
+                cut, left = max(cut, -y), max(left, min(room, y + unit.height))
             if y < 0 or y + unit.height > room:  # what leaves the area is cut off
                 top = max(0, -y)
                 unit = unit.crop((0, top, unit.width, min(unit.height, room - y)))
                 y += top
             picture.paste(unit, (here[0] + x, here[1] + y), unit)
-        shown, step = self._state(frame)[:2]
-        cut = self._scroll(shown, step) if shown else 0.0
-        if cut > 0:  # a line leaves at the top: it fades into the ground, no hard edge
-            edge = (here[0], here[1], here[2], min(here[3], here[1] + _VEIL))
-            veil = _veil(edge[2] - edge[0], round(8 * min(1.0, cut / _VEILED)))
-            veil = veil.crop((0, 0, veil.width, edge[3] - edge[1]))
+        if cut > 0:  # it fades into the ground, no hard edge; the lines under it stay clear
+            edge = (here[0], here[1], here[2], here[1] + min(_VEIL, left))
+            veil = _veil(edge[2] - edge[0], edge[3] - edge[1], round(8 * min(1.0, cut / _VEILED)))
             picture.paste(self._ground.crop(edge), edge[:2], veil)
         if self._logo is not None and frame >= self.frames - _HOLD:
             small, box = self._logo
@@ -476,7 +483,7 @@ def _next_card(number: int, style: Style) -> Image.Image:
     font = _font("barlow-condensed-800-italic-latin.woff2", 40)
     wide, height, arrow = font.getlength(said), 150, 50
     radius = bubbles.RADIUS if style.rounded else 0
-    picture = bubbles._shape((_UNIT_W, height), radius, style.accent, style.accent)
+    picture = bubbles.shape((_UNIT_W, height), radius, style.accent, style.accent)
     draw = ImageDraw.Draw(picture)
     ink = _mix(style.background, style.accent, 0.1)
     x = (_UNIT_W - wide - 24 - arrow * 1.7) / 2
