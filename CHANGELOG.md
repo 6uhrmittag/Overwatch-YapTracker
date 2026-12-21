@@ -4,6 +4,9 @@ What changed in YapTracker, newest first, in plain words. Every merge is a pre-r
 
 ## v1.4: on the way to v1.4.0
 
+### 2026-12-21 · Hook: names covered in a line picture (#827)
+- Behind the scenes: a chat line's picture can be shown in a video with every known name gone: the speaker is cut out and a label ("Player 1", or the hero) stands there, a name in the text gets a box. Not sure where a name is: the picture isn't used. The hook that shows them comes next.
+
 ### 2026-12-21 · Hook: the frames in front of a video (#828)
 - Behind the scenes: 2.5 seconds for the start of a video: one plain text on top, up to three chat lines popping in on the beat. Switched on in the dialogs next.
 
