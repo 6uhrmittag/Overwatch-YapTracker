@@ -273,6 +273,19 @@ def save_snap_style(style: dict, path: Path | None = None) -> None:
     _save(path, data)
 
 
+def clip_choices(path: Path | None = None) -> dict:
+    """The last yap clip's choices (#789): length, beat, look, wordmark. Not Hide names."""
+    saved = _load(path or paths.config_file()).get("clip", {})
+    return saved if isinstance(saved, dict) else {}
+
+
+def save_clip_choices(choices: dict, path: Path | None = None) -> None:
+    path = path or paths.config_file()
+    data = _load(path)
+    data["clip"] = choices
+    _save(path, data)
+
+
 # Unbound by default (Void + Marv, #328): every action has a button, nothing in an evening needs
 # a key, and Ctrl+Alt is AltGr on German keyboards. "" = not set; set one in Settings -> Hotkeys.
 HOTKEYS = {

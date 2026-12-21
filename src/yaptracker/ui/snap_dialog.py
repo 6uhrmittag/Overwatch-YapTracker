@@ -90,6 +90,9 @@ def snap_dialog(messages: list, footer: str, started_at: float | None = 0.0) -> 
                 looks = ui.element("div").classes("yt-snap-looks").mark("snap-looks")
             with ui.element("div").classes("yt-row yt-snap-actions").mark("snap-actions"):
                 button("Save PNG", lambda: keep(), "primary").mark("snap-save")
+                button("Video", lambda: video(), "secondary").mark("snap-video").props(
+                    'title="The same lines as a vertical video for TikTok, Reels or Shorts."'
+                )
                 copy_button(lambda said: saved.set_text(said), "snap-copy")
                 saved = ui.label().classes("yt-hint yt-mono").mark("snap-saved")
                 ui.element("div").classes("yt-grow")
@@ -171,6 +174,14 @@ def snap_dialog(messages: list, footer: str, started_at: float | None = 0.0) -> 
         state["crew"] = state["crew"] and on
         allow_switch(crew, on, _CREW_WHY)
         flip("hide", on)
+
+    def video() -> None:
+        from yaptracker.ui.clip_dialog import clip_dialog  # its own dialog (#789)
+
+        # At page level: a dialog made from inside this one would go when this one is deleted.
+        with ui.context.client.layout:
+            clip_dialog(messages, started_at)
+        dialog.close()
 
     def keep() -> None:
         tell_saved(saved, save(state["image"], paths.pictures_dir()))
