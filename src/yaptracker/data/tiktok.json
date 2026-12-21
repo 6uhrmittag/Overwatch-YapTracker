@@ -1,0 +1,67 @@
+{
+  "base_hashtags": ["#overwatch2", "#overwatch", "#ow2"],
+  "trending_songs_url": "https://ads.tiktok.com/business/creativecenter/inspiration/popular/music/pc/en",
+  "sound_tip": "Original sound 0 %, added sound 100 %",
+  "moods": {
+    "chaotic": {
+      "label": "chaotic",
+      "captions": [
+        "the lobby said WHAT 💀",
+        "chat has left the building 🔥",
+        "nobody was okay in this match 😭",
+        "typed with zero thoughts 🧠❌"
+      ],
+      "hashtag": "#chaos",
+      "sounds": ["vine boom", "metal pipe", "phonk"],
+      "keywords": ["lol", "lmao", "wtf", "omg", "bruh", "what", "haha", "xd", "crazy", "insane"]
+    },
+    "wholesome": {
+      "label": "wholesome",
+      "captions": [
+        "the nicest lobby ever 🥹",
+        "gg and thank you for the heals 💛",
+        "this chat gets a hug 🤗",
+        "found the good ones 🫶"
+      ],
+      "hashtag": "#wholesome",
+      "sounds": ["cute piano", "happy ukulele", "cozy lofi"],
+      "keywords": ["gg", "thanks", "thank", "ty", "nice", "love", "great", "good", "well played", "wp", "heal"]
+    },
+    "toxic-but-funny": {
+      "label": "toxic but funny",
+      "captions": [
+        "the insults were creative at least 😤",
+        "rude but I'm laughing 💀",
+        "ratio'd by a support main 😭",
+        "this lobby chose violence today 🔪"
+      ],
+      "hashtag": "#toxicchat",
+      "sounds": ["dramatic sting", "sad violin", "oh no no no"],
+      "keywords": ["trash", "noob", "uninstall", "bad", "worst", "idiot", "stupid", "report", "throw", "useless", "diff", "ez"]
+    },
+    "sus": {
+      "label": "sus",
+      "captions": [
+        "why is chat acting like this 👀",
+        "something is off here 🤨",
+        "I did not like that energy 😳",
+        "sus behavior in the lobby 🚨"
+      ],
+      "hashtag": "#sus",
+      "sounds": ["suspense sting", "spooky whisper", "fbi open up"],
+      "keywords": ["sus", "weird", "creepy", "why", "cheat", "hack", "smurf", "suspicious", "random", "strange"]
+    },
+    "foreign-chaos": {
+      "label": "foreign chaos",
+      "captions": [
+        "I understood none of this 😭",
+        "translated and still confused 🌍",
+        "the lobby speaks fluent chaos 🗣️",
+        "someone get a translator 💀"
+      ],
+      "hashtag": "#translatedchat",
+      "sounds": ["confused travolta", "world tour", "airhorn remix"],
+      "keywords": ["jajaja", "pero", "merci", "kkkk"]
+    }
+  }
+}
