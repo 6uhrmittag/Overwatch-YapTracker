@@ -204,3 +204,52 @@ async def test_choices_clicked_while_the_video_is_made_dont_count(user: User, st
     await wait_for(lambda: len(made) == 2, "the second try")
     assert [line.who for line in made[1].lines] == ["NoodleBonk", "gremlin.exe"]
     await user.should_see("nope.", retries=300)  # and a late preview doesn't wipe the reason
+
+
+async def test_a_whole_match_becomes_parts(user: User, store, monkeypatch):
+    """All lines of a loved match: more than one video holds, so parts with numbered files."""
+    now = time.time()
+    session = store.start_session(now - 3000)
+    match = store.start_match(session, now - 3000, "heroselect", "push", "esperanca")
+    ids = [
+        store.add_message(ts=now - 2900 + i * 20, channel="match", text=f"yap number {i}",
+                          speaker_raw="NoodleBonk" if i % 2 else "gremlin.exe", match_id=match)
+        for i in range(45)
+    ]  # fmt: skip
+    store.set_loved(match, now)
+    real = clip_kit.export_parts
+    monkeypatch.setattr(clip_dialog.clip_kit, "export_parts",
+                        lambda clips, *a, **k: real(clips, *a, opener=FakeWriter, **k))  # fmt: skip
+    await user.open("/")
+    user.find(marker="nav-sessions").click()
+    user.find(marker="day").click()
+    user.find(marker=f"match-{match}").click()
+    user.find(marker="video-start").click()
+    await user.should_see("0 of 80 picked")
+    await user.should_see("Over 20 lines become parts.")
+    user.find(marker="snap-all").click()
+    await user.should_see(f"{len(ids)} of 80 picked")
+    user.find(marker="snap-make").click()
+    await user.should_see("Your yap clip")
+    await user.should_see("This is part 1.", retries=300)
+    user.find(marker="clip-make").click()
+    await user.should_see("Your clip is ready: ", retries=600)
+    (folder,) = paths.videos_dir().iterdir()
+    videos = sorted(f.name for f in folder.glob("part-*.mp4"))
+    assert len(videos) >= 3 and videos[0] == "part-1.mp4"
+    said = (folder / "caption.txt").read_text(encoding="utf-8")
+    assert f"(Part 1/{len(videos)})" in said and f"(Part {len(videos)}/{len(videos)})" in said
+    await user.should_see(marker="clip-part-1")
+
+
+async def test_all_lines_is_only_offered_for_a_video(user: User, store, monkeypatch):
+    await open_match(user, store, loved=True)
+    user.find(marker="snap-start").click()
+    (everything,) = user.find(marker="snap-all").elements
+    assert "yt-hidden" in everything.classes
+    await user.should_see("0 of 20 picked")
+
+
+def test_sixty_seconds_is_a_remembered_length():
+    config.save_clip_choices({"seconds": 60})
+    assert clip_dialog._choices()["seconds"] == 60

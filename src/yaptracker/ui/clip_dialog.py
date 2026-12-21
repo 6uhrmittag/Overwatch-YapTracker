@@ -1,7 +1,9 @@
 """The yap clip dialog (#789): the picked lines as a vertical video for TikTok, Reels, Shorts.
 
 The preview plays at once and loops; it is the video's own pictures, small. Three choices in
-view (Length, Mood, Hide names), the rest under More. Length, beat and look are remembered.
+view (Length, Mood, Hide names), the rest under More. More lines than one video holds become
+parts (#790): "Part 1/3", cut where the chat pauses, each ending on the next part's card.
+Length, beat and look are remembered.
 Hide names is not: it starts ON here every time, with you and your crew kept, because a clip
 goes to a public place. (Snaps start with names shown, #366: they mostly go to friends.)
 """
@@ -13,10 +15,10 @@ from dataclasses import replace
 
 from nicegui import run, ui
 
-from yaptracker import chat_colours, clip_kit, config, priority, tiktok
+from yaptracker import chat_colours, clip_kit, clip_parts, config, priority, tiktok
 from yaptracker.clip import BEATS, LENGTHS, Clip
 from yaptracker.clip_video import VideoUnavailable
-from yaptracker.snaps import PRESETS, preset_of, remembered, snap_lines, with_preset
+from yaptracker.snaps import MAX_LINES, PRESETS, preset_of, remembered, snap_lines, with_preset
 from yaptracker.ui.clip_done import done_screen
 from yaptracker.ui.components import (
     allow_switch,
@@ -26,7 +28,8 @@ from yaptracker.ui.components import (
     switch,
 )
 
-_LENGTHS = {None: "Auto", 15: "15 s", 30: "30 s"}
+_LENGTHS = {None: "Auto", 15: "15 s", 30: "30 s", 60: "60 s"}
+AUTO_PART = 30  # seconds a part aims for when the length is Auto
 _BEATS = {100: "Chill", 120: "Normal", 140: "Fast"}
 _CREW_WHY = "Only with Hide names: right now every name is shown."
 BUSY = "yapping at 30 fps\u2026"
@@ -37,7 +40,7 @@ def _choices() -> dict:
     """The remembered choices, with anything odd in the file put back to the default."""
     saved = config.clip_choices()
     return {
-        "seconds": saved.get("seconds") if saved.get("seconds") in LENGTHS else None,
+        "seconds": saved.get("seconds") if saved.get("seconds") in _LENGTHS else None,
         "bpm": saved.get("bpm") if saved.get("bpm") in BEATS else 120,
         "preset": saved.get("preset") if saved.get("preset") in PRESETS else None,
         "wordmark": saved.get("wordmark") is not False,
@@ -96,9 +99,18 @@ def clip_dialog(messages: list, started_at: float | None = 0.0,  # noqa: C901 - 
             look = with_preset(look, state["preset"], chat_colours.current())
         return replace(look, wordmark=state["wordmark"])
 
-    def clip() -> Clip:
-        lines = snap_lines(messages, state["hide"], state["crew"], started_at)
-        return Clip(lines, style(), state["bpm"], state["seconds"])
+    def clips() -> list[Clip]:
+        """One video, or its parts when there are more lines than one clip shows. Up to that
+        many, a chosen length works as before (60 s then means as long as the lines need)."""
+        lines = snap_lines(messages, state["hide"], state["crew"], started_at)  # one a message
+        look, bpm, seconds = style(), state["bpm"], state["seconds"]
+        if len(lines) <= MAX_LINES:
+            return [Clip(lines, look, bpm, seconds if seconds in LENGTHS else None)]
+        parts = clip_parts.split([m.ts for m in messages], seconds or AUTO_PART, bpm)
+        return [
+            Clip(lines[part.start : part.stop], look, bpm, part=(n, len(parts)))
+            for n, part in enumerate(parts, 1)
+        ]
 
     def controls() -> None:
         segment(lengths, _LENGTHS, state["seconds"], lambda v: choose("seconds", v), "length")
@@ -152,7 +164,8 @@ def clip_dialog(messages: list, started_at: float | None = 0.0,  # noqa: C901 - 
 
     async def draw() -> None:
         state["drawn"] += 1
-        mine, wanted = state["drawn"], clip()
+        mine, made = state["drawn"], clips()
+        wanted = made[0]  # the preview plays part 1
 
         def work() -> bytes | None:
             with priority.lowest_for_now():  # the game goes first, here too
@@ -163,7 +176,9 @@ def clip_dialog(messages: list, started_at: float | None = 0.0,  # noqa: C901 - 
             return
         preview.set_source("data:image/webp;base64," + base64.b64encode(data).decode())
         if not state["busy"] and not state["failed"]:  # never over the progress or an error
-            said.set_text(f"{wanted.seconds:.0f} seconds.")
+            longest = max(part.seconds for part in made)
+            parts = f"{len(made)} parts, up to {longest:.0f} seconds each. This is part 1."
+            said.set_text(f"{wanted.seconds:.0f} seconds." if len(made) == 1 else parts)
 
     def tell() -> None:
         if state["busy"] and not said.is_deleted:
@@ -172,15 +187,19 @@ def clip_dialog(messages: list, started_at: float | None = 0.0,  # noqa: C901 - 
     async def start() -> None:
         if state["busy"]:
             return
-        wanted = clip()
-        state.update(busy=True, failed=False, done=0, frames=wanted.frames)
+        wanted = clips()
+        state.update(busy=True, failed=False, done=0, frames=sum(c.frames for c in wanted))
         make.props("disabled")
         tell()
 
         def work():
             with priority.lowest_for_now():  # the game goes first
-                return (export or clip_kit.export)(wanted, state["mood"], heroes, state["pick"],
-                              progress=lambda done: state.update(done=done))  # fmt: skip
+                heard = {"progress": lambda done: state.update(done=done)}
+                if len(wanted) > 1:  # `export` is a single video's door; parts have their own
+                    return clip_kit.export_parts(wanted, state["mood"], heroes, state["pick"],
+                                                 **heard)  # fmt: skip
+                return (export or clip_kit.export)(wanted[0], state["mood"], heroes,
+                                                   state["pick"], **heard)  # fmt: skip
 
         try:
             kit = await run.io_bound(work)

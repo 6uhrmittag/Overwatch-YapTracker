@@ -17,9 +17,9 @@ _TINY = 3  # a last part with fewer lines than this is merged into the one befor
 
 
 def _seconds(count: int, bpm: int) -> float:
-    """How long a clip of this many lines is at most: with the "Part 2" card it ends on (#811),
-    or without (the last part). Both are asked: a clip isn't always longer with one card more."""
-    return max(clip.plan(n, bpm)[1] for n in (count, count + 1)) / clip.FPS
+    """How long a part of this many lines is, with the "Part 2" card it ends on (#811). At a
+    pace one can read: a part never speeds up to fit more lines in, as a single clip does."""
+    return clip.plan(count + 1, bpm, fast=False)[1] / clip.FPS
 
 
 def _cut(times: Sequence[float], lo: int, hi: int, target: int, bpm: int) -> list[range]:
