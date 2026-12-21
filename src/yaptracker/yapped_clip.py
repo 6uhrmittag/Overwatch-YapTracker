@@ -202,8 +202,7 @@ def _size(text: str, family: str, size: int, rows: int, least: int) -> int:
     return size
 
 
-@lru_cache(maxsize=512)
-def _text(rows: tuple[str, ...], family: str, size: int, fill: str, hot: str = "",
+def _draw_text(rows: tuple[str, ...], family: str, size: int, fill: str, hot: str = "",
           hot_fill: str = "") -> Image.Image:  # fmt: skip
     """Centred rows of text, `_W` wide. `hot`: the number, in its own colour."""
     step = round(size * 1.14)
@@ -217,6 +216,9 @@ def _text(rows: tuple[str, ...], family: str, size: int, fill: str, hot: str = "
                 draw.text((x, n * step), part, font=font, fill=colour)
                 x += font.getlength(part)
     return picture
+
+
+_text = lru_cache(maxsize=128)(_draw_text)  # the texts that stand; a number counting up is not kept
 
 
 @lru_cache(maxsize=4)
@@ -373,7 +375,9 @@ class YappedClip(Frames):
             *said, hot = rows
             rows = tuple(said)
         accent = MOODS.get(self.scenes[index].mood, MOODS["orange"])[0]
-        return _text(rows, item.family, item.size, item.fill, hot, accent)
+        counting = bool(hot) and hot != f"{item.count:,}"  # 14 big pictures a number: not kept
+        draw = _draw_text if counting else _text
+        return draw(rows, item.family, item.size, item.fill, hot, accent)
 
     def _placed(self, frame: int) -> list[tuple[Image.Image, int, int, int]]:
         """(picture, left, top, see-through in 1/20) for every item, as drawn."""
@@ -451,3 +455,10 @@ def _marked(rows: tuple[str, ...], said: str, number: str) -> tuple[str, ...]:
         seen += len(words)
         out.append(" ".join(words))
     return tuple(out)
+
+
+def forget() -> None:
+    """Let go of every picture kept for speed (#822): grounds, texts, cards. The dialog calls
+    it when it closes; a video takes a few hundred MB of them, and the app runs for days."""
+    for kept in (_text, _ground, _card, YappedClip._stage):
+        kept.cache_clear()
