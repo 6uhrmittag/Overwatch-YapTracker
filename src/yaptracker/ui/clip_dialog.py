@@ -7,13 +7,14 @@ goes to a public place. (Snaps start with names shown, #366: they mostly go to f
 """
 
 import base64
+import logging
 from collections.abc import Callable
 from dataclasses import replace
 
 from nicegui import run, ui
 
 from yaptracker import chat_colours, clip_kit, config, priority, tiktok
-from yaptracker.clip import BEATS, FPS, LENGTHS, Clip
+from yaptracker.clip import BEATS, LENGTHS, Clip
 from yaptracker.clip_video import VideoUnavailable
 from yaptracker.snaps import PRESETS, preset_of, remembered, snap_lines, with_preset
 from yaptracker.ui.clip_done import done_screen
@@ -23,6 +24,7 @@ _LENGTHS = {None: "Auto", 15: "15 s", 30: "30 s"}
 _BEATS = {100: "Chill", 120: "Normal", 140: "Fast"}
 _CREW_WHY = "Only with Hide names: right now every name is shown."
 BUSY = "yapping at 30 fps\u2026"
+log = logging.getLogger(__name__)
 
 
 def _choices() -> dict:
@@ -37,7 +39,7 @@ def _choices() -> dict:
 
 
 def clip_dialog(messages: list, started_at: float | None = 0.0,  # noqa: C901 - a page builder: its handlers need the page's elements (#311)
-                export: Callable = clip_kit.export) -> None:  # fmt: skip
+                export: Callable | None = None) -> None:  # fmt: skip
     state = {"hide": True, "crew": True, "pick": 0, "busy": False, "done": 0, "frames": 1,
              "drawn": 0, **_choices()}  # fmt: skip
     state["mood"] = tiktok.guess_mood(snap_lines(messages, False, False, started_at))
@@ -46,7 +48,7 @@ def clip_dialog(messages: list, started_at: float | None = 0.0,  # noqa: C901 - 
         body = ui.element("div").classes("yt-card-body").mark("clip-body")
     with body:
         ui.label("Your yap clip").classes("yt-h2")
-        with ui.element("div").classes("yt-clip-cols yt-snap-scroll"):
+        with ui.element("div").classes("yt-snap-scroll"), ui.element("div").classes("yt-clip-cols"):
             preview = ui.image().classes("yt-clip-preview").mark("clip-preview")
             with ui.element("div").classes("yt-clip-choices"):
                 lengths = ui.element("div")
@@ -69,6 +71,8 @@ def clip_dialog(messages: list, started_at: float | None = 0.0,  # noqa: C901 - 
 
     def segment(box: ui.element, options: dict, chosen, choose, key: str) -> None:
         box.clear()
+        with box:
+            ui.label(key.capitalize()).classes("yt-meta")  # says what the buttons choose
         with box, ui.element("div").classes("yt-seg yt-seg--wrap").mark(f"clip-{key}s"):
             for value, label in options.items():
                 item = ui.element("button").classes("yt-seg-item").props('type="button"')
@@ -126,11 +130,15 @@ def clip_dialog(messages: list, started_at: float | None = 0.0,  # noqa: C901 - 
         config.save_clip_choices({k: state[k] for k in ("seconds", "bpm", "preset", "wordmark")})
         controls()
         if key not in ("mood", "pick"):  # those change the caption, not the pictures
-            ui.timer(0, draw, once=True)
+            redraw()
 
     def hide(on: bool) -> None:
         state["crew"] = on  # with names hidden, you and your crew stay; without, nothing to keep
         choose("hide", on)
+
+    def redraw() -> None:
+        with body:  # not in the clicked button's place: that one is drawn again
+            ui.timer(0, draw, once=True)
 
     async def draw() -> None:
         state["drawn"] += 1
@@ -154,17 +162,20 @@ def clip_dialog(messages: list, started_at: float | None = 0.0,  # noqa: C901 - 
 
         def work():
             with priority.lowest_for_now():  # the game goes first
-                return export(wanted, state["mood"], heroes, state["pick"],
+                return (export or clip_kit.export)(wanted, state["mood"], heroes, state["pick"],
                               progress=lambda done: state.update(done=done))  # fmt: skip
 
         try:
             kit = await run.io_bound(work)
-        except VideoUnavailable as error:
+        except Exception as error:  # whatever went wrong: say it, and the button works again
+            if not isinstance(error, VideoUnavailable):
+                log.exception("yap clip failed")
             state["busy"] = False
             if not said.is_deleted:
                 make.props(remove="disabled")
                 set_button_label(make, "Try again")
-                said.set_text(str(error))
+                said.set_text(str(error) if isinstance(error, VideoUnavailable)
+                              else f"That didn't work: {error}")  # fmt: skip
             return
         state["busy"] = False
         if body.is_deleted:
@@ -173,11 +184,9 @@ def clip_dialog(messages: list, started_at: float | None = 0.0,  # noqa: C901 - 
         with body:
             done_screen(kit)
 
-    ui.timer(0.2, tell)
+    with body:
+        ui.timer(0.2, tell)
     dialog.on_value_change(lambda e: None if e.value else dialog.delete())  # gone once closed
     controls()
-    ui.timer(0, draw, once=True)
+    redraw()
     dialog.open()
-
-
-_ = FPS  # the dialog's progress line names it: "yapping at 30 fps"

@@ -9,12 +9,16 @@ from collections.abc import Callable
 from nicegui import ui
 
 from yaptracker.snaps import MAX_LINES
-from yaptracker.ui.components import button
+from yaptracker.ui.components import button, set_button_label
 
 
 class LinePicker:
     def __init__(self, on_make: Callable[[list], None]) -> None:
         self._on_make = on_make
+        self._on_video: Callable[[list], None] | None = None
+        self._video = False  # picking for a video (#789), not a snap
+        self._video_start: ui.element | None = None
+        self._video_ok = True
         self.on = False
         self.picked: dict[int, object] = {}  # message id -> message
         self._rows: dict[int, tuple[object, ui.element]] = {}  # in display order
@@ -24,6 +28,22 @@ class LinePicker:
         """The "Make a yap snap" button, for the header."""
         self._start = button("Make a yap snap", lambda: self.pick(True), "quiet").mark("snap-start")
         return self._start
+
+    def video_button(self, on_video: Callable[[list], None]) -> ui.element:
+        """ "Make a video" (#789): the same picking, and the lines go to the clip dialog."""
+        self._on_video = on_video
+        self._video_start = button("Make a video", lambda: self.pick(True, video=True), "quiet")
+        return self._video_start.mark("video-start")
+
+    def allow_video(self, ok: bool) -> None:
+        """Show "Make a video" or not (Sessions: on loved matches)."""
+        self._video_ok = ok
+        self._show_video()
+
+    def _show_video(self) -> None:
+        if self._video_start is not None:
+            hidden = self.on or not self._video_ok
+            self._video_start.classes(**{"add" if hidden else "remove": "yt-hidden"})
 
     def bar(self) -> ui.element:
         """The "N of 20 picked" bar with Cancel and Make the snap, hidden until picking."""
@@ -42,13 +62,15 @@ class LinePicker:
         if message.id in self.picked:
             element.classes(add="yt-line--picked")
 
-    def pick(self, on: bool) -> None:
-        self.on, self._last = on, None
+    def pick(self, on: bool, video: bool = False) -> None:
+        self.on, self._last, self._video = on, None, video
+        set_button_label(self._make, "Make the video" if video else "Make the snap")
         for _, element in self._rows.values():
             element.classes(remove="yt-line--picked")
         self.picked.clear()
         self._bar.classes(**{"remove" if on else "add": "yt-hidden"})
         self._start.classes(**{"add" if on else "remove": "yt-hidden"})
+        self._show_video()
         self._show_count()
 
     def clicked(self, message, shift: bool = False) -> bool:
@@ -71,7 +93,8 @@ class LinePicker:
         return True
 
     def make(self) -> None:
-        self._on_make(sorted(self.picked.values(), key=lambda m: (m.ts, m.id)))
+        chosen = sorted(self.picked.values(), key=lambda m: (m.ts, m.id))
+        (self._on_video if self._video and self._on_video else self._on_make)(chosen)
 
     def _take(self, message_id: int) -> None:
         message, element = self._rows[message_id]
@@ -81,7 +104,8 @@ class LinePicker:
     def _show_count(self) -> None:
         n = len(self.picked)
         self._text.set_text(
-            f"{n} of {MAX_LINES} picked. Click the lines you want on the snap. "
+            f"{n} of {MAX_LINES} picked. Click the lines you want "
+            f"{'in the video' if self._video else 'on the snap'}. "
             "Shift-click picks a whole stretch."
         )
         self._make.props(**{"add" if n == 0 else "remove": "disabled"})

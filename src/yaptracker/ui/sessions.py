@@ -13,6 +13,7 @@ from nicegui import ui
 from yaptracker import config, days, runtime
 from yaptracker.days import end_of as _match_end
 from yaptracker.ui import backlog, icons
+from yaptracker.ui.clip_dialog import clip_dialog
 from yaptracker.ui.components import (
     button,
     callout_toggle,
@@ -312,6 +313,10 @@ def _transcript(match, number: int, back, line_id: int | None = None,
         mode = f" \u00b7 {match_queue(match)}" if match.mode else ""
         snap_dialog(chosen, f"{_title(match, number)}{mode} \u00b7 {day}", match.started_at)
 
+    def loved_changed() -> None:  # a video is offered on loved matches (#789)
+        picker.allow_video(store is not None and store.loved(match.id))
+        hearted()
+
     picker = LinePicker(open_snap)
     with ui.element("header").classes("yt-header"):
         button("\u2190 All matches", back, "quiet").mark("back-to-matches")
@@ -320,13 +325,19 @@ def _transcript(match, number: int, back, line_id: int | None = None,
             ui.label(_OUTCOMES.get(match.outcome, match.outcome)).classes(
                 f"yt-outcome yt-outcome--{match.outcome}"
             )
-        Heart(lambda _: _title(match, number), hearted).show(match.id)  # love it afterwards (#282)
+        Heart(lambda _: _title(match, number), loved_changed).show(
+            match.id
+        )  # love it afterwards (#282)
         who = WhoWrote(EMPTY_AFTER)  # "80 yaps · 11 yappers": who wrote, for stickers (#752)
         ui.element("div").classes("yt-grow")
         toggle_slot = ui.element("div")  # the Callouts switch (#289)
         again = button("Read again, best quality", lambda: read_again(), "quiet")
         again.mark("read-again").props(f'title="{AGAIN_HINT}"')
         picker.start_button()
+        picker.video_button(lambda chosen: clip_dialog(chosen, match.started_at)).props(
+            'title="Pick lines of this loved match for a vertical video (TikTok, Reels, Shorts)."'
+        )
+        picker.allow_video(bool(match.loved_at))
     picker.bar()
     rows: dict[int, dict] = {}  # message id -> its row, so a channel fix shows at once (#283)
     read_again = _read_again(match.id, rows, again)

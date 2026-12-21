@@ -1,0 +1,177 @@
+"""The yap clip dialog (#789): preview, three choices, the rest under More, then the done screen."""
+
+import time
+
+import pytest
+from nicegui.testing import User, user_simulation
+
+from tests.test_clip_video import FakeWriter
+from yaptracker import clip_kit, config, paths, runtime
+from yaptracker.clip_video import VideoUnavailable
+from yaptracker.store.repo import Store
+from yaptracker.ui import clip_dialog, shell
+
+
+@pytest.fixture
+async def user():
+    async with user_simulation(root=shell.root) as user:
+        yield user
+
+
+@pytest.fixture
+def store(tmp_path, monkeypatch):
+    config.save_setup_state("done")
+    store = Store.open(tmp_path / "yaptracker.db", tmp_path / "backups")
+    monkeypatch.setattr(runtime, "store", store)
+    monkeypatch.setattr(paths, "videos_dir", lambda: tmp_path / "Videos")
+    monkeypatch.setattr(clip_kit, "open_tiktok", lambda: None)
+    monkeypatch.setattr(clip_kit, "show_file", lambda path: False)
+    yield store
+    store.close()
+
+
+REAL_EXPORT = clip_kit.export
+
+
+def fake_export(made: list):
+    def export(clip, mood, heroes=(), pick=0, **kwargs):
+        made.append((clip, mood, list(heroes), pick))
+        return REAL_EXPORT(clip, mood, heroes, pick, opener=FakeWriter, **kwargs)
+
+    return export
+
+
+async def open_match(user, store, loved=False):
+    now = time.time()
+    session = store.start_session(now - 600)
+    match = store.start_match(session, now - 600, "heroselect", "push", "esperanca")
+    ids = [
+        store.add_message(
+            ts=now - 500 + i, channel="match", text=text, speaker_raw=who, match_id=match
+        )  # fmt: skip
+        for i, (who, text) in enumerate([("NoodleBonk", "gg ez"), ("gremlin.exe", "lol what")])
+    ]
+    if loved:
+        store.set_loved(match, now)
+    await user.open("/")
+    user.find(marker="nav-sessions").click()
+    user.find(marker="day").click()
+    user.find(marker=f"match-{match}").click()
+    return ids
+
+
+async def open_clip(user, store, monkeypatch, made):
+    monkeypatch.setattr(clip_dialog.clip_kit, "export", fake_export(made))
+    ids = await open_match(user, store)
+    user.find(marker="snap-start").click()
+    for line in ids:
+        user.find(marker=f"line-{line}").click()
+    user.find(marker="snap-make").click()
+    await user.should_see(marker="snap-video")
+    user.find(marker="snap-video").click()
+    await user.should_see(marker="clip-preview")
+
+
+def preview_source(user) -> str:
+    (preview,) = user.find(marker="clip-preview").elements
+    return preview.source
+
+
+async def wait_for(check, what: str, seconds: float = 20.0) -> None:
+    import asyncio
+
+    end = time.monotonic() + seconds
+    while not check():
+        assert time.monotonic() < end, f"waited {seconds} s for {what}"
+        await asyncio.sleep(0.05)
+
+
+async def test_video_from_a_snap_plays_at_once_with_names_hidden(user: User, store, monkeypatch):
+    made: list = []
+    await open_clip(user, store, monkeypatch, made)
+    await user.should_see("Your yap clip")
+    await wait_for(lambda: preview_source(user).startswith("data:image/webp;base64,"), "preview")
+    for marker in ("clip-lengths", "clip-moods", "clip-hide"):  # the three choices in view
+        await user.should_see(marker=marker)
+    (more,) = user.find(marker="clip-more-box").elements
+    assert "yt-hidden" in more.classes  # the rest waits under More
+    (hide,) = user.find(marker="clip-hide").elements
+    assert hide.props["aria-checked"] == "true"  # public place: names start hidden
+    await user.should_see("Caption: ")
+
+    user.find(marker="clip-make").click()
+    await user.should_see("Your clip is ready", retries=300)
+    clip, mood, _, _ = made[0]
+    assert [line.who for line in clip.lines] == ["Player 1", "Player 2"]
+    assert mood == "chaotic"
+    (folder,) = (paths.videos_dir()).iterdir()
+    assert {f.name for f in folder.iterdir()} == {"video.mp4", "cover.jpg", "caption.txt",
+                                                  "sounds.txt"}  # fmt: skip
+    for marker in ("clip-copy", "clip-tiktok", "clip-show"):
+        await user.should_see(marker=marker)
+    await user.should_not_see(marker="clip-make")
+
+
+async def test_choices_are_remembered_but_hide_names_is_not(user: User, store, monkeypatch):
+    made: list = []
+    await open_clip(user, store, monkeypatch, made)
+    user.find(marker="clip-length-15").click()
+    user.find(marker="clip-more").click()
+    user.find(marker="clip-beat-140").click()
+    user.find(marker="clip-look-pastel").click()
+    user.find(marker="clip-wordmark").click()  # off
+    user.find(marker="clip-hide").click()  # names shown, this once
+    user.find(marker="clip-mood-sus").click()
+    assert config.clip_choices() == {"seconds": 15, "bpm": 140, "preset": "pastel",
+                                     "wordmark": False}  # fmt: skip
+    user.find(marker="clip-make").click()
+    await user.should_see("Your clip is ready", retries=300)
+    clip, mood, _, _ = made[0]
+    assert (clip.frames, mood, clip.style.wordmark) == (15 * 30, "sus", False)
+    assert [line.who for line in clip.lines] == ["NoodleBonk", "gremlin.exe"]
+    assert clip_dialog._choices()["seconds"] == 15
+    assert "hide" not in config.clip_choices()
+
+
+def test_odd_saved_choices_fall_back(tmp_path):
+    config.save_clip_choices({"seconds": 99, "bpm": "fast", "preset": "neon", "wordmark": "no"})
+    assert clip_dialog._choices() == {"seconds": None, "bpm": 120, "preset": None,
+                                      "wordmark": True}  # fmt: skip
+
+
+async def test_a_failed_video_says_why_and_can_be_tried_again(user: User, store, monkeypatch):
+    def broken(*args, **kwargs):
+        raise VideoUnavailable("Windows couldn't start its video encoder: nope.")
+
+    await open_clip(user, store, monkeypatch, [])
+    monkeypatch.setattr(clip_dialog.clip_kit, "export", broken)
+    user.find(marker="clip-make").click()
+    await user.should_see("Windows couldn't start its video encoder: nope.", retries=300)
+    await user.should_see("Try again")
+
+
+async def test_make_a_video_shows_on_a_loved_match_only(user: User, store, monkeypatch):
+    monkeypatch.setattr(clip_dialog.clip_kit, "export", fake_export([]))
+    ids = await open_match(user, store, loved=True)
+    (start,) = user.find(marker="video-start").elements
+    assert "yt-hidden" not in start.classes
+    user.find(marker="video-start").click()
+    await user.should_see("Click the lines you want in the video.")
+    user.find(marker=f"line-{ids[0]}").click()
+    await user.should_see("Make the video")
+    user.find(marker="snap-make").click()
+    await user.should_see("Your yap clip")  # straight to the clip, no snap in between
+    user.find("Close").click()
+    user.find(marker="heart").click()  # not loved any more
+    assert "yt-hidden" in start.classes
+
+
+async def test_an_unexpected_error_doesnt_leave_the_dialog_stuck(user: User, store, monkeypatch):
+    def broken(*args, **kwargs):
+        raise KeyError("surprise")
+
+    await open_clip(user, store, monkeypatch, [])
+    monkeypatch.setattr(clip_dialog.clip_kit, "export", broken)
+    user.find(marker="clip-make").click()
+    await user.should_see("That didn't work", retries=300)
+    await user.should_see("Try again")
