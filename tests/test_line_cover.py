@@ -91,12 +91,12 @@ def test_my_own_name_stays_when_no_label_is_given():
     rows = [[("[Marv]: gg ", False), ("pixelgoat", True)]]
     picture, found = drawn(rows)
     out = line_cover.cover(
-        picture, "Marv", "gg pixelgoat", {"pixelgoat"}, None, reader(found, "[Marv]: gg")
+        picture, "Marv", "gg pixelgoat", {"pixelgoat"}, None, reader(found, "[Marv]: g")
     )
     assert out is not None
     assert hot(out) == 0
     labelled = line_cover.cover(picture, "Marv", "gg pixelgoat", {"pixelgoat"}, "Me",
-                                reader(found, "gg"))  # fmt: skip
+                                reader(found, "g"))  # fmt: skip
     assert labelled is not None
     assert not np.array_equal(np.asarray(out), np.asarray(labelled))
 
@@ -194,7 +194,7 @@ def test_a_reading_that_lost_its_spaces_still_covers_a_short_name():
     glued = [CharLine(found[0].text.replace(" ", ""),
                       tuple(c for c in found[0].chars if c[0] != " "))]  # fmt: skip
     out = line_cover.cover(picture, "NoodleBonk", "gg Bo lol", {"noodlebonk", "bo"}, "Player 1",
-                           reader(glued, "gglol"))  # fmt: skip
+                           reader(glued, "gol"))  # fmt: skip
     assert out is not None
     assert hot(out) == 0
 
@@ -463,3 +463,32 @@ def test_on_a_light_ground_the_dark_outline_is_not_taken_for_the_letters():
         colon, 15, False, False,
     )  # fmt: skip
     assert cut is not None and colon.x + 5 <= cut <= first.x + 1
+
+
+@pytest.mark.parametrize("before,after", [("wmwm", "mwmw"), ("illi", "lili"), ("ww", "ww")])
+def test_no_letter_beside_a_covered_name_shows_in_part(before, after, monkeypatch):
+    monkeypatch.setattr(line_cover, "SAME", 0)  # the second reading is made up
+    rows = [[(f"[Marv]: {before} ", False), ("pixelgoat", True), (f" {after} ok", False)]]
+    picture, found = drawn(rows)
+    out = line_cover.cover(picture, "Marv", f"{before} pixelgoat {after} ok", {"pixelgoat"},
+                           None, reader(found, "[Marv]: ok"))  # fmt: skip
+    assert out is not None
+    assert hot(out) == 0
+    widths = sorted(box.width for ch, box in found[0].chars if ch != " ")
+    left = found[0].chars[0][1].x - widths[len(widths) // 2] // 2  # where the picture starts
+    light = picture.astype(int).min(axis=2) > 150
+    kept = np.asarray(out).astype(int).min(axis=2) > 150
+    top = 6 - (ROW - 8) // 8
+    for ch, box in found[0].chars:
+        source = light[top : top + out.height, box.x : box.x + box.width].sum()
+        there = kept[:, box.x - left : box.x - left + box.width].sum()
+        if ch != " " and source and box.x - left + box.width <= out.width:
+            assert there in (0, source), ch
+
+
+def test_a_covered_box_with_no_gap_to_stop_at_gives_no_picture():
+    ink = np.ones(400, bool)
+    assert line_cover._to_gap(ink, 200, -1, 100) is None
+    ink[150] = False
+    assert line_cover._to_gap(ink, 200, -1, 100) == 150
+    assert line_cover._to_gap(ink, 200, 1, 100) is None

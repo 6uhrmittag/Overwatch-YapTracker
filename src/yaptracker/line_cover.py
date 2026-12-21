@@ -201,6 +201,17 @@ def _row_end(picture: np.ndarray, band: tuple, own: list[Region], wide: int) -> 
     return min(picture.shape[1], end + 1 + max(3, (bottom - top) // 14))
 
 
+def _to_gap(filled: np.ndarray, edge: int, step: int, most: int) -> int | None:
+    """A covered box's edge moved outward (step -1 or 1) to a column without ink, so no
+    letter beside it shows in part. None: none within `most` columns or in the picture."""
+    for column in range(edge, edge + step * (most + 1), step):
+        if not 0 <= column < len(filled):
+            return column - step if column == edge else None
+        if not filled[column]:
+            return column
+    return None
+
+
 def cover(  # noqa: C901, PLR0912, PLR0915 - one pass, top to bottom
     picture: np.ndarray,
     speaker: str,
@@ -275,23 +286,33 @@ def cover(  # noqa: C901, PLR0912, PLR0915 - one pass, top to bottom
     image = Image.fromarray(np.ascontiguousarray(picture[:, :, ::-1]))
     draw = ImageDraw.Draw(image)
     gone: set[int] = set()  # the letters read that are no longer to be seen
-    for name in hidden:  # in the text: a box over its letters, a letter wider on each side
-        for match in _named(name).finditer(stored, colon_at + 1):
-            gone.update(at[index] for index in range(*match.span()) if index in at)
-            span = [chars[at[index]] for index in range(*match.span()) if index in at]
-            for number in range(len(rows)):
-                own = [region for _, region, n in span if n == number]
-                if own:
-                    top, bottom, _, _ = bands[number]
-                    draw.rectangle(
-                        (
-                            min(region.x for region in own) - wide,
-                            top,
-                            max(region.x + region.width for region in own) + wide,
-                            bottom,
-                        ),
-                        fill=CHIP,
-                    )
+    named = [  # each hidden name in the text: the letters read that are its own
+        [at[index] for index in range(*match.span()) if index in at]
+        for name in hidden
+        for match in _named(name).finditer(stored, colon_at + 1)
+    ]
+    gone.update(index for span in named for index in span)
+    covered = set(gone)
+    for number, (top, bottom, _, _) in enumerate(bands):
+        boxes = [
+            (min(r.x for r in own), max(r.x + r.width for r in own))
+            for span in named
+            if (own := [chars[i][1] for i in span if chars[i][2] == number])
+        ]
+        if not boxes:
+            continue
+        others = [r for i, (_, r, n) in enumerate(chars) if n == number and i not in covered]
+        ink = _letters(picture, bands[number], others or letters[number]).any(axis=0)
+        for first_x, end_x in boxes:  # at least a letter wider on each side, then to a gap
+            x0 = _to_gap(ink, max(0, first_x - wide), -1, 8 * wide)
+            x1 = _to_gap(ink, min(picture.shape[1] - 1, end_x + wide), 1, 8 * wide)
+            if x0 is None or x1 is None:
+                return None
+            draw.rectangle((x0, top, x1, bottom), fill=CHIP)
+            gone.update(
+                i for i, (_, r, n) in enumerate(chars)
+                if n == number and x0 <= r.x and r.x + r.width <= x1 + 1
+            )  # fmt: skip
 
     # after the icons' room: a text may be nothing but one
     after_colon = None
