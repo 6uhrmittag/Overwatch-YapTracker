@@ -16,7 +16,7 @@ from dataclasses import replace
 from nicegui import run, ui
 
 from yaptracker import chat_colours, clip_kit, clip_parts, config, priority, tiktok
-from yaptracker.clip import BEATS, LENGTHS, Clip
+from yaptracker.clip import BEATS, Clip
 from yaptracker.clip_video import VideoUnavailable
 from yaptracker.snaps import MAX_LINES, PRESETS, preset_of, remembered, snap_lines, with_preset
 from yaptracker.ui.clip_done import done_screen
@@ -28,7 +28,7 @@ from yaptracker.ui.components import (
     switch,
 )
 
-_LENGTHS = {None: "Auto", 15: "15 s", 30: "30 s", 60: "60 s"}
+_LENGTHS = {None: "Auto", 15: "15 s", 30: "30 s"}  # no 60 s: a part holds 20 lines, ~22 s (#820)
 AUTO_PART = 30  # seconds a part aims for when the length is Auto
 _BEATS = {100: "Chill", 120: "Normal", 140: "Fast"}
 _CREW_WHY = "Only with Hide names: right now every name is shown."
@@ -100,12 +100,12 @@ def clip_dialog(messages: list, started_at: float | None = 0.0,  # noqa: C901 - 
         return replace(look, wordmark=state["wordmark"])
 
     def clips() -> list[Clip]:
-        """One video, or its parts when there are more lines than one clip shows. Up to that
-        many, a chosen length works as before (60 s then means as long as the lines need)."""
+        """One video, or its parts when there are more lines than one clip shows: then the
+        chosen length is what a part aims for (15 s: shorter parts, more of them)."""
         lines = snap_lines(messages, state["hide"], state["crew"], started_at)  # one a message
         look, bpm, seconds = style(), state["bpm"], state["seconds"]
         if len(lines) <= MAX_LINES:
-            return [Clip(lines, look, bpm, seconds if seconds in LENGTHS else None)]
+            return [Clip(lines, look, bpm, seconds)]
         parts = clip_parts.split([m.ts for m in messages], seconds or AUTO_PART, bpm)
         return [
             Clip(lines[part.start : part.stop], look, bpm, part=(n, len(parts)))
