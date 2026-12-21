@@ -54,9 +54,12 @@ def test_fifteen_and_thirty_seconds_are_exact(count, seconds, bpm):
     assert frames - pops[-1] >= FPS + 14
 
 
-def test_two_seconds_a_line_at_most():
-    pops, _ = plan(2, 120, 30)
-    assert pops[1] - pops[0] <= 4 * FPS  # not one line a quarter of a minute
+@pytest.mark.parametrize("bpm", [100, 120, 140])
+@pytest.mark.parametrize("seconds", [None, 15, 30])
+@pytest.mark.parametrize("count", [2, 3, 20])
+def test_two_seconds_a_line_at_most(bpm, seconds, count):
+    pops, _ = plan(count, bpm, seconds)
+    assert max(b - a for a, b in zip(pops, pops[1:], strict=False)) <= 2 * FPS
 
 
 @pytest.mark.parametrize(
@@ -138,6 +141,18 @@ def test_looks_like_its_snap_and_the_wordmark_can_go():
 
 
 def test_twenty_lines_at_most_and_one_at_least():
-    assert len(Clip(WALL + WALL).lines) == 20
+    many = [*WALL, *WALL, SnapLine("team", "Pudding", "the punchline")]
+    assert len(Clip(many).lines) == 20 and Clip(many).lines[-1].text == "the punchline"
     with pytest.raises(ValueError, match="at least one line"):
         Clip([])
+
+
+def test_the_channel_label_sits_on_the_names_line():
+    plain, labelled = Style(channel_labels=False), Style()
+    line = [SnapLine("match", "NoodleBonk", "gg ez")]
+    box = Clip(line, labelled).boxes(999)[0]
+    name_row = (box[0], box[1], box[2], box[1] + 44)  # above the name's letters: only card
+    with_label = Clip(line, labelled).cover().crop(name_row)
+    without = Clip(line, plain).cover().crop(name_row)
+    assert with_label.tobytes() == without.tobytes()  # the label doesn't float above the name
+    assert Clip(line, labelled).cover().tobytes() != Clip(line, plain).cover().tobytes()

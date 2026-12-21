@@ -40,8 +40,9 @@ _CARD_W = 820  # narrower than the zone: room for the pop and the punchline's sh
 _PAD, _GAP, _EDGE = 28, 18, 20
 _POP, _PUNCH, _HOLD = 7, 14, FPS  # frames: a card's pop, the punchline's, the hold at the end
 _SHAKE = 8  # pixels, fading out
+_LINE_MAX = 2 * FPS  # no line waits longer than this for the next one, at any tempo
 # Sizes in the snap's units (its fonts are drawn at twice the number): 22 = 44 px on the phone.
-_NAME, _TEXT, _SMALL = 19, 22, 17
+_NAME, _TEXT, _SMALL, _LABEL = 19, 22, 17, 13
 _ROW = {_NAME: 50, _TEXT: 58, _SMALL: 46}
 
 
@@ -49,14 +50,16 @@ def plan(count: int, bpm: int = 120, seconds: int | None = None) -> tuple[tuple[
     """When each line pops in (frame numbers) and how many frames the clip has.
 
     As long as the lines need: 7 to 20 s where that works, never under 3 s. 15 or 30 s: the lines
-    spread over it, and the end holds for the rest."""
+    spread over it (2 s a line at most), and the end holds for the rest."""
     beat = FPS * 60 / bpm
+    most = max(1, int(_LINE_MAX // beat))  # beats a line may get
     if seconds is None:
-        each = next((b for b in (2, 3, 4) if (1 + count * b) * beat + _HOLD >= 7 * FPS), 4)
+        each = next((b for b in range(2, most + 1) if (1 + count * b) * beat + _HOLD >= 7 * FPS),
+                    most)  # fmt: skip
         if each == 2 and (1 + count * each) * beat + _HOLD > 20 * FPS:
             each = 1
     else:
-        each = max(1, min(8, int((seconds * FPS - _HOLD - beat) // (count * beat))))
+        each = max(1, min(most, int((seconds * FPS - _HOLD - beat) // (count * beat))))
     pops = tuple(round((1 + i * each) * beat) for i in range(count))
     total = max(round((1 + count * each) * beat), pops[-1] + _PUNCH) + _HOLD
     return pops, max(total, 3 * FPS, (seconds or 0) * FPS)
@@ -80,7 +83,9 @@ class Clip:
                  seconds: int | None = None) -> None:  # fmt: skip
         if not lines:
             raise ValueError("a clip needs at least one line")
-        self.lines, self.style = lines[:MAX_LINES], style or Style()
+        # More than fit: the last line stays, it is the punchline.
+        self.lines = lines if len(lines) <= MAX_LINES else [*lines[: MAX_LINES - 1], lines[-1]]
+        self.style = style or Style()
         self.pops, self.frames = plan(len(self.lines), bpm, seconds)
 
     @property
@@ -232,7 +237,7 @@ def _split(token: str, size: int, weight: int, family: str, width: int) -> list[
 
 def _rows(pieces: list[tuple[str, str, int, int]], width: int, family: str) -> list[tuple]:
     """Wrap (text, colour, size, weight) pieces into rows of (size, [(x, kind, what, colour,
-    font)]). "\n" starts a new row of its size."""
+    font, size)]). "\n" starts a new row of its size."""
     rows: list[tuple[int, list]] = []
     x = 0.0
     for text, colour, size, weight in pieces:
@@ -252,12 +257,12 @@ def _rows(pieces: list[tuple[str, str, int, int]], width: int, family: str) -> l
                     rows.append((size, []))
                     x = 0.0
                 if emoji:
-                    rows[-1][1].append((x, "emoji", emoji, colour, None))
+                    rows[-1][1].append((x, "emoji", emoji, colour, None, size))
                 elif chip:
-                    rows[-1][1].append((x, "glyph", "", colour, None))
+                    rows[-1][1].append((x, "glyph", "", colour, None, size))
                 step = x
                 for piece, font in runs:
-                    rows[-1][1].append((step, "text", piece, colour, font))
+                    rows[-1][1].append((step, "text", piece, colour, font, size))
                     step += font.getlength(piece)
                 x += wide
     return rows
@@ -274,7 +279,7 @@ def _card(line: SnapLine, style: Style, punchline: bool = False) -> Image.Image:
         tag = line.channel.upper() if style.channel_labels and line.channel in _CHANNELS else ""
         when = line.time if style.timestamps else ""
         if tag or when:
-            pieces.append(("  " + " ".join(t for t in (tag, when) if t), faint, 13, 800))
+            pieces.append(("  " + " ".join(t for t in (tag, when) if t), faint, _LABEL, 800))
         pieces.append(("\n", "", _TEXT, 0))
     pieces.append((line.text, colour if line.channel == "system" else style.text, _TEXT, 600))
     if style.translations and line.translation:
@@ -290,16 +295,16 @@ def _card(line: SnapLine, style: Style, punchline: bool = False) -> Image.Image:
     y = _PAD - 6
     for size, items in rows:
         tall = _ROW.get(size, _ROW[_NAME])
-        for x, kind, what, fill, font in items:
+        for x, kind, what, fill, font, own in items:
             if kind == "emoji":
-                art = _emoji(what, size * 2)
+                art = _emoji(what, own * 2)
                 picture.paste(art, (_PAD + round(x), y + 8), art)
             elif kind == "glyph":  # an emoji or icon OCR couldn't spell: a drawn diamond
-                cx, cy, r = _PAD + round(x) + size, y + tall // 2 + 2, size - 6
+                cx, cy, r = _PAD + round(x) + own, y + tall // 2 + 2, own - 6
                 draw.polygon([(cx, cy - r), (cx + r, cy), (cx, cy + r), (cx - r, cy)],
                              outline=fill, width=4)  # fmt: skip
             else:
-                drop = 16 if size == 13 else 0  # the small channel label sits on the name's line
+                drop = 16 if own == _LABEL else 0  # the small channel label sits on the name's line
                 draw.text((_PAD + x, y + drop), what, fill=fill, font=font)
         y += tall
     return picture
