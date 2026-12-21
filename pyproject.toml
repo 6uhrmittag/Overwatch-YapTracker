@@ -67,6 +67,8 @@ files = [
     "src/yaptracker/tiktok.py",
     "src/yaptracker/update_download.py",
     "src/yaptracker/clip.py",
+    "src/yaptracker/mp4.py",
+    "src/yaptracker/clip_video.py",
     "src/yaptracker/store",
 ]
 python_version = "3.12"
