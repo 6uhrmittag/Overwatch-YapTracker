@@ -10,6 +10,7 @@ from nicegui.testing import User, user_simulation
 
 from tests.test_clip_video import FakeWriter
 from yaptracker import clip_kit, paths, tiktok
+from yaptracker.clip import SAFE
 from yaptracker.clip_video import VideoUnavailable
 from yaptracker.ui import yapped_demo, yapped_show, yapped_slides, yapped_video
 
@@ -121,8 +122,50 @@ async def test_a_preview_that_fails_says_so(videos, monkeypatch):
     def broken(*args, **kwargs):
         raise OSError("font file gone")
 
-    monkeypatch.setattr(yapped_video, "clip", broken)
+    monkeypatch.setattr(yapped_video.YappedClip, "preview", broken)
     async with user_simulation(root=page()) as user:
         await user.open("/")
         user.find(marker="yapped-share-video").click()
         await user.should_see("No preview: font file gone", retries=300)
+
+
+def test_chapters_keep_every_slide_and_the_same_name_rules():
+    best, parts = yapped_video.clips(YEAR, EXTRAS), yapped_video.clips(YEAR, EXTRAS, parts=True)
+    assert len(best) == 1 and best[0].part is None
+    assert [clip.part for clip in parts] == [(1, 4), (2, 4), (3, 4), (4, 4)]
+    everything = " ".join(said(clip) for clip in parts)
+    for words in ("Hello!", "reunion", "PART 2", "PART 4", "The finale"):  # none dropped for time
+        assert words.upper() in everything.upper(), words
+    assert "PART 5" not in everything.upper() and parts[-1].scenes[-1].picture is not None
+    for secret in ("PixelPanda", "SaltShaker", yapped_demo.CREW, "who took my healthpack"):
+        assert secret not in everything
+    left, top, right, bottom = SAFE
+    for clip in parts:
+        assert clip.seconds <= 60
+        for frame in range(0, clip.frames, 3):
+            for box in clip.boxes(frame):
+                assert left <= box[0] < box[2] <= right and top <= box[1] < box[3] <= bottom
+
+
+def test_a_thin_year_has_no_chapters_to_choose():
+    fresh = replace(YEAR, played_matches=3, my_typed=4)
+    (only,) = yapped_video.clips(fresh, EXTRAS, parts=True)
+    assert only.part is None and only.scenes[-1].picture is not None
+
+
+async def test_chapters_make_numbered_files(videos, monkeypatch):
+    real = clip_kit.export_parts
+    monkeypatch.setattr(yapped_video.clip_kit, "export_parts",
+                        lambda clips, *a, **k: real(clips, *a, opener=FakeWriter, **k))  # fmt: skip
+    async with user_simulation(root=page()) as user:
+        await user.open("/")
+        user.find(marker="yapped-share-video").click()
+        await user.should_see("Best of, 60 s")
+        user.find(marker="yapped-video-parts").click()
+        await user.should_see("This is part 1.", retries=300)
+        user.find(marker="yapped-video-make").click()
+        await user.should_see("Your clip is ready: 4 parts", retries=600)
+        (folder,) = videos.iterdir()
+        assert sorted(f.name for f in folder.glob("part-*.mp4")) == [
+            "part-1.mp4", "part-2.mp4", "part-3.mp4", "part-4.mp4"]  # fmt: skip
+        assert "(Part 4/4)" in (folder / "caption.txt").read_text(encoding="utf-8")
