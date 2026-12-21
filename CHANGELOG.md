@@ -4,6 +4,10 @@ What changed in YapTracker, newest first, in plain words. Every merge is a pre-r
 
 ## v1.4: on the way to v1.4.0
 
+### 2026-12-21 · Your logo in videos: much bigger, and a dark one for light grounds (#840)
+- Your logo now stands big at the top of a video, about 440 px wide, and the text moves down to make room.
+- Put a `logo-dark.png` next to `logo.png` and light looks use it, so a white logo no longer vanishes.
+
 ### 2026-12-21 · Your own logo and hero pictures in yap clips (#833)
 - Put your own logo.png and hero pictures into the video-art folder (More → Open folder in the clip dialog): the logo shows at the top of the hook and on the last picture, a hero's picture on their lines. YapTracker ships no such pictures.
 - More → Logo switches the logo off.
