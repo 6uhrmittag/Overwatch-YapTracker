@@ -10,7 +10,7 @@ import subprocess
 import sys
 import time
 import webbrowser
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -22,6 +22,13 @@ TIKTOK_UPLOAD = "https://www.tiktok.com/tiktokstudio/upload"
 
 
 @dataclass(frozen=True)
+class Part:
+    video: Path
+    cover: Path
+    caption: str
+
+
+@dataclass(frozen=True)
 class Kit:
     folder: Path
     video: Path
@@ -29,6 +36,12 @@ class Kit:
     caption_file: Path
     sounds_file: Path
     caption: str
+    parts: tuple[Part, ...] = ()  # empty for one video; else every part, part 1 first
+
+    @property
+    def videos(self) -> tuple[Part, ...]:
+        """Every video of the kit: the parts, or the one video."""
+        return self.parts or (Part(self.video, self.cover, self.caption),)
 
 
 def _new_folder(root: Path, mood: str, now: float) -> Path:
@@ -56,14 +69,51 @@ def export(
     progress: Callable[[int], None] | None = None,
 ) -> Kit:
     """Write the clip's folder. A failed video leaves no empty folder behind."""
+    return _export([clip], mood, heroes, pick, root, now, opener, progress)
+
+
+def export_parts(
+    clips: Sequence[Frames],
+    mood: str,
+    heroes=(),
+    pick: int = 0,
+    root: Path | None = None,
+    now: float | None = None,
+    opener: Opener = windows_writer,
+    progress: Callable[[int], None] | None = None,
+) -> Kit:
+    """One folder, part-1.mp4, part-1.jpg, ...; `progress` counts frames over all parts."""
+    if not clips:
+        raise ValueError("A kit needs at least one clip.")
+    return _export(list(clips), mood, heroes, pick, root, now, opener, progress)
+
+
+def _export(clips, mood, heroes, pick, root, now, opener, progress) -> Kit:
+    total = len(clips)
     folder = _new_folder(root or paths.videos_dir(), mood, time.time() if now is None else now)
-    kit = Kit(folder, folder / "video.mp4", folder / "cover.jpg", folder / "caption.txt",
-              folder / "sounds.txt", tiktok.caption_text(mood, heroes, pick))  # fmt: skip
+    if total == 1:
+        names = [("video.mp4", "cover.jpg")]
+        captions = [tiktok.caption_text(mood, heroes, pick)]
+        text = captions[0]
+    else:
+        names = [(f"part-{n}.mp4", f"part-{n}.jpg") for n in range(1, total + 1)]
+        captions = [tiktok.caption_text(mood, heroes, pick, part=(n, total))
+                    for n in range(1, total + 1)]  # fmt: skip
+        text = "\n".join(f"--- Part {n}/{total} ---\n{c}" for n, c in enumerate(captions, 1))
+    parts = tuple(
+        Part(folder / v, folder / c, cap) for (v, c), cap in zip(names, captions, strict=True)
+    )
+    kit = Kit(folder, parts[0].video, parts[0].cover, folder / "caption.txt",
+              folder / "sounds.txt", captions[0], parts if total > 1 else ())  # fmt: skip
     try:
-        write_mp4(kit.video, clip.bgrx(), WIDTH, HEIGHT, opener=opener, progress=progress,
-                  count=clip.frames)  # fmt: skip
-        clip.cover().convert("RGB").save(kit.cover, "JPEG", quality=92)
-        kit.caption_file.write_text(kit.caption, encoding="utf-8")
+        done = 0
+        for clip, part in zip(clips, parts, strict=True):
+            heard = None if progress is None else (lambda n, base=done: progress(base + n))
+            write_mp4(part.video, clip.bgrx(), WIDTH, HEIGHT, opener=opener, progress=heard,
+                      count=clip.frames)  # fmt: skip
+            clip.cover().convert("RGB").save(part.cover, "JPEG", quality=92)
+            done += clip.frames
+        kit.caption_file.write_text(text, encoding="utf-8")
         kit.sounds_file.write_text(tiktok.sounds_text(mood), encoding="utf-8")
     except BaseException as error:  # nothing half-made stays in Videos
         shutil.rmtree(folder, ignore_errors=True)
