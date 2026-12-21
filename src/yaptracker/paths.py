@@ -60,3 +60,8 @@ def export_dir() -> Path:
 def pictures_dir() -> Path:
     """Yap snaps (#64): Pictures\\YapTracker."""
     return _known_folder(0x27, "Pictures") / "YapTracker"  # CSIDL_MYPICTURES
+
+
+def videos_dir() -> Path:
+    """Yap clips (#792): Videos\\YapTracker."""
+    return _known_folder(0x0E, "Videos") / "YapTracker"  # CSIDL_MYVIDEO
