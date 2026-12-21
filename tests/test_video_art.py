@@ -44,6 +44,36 @@ def test_logo_png_webp_any_case_or_none(tmp_path):
     assert video_art.logo(root) is None
 
 
+def test_logo_dark_is_found_like_the_logo_and_never_taken_for_it(tmp_path):
+    root = video_art.ensure(tmp_path)
+    assert video_art.logo_dark(root) is None
+    dark = square(root / "Logo-Dark.webp")
+    assert video_art.logo_dark(root) == dark
+    assert video_art.logo(root) is None
+    png = square(root / "logo-dark.png")
+    assert video_art.logo_dark(root) == png
+
+
+@pytest.mark.parametrize(
+    ("size", "fitted"),
+    [((1200, 623), (440, 228)), ((1200, 200), (440, 73)), ((4000, 100), (440, 11)),
+     ((30, 20), (345, 230))],
+    ids=["stacked", "wordmark", "strip", "tiny"],
+)  # fmt: skip
+def test_boxed_fits_a_picture_into_the_box_from_its_own_pixels(tmp_path, size, fitted):
+    img = video_art.boxed(square(tmp_path / "logo.png", size=size), 230, 440)
+    assert img is not None
+    assert (img.size, img.mode) == (fitted, "RGBA")
+
+
+def test_boxed_refuses_what_is_no_picture_or_too_big(tmp_path):
+    fake = tmp_path / "logo.png"
+    fake.write_text("not a picture")
+    assert video_art.boxed(fake, 230, 440) is None
+    assert video_art.boxed(tmp_path / "missing.png", 230, 440) is None
+    assert video_art.boxed(square(tmp_path / "wide.png", size=(8001, 2)), 230, 440) is None
+
+
 @pytest.mark.parametrize(
     ("name", "file"),
     [

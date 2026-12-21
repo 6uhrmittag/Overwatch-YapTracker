@@ -1,9 +1,10 @@
 """Your own logo and hero pictures for videos (#831, #832).
 
 YapTracker never bundles, downloads or commits Blizzard logos, art or fonts. The videos can
-show them only when the USER puts their own pictures in data\\video-art: logo.png (or .webp)
-and heroes\\<hero>.png, named like the hero ("lucio.png" fits "Lúcio"). They are only ever
-resized (aspect kept, no recolour, no crop), stay on this PC and go nowhere but the video.
+show them only when the USER puts their own pictures in data\\video-art: logo.png (or .webp),
+logo-dark.png for light grounds, and heroes\\<hero>.png, named like the hero ("lucio.png" fits
+"Lúcio"). They are only ever resized (aspect kept, no recolour, no crop), stay on this PC and go
+nowhere but the video.
 """
 
 import os
@@ -48,6 +49,11 @@ def logo(root: Path | None = None) -> Path | None:
     return _find(root or folder(), lambda stem: stem.casefold() == "logo")
 
 
+def logo_dark(root: Path | None = None) -> Path | None:
+    """The logo for light grounds (#840)."""
+    return _find(root or folder(), lambda stem: stem.casefold() == "logo-dark")
+
+
 def _key(text: str) -> str:
     """Letters and digits only, without accents or case: "Lúcio" and "lucio" are one key."""
     plain = unicodedata.normalize("NFKD", text)
@@ -86,9 +92,33 @@ def _load(path: Path, mtime_ns: int, height: int) -> Image.Image | None:
         return None
 
 
-def fitted(picture: Image.Image, high: int, wide: int) -> Image.Image:
-    """The picture resized to fit `high` x `wide`, aspect kept, never made bigger."""
-    scale = min(1.0, high / picture.height, wide / picture.width)
+def boxed(path: Path, high: int, wide: int) -> Image.Image | None:
+    """The file as RGBA fitted into `high` x `wide`, aspect kept, a small one made bigger: one
+    resize from the file's own pixels. None if it isn't a usable picture."""
+    try:
+        return _load_boxed(path, path.stat().st_mtime_ns, high, wide)
+    except OSError:
+        return None
+
+
+@lru_cache(maxsize=8)
+def _load_boxed(path: Path, mtime_ns: int, high: int, wide: int) -> Image.Image | None:
+    try:
+        with Image.open(path) as opened:
+            width, tall = opened.size
+            if not (0 < width <= MAX_SIDE and 0 < tall <= MAX_SIDE):
+                return None
+            rgba = opened.convert("RGBA")
+        return fitted(rgba, high, wide, grow=True)
+    except (OSError, ValueError, Image.DecompressionBombError):
+        return None
+
+
+def fitted(picture: Image.Image, high: int, wide: int, grow: bool = False) -> Image.Image:
+    """The picture resized to fit `high` x `wide`, aspect kept; made bigger only with `grow`."""
+    scale = min(high / picture.height, wide / picture.width)
+    if not grow:
+        scale = min(1.0, scale)
     size = (max(1, round(picture.width * scale)), max(1, round(picture.height * scale)))
     return picture.resize(size, Image.Resampling.LANCZOS)
 
@@ -108,3 +138,4 @@ def listing(root: Path | None = None) -> tuple:
 
 def forget() -> None:
     _load.cache_clear()
+    _load_boxed.cache_clear()

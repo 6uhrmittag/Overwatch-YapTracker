@@ -13,7 +13,7 @@ from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
 from functools import cached_property
 
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageStat
 
 from yaptracker import video_art
 from yaptracker.glyphs import GLYPH
@@ -40,11 +40,8 @@ _FOOT = 60  # the bottom of the safe zone: "made with YapTracker"
 _AREA = (SAFE[0], SAFE[1], SAFE[2], SAFE[3] - _FOOT)  # where the cards live
 _CARD_W = 820  # narrower than the zone: room for the pop and the punchline's shake
 _PAD, _GAP, _EDGE = 28, 18, 20
-_LOGO_HIGH, _LOGO_WIDE, _LOGO_ROOM = (
-    56,
-    420,
-    72,
-)  # the user's logo (#833): its size, the room it takes
+LOGO_HIGH, LOGO_WIDE = 230, 440  # the box the user's logo (#833) is fitted into (#840)
+_LOGO_TOP, _LOGO_GAP = 8, 16  # above the logo (from the safe zone's top) and under it
 _ART_HIGH, _ART_WIDE = 44, 88  # a hero's picture on a card
 _POP, _PUNCH, _HOLD = 7, 14, FPS  # frames: a card's pop, the punchline's, the hold at the end
 _SHAKE = 8  # pixels, fading out
@@ -57,9 +54,28 @@ _ROW = {_NAME: 50, _TEXT: 58, _SMALL: 46}
 def placed_logo(logo: Image.Image) -> tuple[Image.Image, tuple[int, int, int, int]]:
     """The user's logo as it is drawn (resized, aspect kept) and its box: centred, at the top of
     the safe zone. The hook and a clip's last picture put it in the same place."""
-    small = video_art.fitted(logo.convert("RGBA"), _LOGO_HIGH, _LOGO_WIDE)
-    left, top = (SAFE[0] + SAFE[2] - small.width) // 2, SAFE[1] + 8
+    small = video_art.fitted(logo.convert("RGBA"), LOGO_HIGH, LOGO_WIDE, grow=True)
+    left, top = (SAFE[0] + SAFE[2] - small.width) // 2, SAFE[1] + _LOGO_TOP
     return small, (left, top, left + small.width, top + small.height)
+
+
+def picked_logo(
+    logo: Image.Image | None, logo_dark: Image.Image | None, ground: Image.Image
+) -> tuple[Image.Image, tuple[int, int, int, int]] | None:
+    """Which of the user's logos goes on this ground, placed (#840): `logo_dark` where the ground
+    behind the logo box is light, else `logo`; with only one of them, that one. None without one.
+    `ground`: the whole picture as rendered, before anything stands on the logo's place."""
+    chosen: Image.Image | None = logo or logo_dark
+    if logo is not None and logo_dark is not None:
+        left, top = (SAFE[0] + SAFE[2] - LOGO_WIDE) // 2, SAFE[1] + _LOGO_TOP
+        behind = ground.crop((left, top, left + LOGO_WIDE, top + LOGO_HIGH)).convert("L")
+        chosen = logo_dark if ImageStat.Stat(behind).mean[0] / 255 > 0.5 else logo
+    return None if chosen is None else placed_logo(chosen)
+
+
+def below_logo(box: tuple[int, int, int, int]) -> int:
+    """Where the room under a placed logo starts."""
+    return box[3] + _LOGO_GAP
 
 
 def plan(count: int, bpm: int = 120, seconds: int | None = None,
@@ -166,9 +182,11 @@ class Clip(Frames):
         part: tuple[int, int] | None = None,
         logo: Image.Image | None = None,
         art: Sequence[Image.Image | None] | None = None,
+        logo_dark: Image.Image | None = None,
     ) -> None:
-        """`logo`, `art`: the user's own pictures (#833): the logo on the last picture, a hero's
-        picture on its line's card (one entry per line)."""
+        """`logo`, `logo_dark`, `art`: the user's own pictures (#833): the logo on the last
+        picture (`picked_logo` says which), a hero's picture on its line's card (one entry per
+        line)."""
         if not lines:
             raise ValueError("a clip needs at least one line")
         # More than fit: the last line stays, it is the punchline.
@@ -177,10 +195,11 @@ class Clip(Frames):
             keep = [*keep[: MAX_LINES - 1], keep[-1]]
         self.lines = [lines[i] for i in keep]
         self._art = [art[i] if art and i < len(art) else None for i in keep]
-        self._logo = placed_logo(logo) if logo is not None else None
-        top = SAFE[1] + (_LOGO_ROOM if logo is not None else 0)  # no card under the logo
-        self._area = (_AREA[0], top, _AREA[2], _AREA[3])
         self.style = style or Style()
+        ground = Image.new("RGB", (WIDTH, HEIGHT), self.style.background)
+        self._logo = picked_logo(logo, logo_dark, ground)
+        top = SAFE[1] if self._logo is None else below_logo(self._logo[1])  # no card under it
+        self._area = (_AREA[0], top, _AREA[2], _AREA[3])
         self.part = part  # (2, 3): the second of three videos (#811)
         self.more = part is not None and part[0] < part[1]  # it ends on "Part 3 ->"
         self.pops, self.frames = plan(len(self.lines) + self.more, bpm, seconds, fast=not part)

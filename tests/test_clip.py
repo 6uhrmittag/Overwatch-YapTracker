@@ -205,7 +205,7 @@ def test_the_users_logo_comes_with_the_hold_and_no_card_sits_under_it():
         found = clip.boxes(frame)
         for box in found:
             assert left <= box[0] < box[2] <= right and top <= box[1] < box[3] <= bottom
-        shown = [b for b in found if b[3] - b[1] == 56]  # the logo is 224 x 56
+        shown = [b for b in found if b == clip._logo[1]]
         assert bool(shown) == (frame >= on)
         for mark in shown:
             for box in found:
@@ -218,6 +218,53 @@ def test_the_users_logo_comes_with_the_hold_and_no_card_sits_under_it():
     assert has(clip.cover(), MAGENTA)
     assert clip._state(on - 1) != clip._state(on)
     assert any(has(picture, MAGENTA) for picture, _ in clip.runs())  # runs() draws it
+
+
+def drawn_box(picture, colour) -> tuple[int, int, int, int]:
+    ys, xs = np.nonzero((np.asarray(picture.convert("RGB")) == np.asarray(colour)).all(axis=2))
+    return int(xs.min()), int(ys.min()), int(xs.max()) + 1, int(ys.max()) + 1
+
+
+@pytest.mark.parametrize("size", [(1200, 623), (1200, 200), (30, 20)],
+                         ids=["stacked", "wide", "tiny"])  # fmt: skip
+def test_the_logo_is_sized_by_its_box_not_its_height(size):
+    for lines in (CHAT, WALL):
+        clip = Clip(lines, logo=Image.new("RGBA", size, MAGENTA))
+        left, top, right, bottom = drawn_box(clip.cover(), MAGENTA)
+        wide, high = right - left, bottom - top
+        assert wide <= 440 and high <= 230 and (wide == 440 or high == 230)
+        assert wide >= 340 and (size == (30, 20) or wide >= 400)
+        assert abs(wide / high - size[0] / size[1]) < 0.05  # only resized
+        assert top == SAFE[1] + 8 and abs((left + right) / 2 - (SAFE[0] + SAFE[2]) / 2) <= 1
+        for frame in range(clip.frames):
+            for box in clip.boxes(frame):
+                assert SAFE[0] <= box[0] and SAFE[1] <= box[1]
+                assert box[2] <= SAFE[2] and box[3] <= SAFE[3]
+                if box != clip._logo[1]:
+                    assert box[1] >= bottom  # no card under the logo
+        assert all(outside_is_empty(clip, picture) for picture, _ in clip.runs())
+
+
+LIGHT_GROUNDS = ["light", "pastel"]
+DARK_GROUNDS = ["night", "contrast"]
+
+
+@pytest.mark.parametrize("preset", LIGHT_GROUNDS + DARK_GROUNDS)
+def test_a_light_ground_gets_the_dark_logo(preset):
+    light = Image.new("RGBA", (1200, 623), MAGENTA)
+    dark = Image.new("RGBA", (1200, 623), GREEN)
+    cover = Clip(CHAT, PRESETS[preset][1], logo=light, logo_dark=dark).cover()
+    wanted, other = (GREEN, MAGENTA) if preset in LIGHT_GROUNDS else (MAGENTA, GREEN)
+    assert has(cover, wanted) and not has(cover, other)
+
+
+@pytest.mark.parametrize("preset", ["night", "pastel"])
+@pytest.mark.parametrize("which", ["logo", "logo_dark"])
+def test_only_one_logo_file_is_used_on_every_ground(preset, which):
+    clip = Clip(WALL, PRESETS[preset][1], **{which: Image.new("RGBA", (1200, 623), GREEN)})
+    left, top, right, bottom = drawn_box(clip.cover(), GREEN)
+    assert right - left >= 400
+    assert all(box[1] >= bottom for box in clip.boxes(clip.frames - 1) if box != clip._logo[1])
 
 
 def test_without_a_logo_nothing_changes():

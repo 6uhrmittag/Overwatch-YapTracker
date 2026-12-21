@@ -28,7 +28,7 @@ from yaptracker import (
     tiktok,
     video_art,
 )
-from yaptracker.clip import BEATS, Clip, Frames
+from yaptracker.clip import BEATS, LOGO_HIGH, LOGO_WIDE, Clip, Frames
 from yaptracker.clip_video import VideoUnavailable
 from yaptracker.hook import Hooked
 from yaptracker.snaps import MAX_LINES, PRESETS, preset_of, remembered, snap_lines, with_preset
@@ -116,31 +116,32 @@ def clip_dialog(messages: list, started_at: float | None = 0.0,  # noqa: C901 - 
 
     def pictures(
         logo_on: bool,
-    ) -> tuple[Image.Image | None, list[Image.Image | None] | None]:
-        """The user's own logo (when its switch is on) and a hero picture per line, from the
-        video-art folder (#833). Nothing there: None. Reads files: from the worker only."""
-        path = video_art.logo() if logo_on else None
-        logo = video_art.picture(path, 112) if path else None
+    ) -> tuple[Image.Image | None, Image.Image | None, list[Image.Image | None] | None]:
+        """The user's own logos, for dark and light grounds (when the switch is on), and a hero
+        picture per line, from the video-art folder (#833). Nothing there: None. Reads files:
+        from the worker only."""
+        paths = (video_art.logo(), video_art.logo_dark()) if logo_on else (None, None)
+        logo, dark = (video_art.boxed(p, LOGO_HIGH, LOGO_WIDE) if p else None for p in paths)
         found = [video_art.hero(getattr(m, "hero", None)) for m in messages]
         art = [video_art.picture(p, 112) if p else None for p in found]
-        return logo, art if any(art) else None
+        return logo, dark, art if any(art) else None
 
     def clips(chosen: dict, look, pics: tuple) -> list[Clip]:
         """One video, or its parts when there are more lines than one clip shows: then the
         chosen length is what a part aims for (15 s: shorter parts, more of them)."""
         lines = snap_lines(messages, chosen["hide"], chosen["crew"], started_at)  # one a message
         bpm, seconds = chosen["bpm"], chosen["seconds"]
-        logo, art = pics
+        logo, dark, art = pics
         if len(lines) <= MAX_LINES:
-            return [Clip(lines, look, bpm, seconds, logo=logo, art=art)]
+            return [Clip(lines, look, bpm, seconds, logo=logo, art=art, logo_dark=dark)]
         parts = clip_parts.split([m.ts for m in messages], seconds or AUTO_PART, bpm)
         return [
             Clip(lines[part.start : part.stop], look, bpm, part=(n, len(parts)), logo=logo,
-                 art=art[part.start : part.stop] if art else None)
+                 art=art[part.start : part.stop] if art else None, logo_dark=dark)
             for n, part in enumerate(parts, 1)
         ]  # fmt: skip
 
-    def hooked(made: list[Clip], chosen: dict, logo: Image.Image | None) -> list[Frames]:
+    def hooked(made: list[Clip], chosen: dict, pics: tuple) -> list[Frames]:
         """The hook in front of the video, or of part 1. Blocks (it reads line pictures):
         from the worker only, with the choices as they were when it was asked for."""
         if not chosen["hook"]:
@@ -156,7 +157,7 @@ def clip_dialog(messages: list, started_at: float | None = 0.0,  # noqa: C901 - 
             lines = []
         text = tiktok.hook(chosen["mood"], chosen["hookpick"])
         first = Hooked(made[0], text, lines, look.background, look.text, look.accent,
-                       chosen["bpm"], logo)  # fmt: skip
+                       chosen["bpm"], logo=pics[0], logo_dark=pics[1])  # fmt: skip
         return [first, *made[1:]]
 
     def controls() -> None:
@@ -182,13 +183,14 @@ def clip_dialog(messages: list, started_at: float | None = 0.0,  # noqa: C901 - 
             button("Open folder", lambda: clip_kit.open_folder(video_art.ensure()),
                    "quiet").mark("clip-art-folder")  # fmt: skip
             ui.label("Put your own logo.png and hero pictures here.").classes("yt-hint")
+            ui.label("logo-dark.png is used on light backgrounds.").classes("yt-hint")
             with ui.element("div").classes("yt-switches"):
-                if video_art.logo():
+                if video_art.logo() or video_art.logo_dark():
                     switch(
                         "Logo",
                         state["logo"],
                         lambda on: choose("logo", on),
-                        hint="Your own logo.png at the top of the hook and on the last picture.",
+                        hint="Your own logo at the top of the hook and on the last picture.",
                     ).mark("clip-logo")
                 switch(
                     "Start with a hook",
@@ -240,7 +242,7 @@ def clip_dialog(messages: list, started_at: float | None = 0.0,  # noqa: C901 - 
         def work() -> tuple[bytes | None, list[float]]:
             with priority.lowest_for_now():  # the game goes first, here too
                 pics = pictures(chosen["logo"])
-                made = hooked(clips(chosen, look, pics), chosen, pics[0])
+                made = hooked(clips(chosen, look, pics), chosen, pics)
                 # the preview plays part 1
                 data = made[0].preview(stale=lambda: mine != state["drawn"])
                 return data, [part.seconds for part in made]
@@ -269,7 +271,7 @@ def clip_dialog(messages: list, started_at: float | None = 0.0,  # noqa: C901 - 
         def work():
             with priority.lowest_for_now():  # the game goes first
                 pics = pictures(chosen["logo"])
-                wanted = hooked(clips(chosen, look, pics), chosen, pics[0])
+                wanted = hooked(clips(chosen, look, pics), chosen, pics)
                 state["frames"] = sum(part.frames for part in wanted)
                 heard = {"progress": lambda done: state.update(done=done)}
                 if len(wanted) > 1:  # `export` is a single video's door; parts have their own
