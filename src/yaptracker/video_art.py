@@ -78,6 +78,8 @@ def _load(path: Path, mtime_ns: int, height: int) -> Image.Image | None:
                 return None
             rgba = opened.convert("RGBA")
         new_width = max(1, round(width * height / tall))
+        if new_width > MAX_SIDE:  # a strip a few pixels high: not a picture for a video
+            return None
         return rgba.resize((new_width, height), Image.Resampling.LANCZOS)
     except (OSError, ValueError, Image.DecompressionBombError):
         return None

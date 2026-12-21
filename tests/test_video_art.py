@@ -116,3 +116,9 @@ def test_an_export_and_the_debug_samples_never_hold_video_art(tmp_path):
         assert "video-art" not in str(path.relative_to(out.parent))
         assert marker not in path.read_bytes()
     assert samples_in(tmp_path / "debug") == []  # the debug folder is its own, apart from video-art
+
+
+def test_a_strip_that_would_be_huge_when_resized_is_not_used(tmp_path):
+    path = tmp_path / "logo.png"
+    Image.new("RGB", (4000, 2), (200, 30, 30)).save(path)
+    assert video_art.picture(path, 200) is None
