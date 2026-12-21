@@ -1,6 +1,7 @@
 """OCR engines behind one interface. RapidOCR is the default, Windows OCR the fallback (#11)."""
 
 import logging
+import math
 import re
 import sys
 import threading
@@ -26,6 +27,14 @@ class OcrLine:
     confidence: float  # 0..1
     box: Region  # in chat-box pixels
     parts: tuple[tuple[str, Region], ...] = ()  # the words left to right, for icons between (#128)
+
+
+@dataclass(frozen=True)
+class CharLine:
+    """One text found, with a box for each of its characters (#827). A space has one too."""
+
+    text: str
+    chars: tuple[tuple[str, Region], ...]
 
 
 UPSCALE = 2.0  # 1x drops the spaces between words; measured best at 1440p (#11)
@@ -307,6 +316,27 @@ class RapidOcrEngine:
                 _Word(text, float(score), min(xs), min(ys), max(xs) - min(xs), max(ys) - min(ys))
             )
         return group_lines(words)
+
+    def read_chars(self, image: np.ndarray, scale: float = UPSCALE) -> list[CharLine]:
+        """The texts in a BGR image, each with where its characters stand (#827): for covering
+        a name in a line picture. Blocks like read(); never for the chat reader."""
+        import cv2
+
+        big = cv2.resize(image, None, fx=scale, fy=scale, interpolation=cv2.INTER_CUBIC)
+        result, _ = self._ocr(big, return_word_box=True)
+        found = []
+        for item in result or []:
+            if len(item) < 5 or len(item[3]) != len(item[4]):
+                continue  # no box for every character: nothing to go by
+            chars = []
+            for points, char in zip(item[3], item[4], strict=True):
+                xs, ys = [p[0] / scale for p in points], [p[1] / scale for p in points]
+                x, y = math.floor(min(xs)), math.floor(min(ys))
+                chars.append(
+                    (str(char), Region(x, y, math.ceil(max(xs)) - x, math.ceil(max(ys)) - y))
+                )
+            found.append(CharLine(str(item[1]), tuple(chars)))
+        return found
 
     def read_line(self, image: np.ndarray) -> str:
         # Recognition only: text detection would scale a 60 px strip up to 736 px (~20x slower).

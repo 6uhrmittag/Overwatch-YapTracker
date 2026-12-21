@@ -1,0 +1,171 @@
+"""Names covered in a line picture (#827), for the hook at the start of a video (#826).
+
+A line picture (#120) shows a chat line as it stood on the screen, with the speaker's name
+and maybe more names in its text. A video is public: of the picture only the line itself is
+shown, the speaker's name is cut out and a label in our own font stands in its place
+("Player 1", or the hero when that is known), and a known name inside the text gets an
+opaque box. No blur: a blurred short name can still be read.
+
+Sure or not at all. The picture is read again with a box for every character; that reading
+must be the stored line, letter for letter, or the picture isn't used (a hand-edited line, a
+wrapped row that wasn't found, an icon read as a letter: all out). The covered picture is
+then read once more, and no hidden name may still stand in it. Only typed lines
+("[Name]: text"); the redrawn line stands in for everything else.
+
+What it can't know: a nickname in the text that nobody ever had as a name.
+"""
+
+import re
+from collections.abc import Callable, Collection
+
+import numpy as np
+from PIL import Image, ImageDraw
+
+from yaptracker.capture.source import Region
+from yaptracker.ocr import engine as ocr
+from yaptracker.ocr.engine import CharLine
+from yaptracker.parser import GLYPH, UNREADABLE
+from yaptracker.yapped_share import ACCENT, _font
+
+Read = Callable[[np.ndarray], list[CharLine]]  # a BGR picture in, its texts out
+CHIP = (20, 23, 31)  # the label's ground and a covered name's box
+_REPORT = re.compile(r"\[Report\]\s*$")
+_SPACES = re.compile(r"\s+")
+
+
+def _rows(found: list[CharLine]) -> list[list[CharLine]]:
+    """The texts as rows, top to bottom, each left to right."""
+    rows: list[tuple[float, float, list[CharLine]]] = []
+    boxed = [line for line in found if line.chars]
+    for line in sorted(boxed, key=lambda f: min(r.y for _, r in f.chars)):
+        top = min(r.y for _, r in line.chars)
+        bottom = max(r.y + r.height for _, r in line.chars)
+        middle = (top + bottom) / 2
+        if rows and rows[-1][0] <= middle <= rows[-1][1]:
+            rows[-1][2].append(line)
+        else:
+            rows.append((top, bottom, [line]))
+    return [sorted(row, key=lambda f: f.chars[0][1].x) for _, _, row in rows]
+
+
+def _named(name: str) -> re.Pattern[str]:
+    return re.compile(rf"(?<!\w){re.escape(name)}(?!\w)", re.IGNORECASE)
+
+
+def _reads(found: list[CharLine], names: Collection[str]) -> bool:
+    """Does a hidden name still stand in this reading?"""
+    spaced = " ".join(line.text for line in found)
+    joined = _SPACES.sub("", spaced).casefold()
+    return any(
+        _named(name).search(spaced) or (len(name) >= 4 and name.casefold() in joined)
+        for name in names
+        if name
+    )
+
+
+def cover(  # noqa: C901, PLR0912, PLR0915 - one pass, top to bottom
+    picture: np.ndarray,
+    speaker: str,
+    text: str,
+    names: Collection[str],
+    label: str | None,
+    read: Read,
+) -> Image.Image | None:
+    """The line cut out of its picture with every name in `names` gone, or None when that
+    isn't sure. `label`: what stands where the speaker's name was; None keeps the speaker
+    (me, my crew), who then must not be in `names`. Blocks (two readings)."""
+    hidden = {name.casefold() for name in names if name}
+    if not speaker or speaker == UNREADABLE or _SPACES.search(speaker):
+        return None
+    if label is None and speaker.casefold() in hidden:
+        return None
+    rows = _rows(read(picture))
+    if not rows:
+        return None
+    chars: list[tuple[str, Region, int]] = []  # every letter read, with the row it stands on
+    for number, row in enumerate(rows):
+        for line in row:
+            if "".join(c for c, _ in line.chars) != line.text:
+                return None
+            chars.extend((c, region, number) for c, region in line.chars if not c.isspace())
+    # The stored line says where the names are: a reading may lose a space between two
+    # words, the stored text has them. Letter for letter the two must be the same.
+    stored = _REPORT.sub("", f"[{speaker}]: {text}")
+    at: dict[int, int] = {}  # a letter of the stored line -> the letter read
+    for index, char in enumerate(stored):
+        if not char.isspace() and char != GLYPH:
+            at[index] = len(at)
+    if "".join(c for c, _, _ in chars) != "".join(stored[index] for index in at):
+        return None
+    colon_at = len(speaker) + 2  # "[", the name, "]", then the colon
+    if len(chars) <= colon_at or chars[colon_at][2] != 0:
+        return None
+    colon = chars[colon_at][1]
+
+    wide = sorted(region.width for _, region, _ in chars)[len(chars) // 2]  # a usual letter
+    bands = []  # each row: top, bottom, left, right
+    for number in range(len(rows)):
+        own = [region for _, region, n in chars if n == number]
+        tall = max(region.height for region in own)
+        bands.append((
+            max(0, min(region.y for region in own) - tall // 8),
+            min(picture.shape[0], max(region.y + region.height for region in own) + tall // 8),
+            max(0, min(region.x for region in own) - wide // 2),
+            min(picture.shape[1], max(region.x + region.width for region in own) + wide // 2),
+        ))  # fmt: skip
+
+    image = Image.fromarray(np.ascontiguousarray(picture[:, :, ::-1]))
+    draw = ImageDraw.Draw(image)
+    for name in hidden:  # in the text: a box over its letters, a letter wider on each side
+        for found in _named(name).finditer(stored, colon_at + 1):
+            span = [chars[at[index]] for index in range(*found.span()) if index in at]
+            for number in range(len(rows)):
+                own = [region for _, region, n in span if n == number]
+                if own:
+                    top, bottom, _, _ = bands[number]
+                    draw.rectangle(
+                        (
+                            min(region.x for region in own) - wide,
+                            top,
+                            max(region.x + region.width for region in own) + wide,
+                            bottom,
+                        ),
+                        fill=CHIP,
+                    )
+
+    # The speaker isn't covered but left out: the first row starts at the colon
+    top, bottom, left, right = bands[0]
+    high = bottom - top
+    font = _font("bold", max(8, round(high * 0.6)))
+    chip = 0 if label is None else round(font.getlength(label)) + high
+    first = image.crop((left if label is None else colon.x, top, right, bottom))
+    rest = [image.crop((b[2], b[0], b[3], b[1])) for b in bands[1:]]
+    out = Image.new(
+        "RGB",
+        (max([chip + first.width, *(r.width for r in rest)]), high + sum(r.height for r in rest)),
+        CHIP,
+    )
+    out.paste(first, (chip, 0))
+    y = high
+    for row_picture in rest:
+        out.paste(row_picture, (0, y))
+        y += row_picture.height
+
+    if _reads(read(np.ascontiguousarray(np.asarray(out)[:, :, ::-1])), hidden):
+        return None
+    if label is not None:
+        ImageDraw.Draw(out).text((high // 2, high // 2), label, font=font, fill=ACCENT, anchor="lm")
+    return out
+
+
+def reader(name: str, scale: float = 1.0) -> Read | None:
+    """How line pictures are read with this OCR engine, or None when it gives no box for
+    each letter (Windows' own OCR) or can't start. 1x: a line picture's letters are big
+    enough (58 of 62 real typed lines came through at 2x, 59 at 1x, in half the time).
+    Loads the engine into this process: never while a match runs."""
+    try:
+        engine = ocr.get(name)
+    except Exception:  # no model, no language: the redrawn line stands in
+        return None
+    chars = getattr(engine, "read_chars", None)
+    return None if chars is None else lambda picture: chars(picture, scale)
