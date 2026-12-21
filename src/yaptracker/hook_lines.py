@@ -1,20 +1,22 @@
-"""The chat lines of a hook (#830): which ones, and as what.
+"""The chat lines of a hook (#830): which ones, and under which name.
 
-A yap clip's hook shows the clip's own first lines; YAPPED's shows lines of the year that
-somebody laughed at. Each as its real picture with the names covered (`line_cover.py`) where
-that is sure, else redrawn like a clip's card.
+A yap clip's hook shows the clip's own first lines, named as the clip names them; YAPPED's
+shows lines of the year that somebody laughed at. All of them redrawn as bubbles (#844), like
+a clip's lines: text we have, never the raw line pictures.
 
-In a line picture every name that isn't mine or my crew's is gone, whatever Hide names says:
-the speaker becomes the hero they played in that match (when one of their wheel lines says
-it) or "Player 1", as on the clip's cards. My own name and my crew's follow the dialog's
-switch. Pictures need a reading of their own (OCR in this process), so never while a match
-runs: then the lines are redrawn.
+YAPPED's video goes to a public place with no switch for other players: their lines are
+"Player 1", "Player 2" (or the hero they played, when one of their wheel lines says it),
+never a name, and a line with a known name in its text is left out. My own name and my
+crew's follow the dialog's switch.
+
+`sources()` and `_covered()` are not the hook's any more: they make a line's real picture
+with every name covered (`line_cover.py`), kept for the optional receipt (#845).
 """
 
 import logging
 import sqlite3
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -23,7 +25,6 @@ from PIL import Image
 from yaptracker import (
     config,
     game_lists,
-    hook,
     identity,
     images,
     line_cover,
@@ -33,16 +34,15 @@ from yaptracker import (
     yapped,
     yapped_ai,
 )
-from yaptracker.clip import _card
-from yaptracker.snaps import SnapLine, Style, snap_lines
+from yaptracker.hook import MOST, HookLine
+from yaptracker.snaps import _CHANNELS, SnapLine, snap_lines
 from yaptracker.yapped import Yapped
 
 log = logging.getLogger(__name__)
 LAUGHS = ("lol", "lmao", "haha", "hehe", "xd", "rofl", "kek", "\U0001f480", "\U0001f602")
 LAUGH_S = 8  # a laugh this soon after a line was about that line
 FOUND = 40  # lines of a year looked at
-TRIED = 10  # line pictures read for one hook at most (a quarter of a second each)
-REDRAWN = 2  # redrawn cards are tall: two of them
+_AVATAR = 360  # a hero picture is loaded this high: enough for the round avatar (#843)
 _reading = threading.Lock()  # one picture at a time: a preview and the video share a cache
 
 
@@ -131,48 +131,27 @@ def _covered(src: Sources, cache: dict, line: tuple, label: str | None,
         return cache[key]  # type: ignore[no-any-return]
 
 
-def for_clip(  # noqa: PLR0913
+def for_clip(
     messages: list,
     hide: bool,
     crew: bool,
-    style: Style,
     started_at: float | None,
-    src: Sources | None,
-    cache: dict,
-) -> list[Image.Image]:
-    """A yap clip's hook: its first lines. `hide`, `crew`: the dialog's switches."""
-    picks = [i for i, m in enumerate(messages) if m.channel != "system"][: hook.MOST]
+    art: Sequence[Image.Image | None] | None = None,
+) -> list[HookLine]:
+    """A yap clip's hook: the clip's first lines, exactly as its own bubbles show them.
+    `hide`, `crew`: the dialog's switches, as the clip got them. `art`: the user's hero
+    picture for each message, as the clip got it."""
+    picks = [i for i, m in enumerate(messages) if m.channel != "system"][:MOST]
     if not picks:
         return []
-    keep = crew if hide else True  # may my own name and my crew's show?
-    pictures = []
-    if src is not None:
-        safe = snap_lines(messages, True, keep, started_at)  # the others are always hidden
-        conn = yapped.open_read_only(src.db)
-        try:
-            for i in picks:
-                m = messages[i]
-                if m.hero or not m.speaker_raw:
-                    continue
-                kept = keep and m.role in ("me", "crew")
-                hero = None if kept else _hero(conn, m.match_id, m.speaker_raw, m.ts)
-                label = None if kept else (hero or safe[i].who)
-                line = (m.id, m.ts, m.speaker_raw, m.text)
-                picture = _covered(src, cache, line, label, keep, hero)
-                if picture is not None:
-                    pictures.append(picture)
-        finally:
-            conn.close()
-    if pictures:
-        return hook.cards(pictures)
-    shown = snap_lines(messages, hide, crew, started_at)  # as the clip's own cards show them
-    return [_card(shown[i], style, art=_art(messages[i].hero)) for i in picks[:REDRAWN]]
+    shown = snap_lines(messages, hide, crew, started_at)  # all of them: the clip's numbering
+    return [HookLine(shown[i], art[i] if art and i < len(art) else None) for i in picks]
 
 
 def _art(hero: str | None) -> Image.Image | None:
-    """The hero's own picture from the user's folder, as the clip's cards show it (#833)."""
+    """The hero's own picture from the user's folder (#833), big enough for an avatar."""
     path = video_art.hero(hero)
-    return video_art.picture(path, 112) if path else None
+    return video_art.picture(path, _AVATAR) if path else None
 
 
 def _candidates(conn: sqlite3.Connection, y: Yapped) -> list[tuple]:
@@ -193,10 +172,21 @@ def _candidates(conn: sqlite3.Connection, y: Yapped) -> list[tuple]:
         *(f"%{laugh}%" for laugh in LAUGHS),
     )
     banned = {person.player_id for person in (*y.podium, *y.nopes)}
+    # and by name: a line of theirs may be stored without its player, or under another row
+    named = {person.name for person in (*y.podium, *y.nopes)}
+    marks = ",".join("?" * len(banned))
+    named.update(name for (name,) in conn.execute(
+        "SELECT display_name FROM players WHERE verdict = 'avoid' "
+        f"OR id IN ({marks}) UNION SELECT alias FROM player_aliases WHERE player_id IN "
+        f"(SELECT id FROM players WHERE verdict = 'avoid' OR id IN ({marks}))",
+        (*banned, *banned),
+    ) if name)  # fmt: skip
+    names = {form.casefold() for name in named for form in (name, identity.clean(name))}
     seen: set[str] = set()
     kept = []
     for row in rows:
-        if row[7] in banned or row[3].casefold() in seen:
+        speaker = {row[2].casefold(), identity.clean(row[2]).casefold()}
+        if row[7] in banned or speaker & names or row[3].casefold() in seen:
             continue
         seen.add(row[3].casefold())
         kept.append(row)
@@ -205,64 +195,47 @@ def _candidates(conn: sqlite3.Connection, y: Yapped) -> list[tuple]:
     return kept
 
 
-def for_year(y: Yapped, crew_shown: bool, src: Sources | None, cache: dict,
-             db: Path | None = None) -> list[Image.Image]:  # fmt: skip
+def for_year(y: Yapped, crew_shown: bool, db: Path | None = None) -> list[HookLine]:
     """YAPPED's hook: up to three lines of the year. `crew_shown`: Hide names is off, so my
-    own name and my crew's may show. Nothing found: no lines, the text alone is the hook."""
-    db = db or (src.db if src else database())
+    own name and my crew's may show. Nothing found: no lines, the text alone is the hook.
+
+    Somebody else is "Player 1", "Player 2" in the order shown, or the hero they played
+    (then the user's own picture of that hero is the avatar, else the player's number). No
+    line with a known name in its text, whoever wrote it."""
+    db = db or database()
     if not db.exists():  # no database yet: the text alone is the hook
         return []
     conn = yapped.open_read_only(db)
     try:
         found = _candidates(conn, y)
-        own = src.own if src else own_names()
-        numbered: dict[str, str] = {}
-
-        def kept(speaker: str, role: str | None) -> bool:
-            """My own name or my crew's, and it may show. The stored role alone isn't
-            enough: it is a fuzzy match, and may be from an old crew (as in yapped_ai)."""
-            mine = {speaker.casefold(), identity.clean(speaker).casefold()} & own
-            return crew_shown and role in ("me", "crew") and bool(mine)
-
-        def label(speaker: str, role: str | None) -> str:
-            """ "Me", or the next free "Player N": taken only once the line is used."""
-            if role == "me":
-                return "Me"
-            return numbered.get(speaker.casefold(), f"Player {len(numbered) + 1}")
-
-        def used(speaker: str, said: str) -> None:
-            if said.startswith("Player "):
-                numbered.setdefault(speaker.casefold(), said)
-
-        pictures: list[Image.Image] = []
-        if src is not None:
-            for message_id, ts, speaker, text, role, _channel, match_id, _player in found[:TRIED]:
-                said = None if kept(speaker, role) else label(speaker, role)
-                hero = None
-                if said is not None and said != "Me":
-                    hero = _hero(conn, match_id, speaker, ts)
-                    said = hero or said
-                picture = _covered(src, cache, (message_id, ts, speaker, text), said, crew_shown,
-                                   hero)  # fmt: skip
-                if picture is not None:
-                    pictures.append(picture)
-                    used(speaker, said or "")
-                if len(pictures) == hook.MOST:
-                    break
-        if pictures:
-            return hook.cards(pictures)
-        # Redrawn: only lines without any known name in them, under a label
-        keys = {yapped.name_key(name) for name in yapped.names(conn)} - {""}
-        numbered.clear()
-        cards = []
-        for _id, _ts, speaker, text, role, channel, _match, _player in found:
+        own = own_names()
+        # every name anybody has here, and mine and my crew's as Settings spell them: OCR
+        # may never have stored those that way (as in `yapped_ai.lines`)
+        keys = {yapped.name_key(name) for name in (*yapped.names(conn), *own)} - {""}
+        numbers: dict[str, str] = {}  # speaker -> "2": taken only when a line shows it
+        lines: list[HookLine] = []
+        for _id, ts, speaker, text, role, channel, match_id, _player in found:
             if not yapped_ai.names_nobody(text, keys):
                 continue
-            who = speaker if kept(speaker, role) else label(speaker, role)
-            used(speaker, who)
-            cards.append(_card(SnapLine(channel, who, text, ""), Style()))
-            if len(cards) == REDRAWN:
+            channel = channel if channel in _CHANNELS else "chat"
+            # My own name or my crew's, and it may show. The stored role alone isn't
+            # enough: it is a fuzzy match, and may be from an old crew (as in yapped_ai).
+            mine = {speaker.casefold(), identity.clean(speaker).casefold()} & own
+            if crew_shown and role in ("me", "crew") and mine:
+                lines.append(HookLine(SnapLine(channel, speaker, text)))
+            elif role == "me":
+                lines.append(HookLine(SnapLine(channel, "Me", text)))
+            else:
+                hero = _hero(conn, match_id, speaker, ts)
+                face = _art(hero)
+                if hero and face is not None:  # no number in sight: none is used up
+                    lines.append(HookLine(SnapLine(channel, hero, text), face))
+                else:
+                    number = numbers.setdefault(speaker.casefold(), str(len(numbers) + 1))
+                    who = hero or f"Player {number}"
+                    lines.append(HookLine(SnapLine(channel, who, text), badge=number))
+            if len(lines) == MOST:
                 break
-        return cards
+        return lines
     finally:
         conn.close()

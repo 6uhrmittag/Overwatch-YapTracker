@@ -9,9 +9,10 @@ import pytest
 from nicegui.testing import User, user_simulation
 
 from tests.test_clip_video import FakeWriter
-from yaptracker import clip_kit, paths, tiktok
+from yaptracker import clip_kit, hook_lines, line_cover, paths, tiktok
 from yaptracker.clip import SAFE
 from yaptracker.clip_video import VideoUnavailable
+from yaptracker.store.repo import Store
 from yaptracker.ui import yapped_demo, yapped_show, yapped_slides, yapped_video
 
 YEAR = yapped_demo.year()
@@ -68,7 +69,24 @@ async def wait_for(check, what: str, seconds: float = 60.0) -> None:
         await asyncio.sleep(0.05)
 
 
-async def test_make_a_video_from_the_share_slide(videos, monkeypatch):
+@pytest.fixture
+def laughed_at(tmp_path, monkeypatch):
+    """A database with one line of the year that somebody laughed at, and no OCR."""
+    store = Store.open(tmp_path / "yaptracker.db", tmp_path / "backups")
+    now = time.mktime((YEAR.year, 11, 20, 21, 0, 0, 0, 0, -1))
+    session = store.start_session(now)
+    match = store.start_match(session, now, "heroselect", "push", "esperanca")
+    for at, who, text in ((1, "NoodleBonk", "who gave the tank a keyboard"), (4, "Wobble", "LOL")):
+        store.add_message(ts=now + at, channel="match", text=text, speaker_raw=who, match_id=match)
+    store.close()
+    read: list = []
+    monkeypatch.setattr(hook_lines, "database", lambda: tmp_path / "yaptracker.db")
+    monkeypatch.setattr(hook_lines.runtime, "pictures", type("Pictures", (), {"path": None})())
+    monkeypatch.setattr(line_cover, "reader", lambda name: read.append(name))
+    return read
+
+
+async def test_make_a_video_from_the_share_slide(videos, monkeypatch, laughed_at):
     made: list = []
 
     def export(clip, mood, **more):
@@ -91,6 +109,10 @@ async def test_make_a_video_from_the_share_slide(videos, monkeypatch):
         await user.should_see("Your clip is ready", retries=600)
         hooked, mood = made[0]
         assert "Overwatch" in hooked.text  # it starts with the hook (#826)
+        # a line of the year as a bubble, under a number, read from the database only (#844)
+        (line,) = hooked.lines
+        assert (line.line.who, line.line.text) == ("Player 1", "who gave the tank a keyboard")
+        assert len(hooked._units) == 1 and laughed_at == []
         clip = hooked.video
         assert mood == tiktok.YAPPED and yapped_demo.CREW not in said(clip)
         (folder,) = videos.iterdir()
@@ -178,11 +200,19 @@ async def test_chapters_make_numbered_files(videos, monkeypatch):
 
 
 def test_pictures_are_let_go_and_a_counting_number_is_never_kept():
+    import time
+
     from yaptracker import yapped_clip
 
-    yapped_clip.forget()
-    clip = yapped_clip.YappedClip([yapped_clip.Scene(big="You yapped {n} times.", count=3337)])
-    list(clip.runs())
+    # A dialog test before this one may still be drawing its preview in a worker thread, into
+    # the same caches (seen in CI, #843): wait until that is over, don't count its texts.
+    for _ in range(40):
+        yapped_clip.forget()
+        clip = yapped_clip.YappedClip([yapped_clip.Scene(big="You yapped {n} times.", count=3337)])
+        list(clip.runs())
+        if yapped_clip._text.cache_info().currsize <= 2:
+            break
+        time.sleep(0.5)
     assert yapped_clip._text.cache_info().currsize <= 2  # the standing text, not its 14 steps
     assert yapped_clip._ground.cache_info().currsize == 1
     yapped_clip.forget()
