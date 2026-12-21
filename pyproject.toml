@@ -70,6 +70,7 @@ files = [
     "src/yaptracker/yapped_clip.py",
     "src/yaptracker/mp4.py",
     "src/yaptracker/clip_video.py",
+    "src/yaptracker/clip_parts.py",
     "src/yaptracker/store",
 ]
 python_version = "3.12"

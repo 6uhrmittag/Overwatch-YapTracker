@@ -1,0 +1,68 @@
+"""Cut a long chat into clip parts without cutting a conversation (#807).
+
+Pure: times in, ranges of line indexes out. A part is as long as a clip of that many lines
+(`clip.plan`), and never has more lines than a clip shows."""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+
+from yaptracker import clip
+from yaptracker.snaps import MAX_LINES  # the most lines one clip shows (same name clip.py uses)
+
+REPLY_S = 3.0  # a line this soon after the one before it is a reply: same block
+TARGETS = (15, 30, 60)  # part lengths in seconds the user can pick
+_SLACK = 1.25  # a part may run this much over the target
+_TINY = 3  # a last part with fewer lines than this is merged into the one before
+
+
+def _seconds(count: int, bpm: int) -> float:
+    """How long a clip of this many lines is."""
+    return clip.plan(count, bpm)[1] / clip.FPS
+
+
+def _cut(times: Sequence[float], lo: int, hi: int, target: int, bpm: int) -> list[range]:
+    """One block [lo, hi) as pieces that each fit; whole if it does."""
+    n = hi - lo
+    secs = _seconds(n, bpm)
+    if n <= MAX_LINES and secs <= target:
+        return [range(lo, hi)]
+    gaps = [times[i] - times[i - 1] for i in range(lo + 1, hi)]
+    even = n > 1 and max(gaps) == min(gaps)
+    if n <= MAX_LINES and secs <= _SLACK * target and (even or n == 1):
+        return [range(lo, hi)]  # over, but nothing sensible to cut at
+    if n == 1:
+        return [range(lo, hi)]
+    best = max(gaps)
+    mid = (lo + hi) / 2
+    at = min((lo + 1 + i for i, g in enumerate(gaps) if g == best), key=lambda k: abs(k - mid))
+    return _cut(times, lo, at, target, bpm) + _cut(times, at, hi, target, bpm)
+
+
+def split(times: Sequence[float], target: int = 30, bpm: int = 120) -> list[range]:
+    """Consecutive ranges of line indexes, each one part of a clip.
+
+    `times` are the picked lines' timestamps in seconds, ascending. Replies (lines within
+    REPLY_S of the line before) stay with it; a block that can't fit is cut at its biggest gap."""
+    count = len(times)
+    if count == 0:
+        return []
+    pieces: list[range] = []
+    start = 0
+    for i in range(1, count + 1):
+        if i == count or times[i] - times[i - 1] > REPLY_S:
+            pieces += _cut(times, start, i, target, bpm)
+            start = i
+    parts: list[range] = []
+    for piece in pieces:
+        if parts:
+            joined = len(parts[-1]) + len(piece)
+            if joined <= MAX_LINES and _seconds(joined, bpm) <= target:
+                parts[-1] = range(parts[-1].start, piece.stop)
+                continue
+        parts.append(piece)
+    if len(parts) > 1 and len(parts[-1]) < _TINY:
+        joined = len(parts[-2]) + len(parts[-1])
+        if joined <= MAX_LINES and _seconds(joined, bpm) <= _SLACK * target:
+            parts[-2:] = [range(parts[-2].start, parts[-1].stop)]
+    return parts

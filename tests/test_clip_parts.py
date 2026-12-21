@@ -1,0 +1,103 @@
+"""Cutting a long chat into clip parts (#807). Synthetic times only."""
+
+import pytest
+
+from yaptracker import clip
+from yaptracker.clip_parts import MAX_LINES, REPLY_S, TARGETS, split
+
+
+def _secs(n: int, bpm: int = 120) -> float:
+    return clip.plan(n, bpm)[1] / clip.FPS
+
+
+def _chat(*blocks: tuple[int, float], pause: float = 8.0) -> list[float]:
+    """Blocks of (lines, gap between them); `pause` between blocks."""
+    out: list[float] = []
+    t = 0.0
+    for n, gap in blocks:
+        for _ in range(n):
+            out.append(t)
+            t += gap
+        t += pause - gap
+    return out
+
+
+SAMPLES = [
+    _chat((3, 1.0), (2, 2.0), (4, 0.5), (1, 1.0), (5, 2.5), (3, 1.0), (6, 1.5), (2, 1.0)),
+    _chat(*[(2, 1.0)] * 30),
+    _chat(*[(1, 1.0)] * 50, pause=4.0),
+    _chat((45, 1.0), (4, 1.0), (25, 2.0), (3, 1.0)),
+    [float(i) * 2.9 for i in range(70)],
+    [float(i) * 3.1 for i in range(40)],
+]
+
+
+def test_no_lines():
+    assert split([]) == []
+
+
+def test_one_line():
+    assert split([5.0]) == [range(0, 1)]
+
+
+def test_all_fit_in_one_part():
+    times = [0.0, 1.0, 9.0, 12.0, 30.0]
+    assert split(times, 60) == [range(0, 5)]
+
+
+@pytest.mark.parametrize("times", SAMPLES)
+@pytest.mark.parametrize("target", TARGETS)
+def test_ranges_cover_every_line_once_in_order(times, target):
+    parts = split(times, target)
+    assert parts[0].start == 0 and parts[-1].stop == len(times)
+    for a, b in zip(parts, parts[1:], strict=False):
+        assert a.stop == b.start
+    assert all(len(p) > 0 for p in parts)
+
+
+@pytest.mark.parametrize("times", SAMPLES)
+@pytest.mark.parametrize("target", TARGETS)
+@pytest.mark.parametrize("bpm", [100, 120, 140])
+def test_no_part_over_the_line_limit_or_far_over_the_length(times, target, bpm):
+    for p in split(times, target, bpm):
+        assert len(p) <= MAX_LINES
+        # a line or two can't be cut further, so 3 s clips are the floor for the check
+        assert _secs(len(p), bpm) <= max(1.25 * target, _secs(1, bpm))
+
+
+@pytest.mark.parametrize("times", SAMPLES[:3])
+@pytest.mark.parametrize("target", TARGETS)
+def test_a_reply_is_never_cut_from_its_line(times, target):
+    # these blocks all fit, so no cut for size is needed
+    for p in split(times, target)[1:]:
+        assert times[p.start] - times[p.start - 1] > REPLY_S
+
+
+def test_a_block_that_fits_is_never_cut():
+    times = _chat((4, 1.0), (4, 1.0), (4, 1.0), (4, 1.0))
+    for target in TARGETS:
+        for p in split(times, target):
+            assert p.start % 4 == 0 and p.stop % 4 == 0
+
+
+def _slow(body: int, tail: int) -> list[float]:
+    """`body` lines 5 s apart, then `tail` lines (2 s apart) after a pause."""
+    start = body * 5.0 + 5.0
+    return [i * 5.0 for i in range(body)] + [start + i * 2.0 for i in range(tail)]
+
+
+def test_tiny_last_part_is_merged():
+    # 13 lines fill a 15 s part; the 2-line tail would be a part of its own
+    assert split(_slow(13, 2), 15) == [range(0, 15)]
+
+
+def test_a_last_part_of_four_lines_stays():
+    assert split(_slow(14, 3), 15) == [range(0, 13), range(13, 17)]
+
+
+def test_an_overlong_block_is_cut_at_its_largest_gap():
+    # one chain of replies, 30 lines; the 2.9 s gap after line 9 is the biggest
+    times = [i * 1.0 for i in range(10)] + [9 + 2.9 + i * 1.0 for i in range(20)]
+    parts = split(times, 60)
+    assert max(len(p) for p in parts) <= MAX_LINES
+    assert parts[0] == range(0, 10)
