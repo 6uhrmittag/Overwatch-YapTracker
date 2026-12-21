@@ -4,6 +4,11 @@ What changed in YapTracker, newest first, in plain words. Every merge is a pre-r
 
 ## v1.4: on the way to v1.4.0
 
+### 2026-12-21 · Yap clips: make a video of your yaps (#789)
+- New: **Video** in the yap snap dialog turns the picked lines into a vertical video for TikTok, Reels or Shorts. The preview plays at once; pick a length and a mood, and names are hidden unless you say otherwise.
+- A finished clip lands in Videos\YapTracker with a cover, a caption with hashtags and sound ideas, and three buttons: Copy caption, Open TikTok, Show file.
+- On a loved match in Sessions: **Make a video** picks lines straight for a clip.
+
 ### 2026-12-21 · TikTok kit: the post kit (#792)
 - Behind the scenes: a finished yap clip gets its own folder in Videos\YapTracker with the video, a cover picture, a caption with hashtags and sound ideas, and a done screen with three buttons: Copy caption, Open TikTok, Show file. You'll see it once clips can be made.
 
