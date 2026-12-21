@@ -20,7 +20,7 @@ from typing import Protocol
 
 from PIL import Image, ImageDraw
 
-from yaptracker import yapped_ai, yapped_cards, yapped_share
+from yaptracker import snaps, yapped_ai, yapped_cards, yapped_share
 from yaptracker.clip import FPS, HEIGHT, SAFE, WIDTH, Frames, _back
 from yaptracker.yapped import Yapped
 from yaptracker.yapped_ai import Encore
@@ -48,9 +48,40 @@ _ENTER = 8  # frames a text takes to come in
 _PICTURES = re.compile("[\u2190-\u2bff\ufe0f\U0001f000-\U0001faff]")  # emoji: no font here has them
 
 
+def _kept(ch: str) -> str:
+    """An emoji with a bundled picture stays as a word of its own; any other is dropped."""
+    if not _PICTURES.match(ch):
+        return ch
+    return f" {ch} " if f"{ord(ch):x}" in snaps._bundled() else ""
+
+
 def plain(text: str) -> str:
-    """The text without emoji: the bundled fonts would draw them as empty boxes."""
-    return " ".join(_PICTURES.sub("", text).split())
+    """The text with the bundled emoji kept and the others dropped: no font here draws them."""
+    return " ".join("".join(_kept(ch) for ch in text).split())
+
+
+def _code(word: str) -> str | None:
+    """The picture's name when the word is one bundled emoji."""
+    return snaps._emoji_code(word) if _PICTURES.match(word[:1]) else None
+
+
+def _wide(text: str, family: str, size: int) -> int:
+    """The text's width; an emoji word is a square `size` wide."""
+    words = text.split()
+    total = sum(size if _code(word) else _width(word, family, size) for word in words)
+    return round(total + _width(" ", family, size) * max(0, len(words) - 1))
+
+
+def _wrapped(text: str, family: str, size: int, width: int) -> list[str]:
+    """`yapped_share._wrap`, with `_wide`."""
+    lines: list[str] = []
+    for word in text.split():
+        longer = f"{lines[-1]} {word}" if lines else word
+        if lines and _wide(longer, family, size) <= width:
+            lines[-1] = longer
+        else:
+            lines.append(word)
+    return lines
 
 
 class Shown(Protocol):
@@ -193,8 +224,8 @@ def _size(text: str, family: str, size: int, rows: int, least: int) -> int:
     """The size at which the text has at most `rows` rows and no word is wider than a block."""
 
     def fits() -> bool:
-        return len(_wrap(text, family, size, _W)) <= rows and all(
-            _width(word, family, size) <= _W for word in text.split()
+        return len(_wrapped(text, family, size, _W)) <= rows and all(
+            _wide(word, family, size) <= _W for word in text.split()
         )
 
     while size > least and not fits():
@@ -210,11 +241,18 @@ def _draw_text(rows: tuple[str, ...], family: str, size: int, fill: str, hot: st
     draw = ImageDraw.Draw(picture)
     for n, row in enumerate(rows):
         before, found, after = row.partition(hot) if hot else (row, "", "")
-        x = (_W - _width(row, family, size)) / 2
+        x = (_W - _wide(row, family, size)) / 2
         for piece, colour in ((before, fill), (found, hot_fill), (after, fill)):
-            for part, font in _runs(piece, family, size):
-                draw.text((x, n * step), part, font=font, fill=colour)
-                x += font.getlength(part)
+            for part in re.split(f"({_PICTURES.pattern})", piece):
+                code = _code(part)
+                if code:  # a picture, on the capitals' line
+                    face = snaps._emoji(code, round(size * 0.9))
+                    picture.alpha_composite(face, (round(x), n * step + round(size * 0.18)))
+                    x += size
+                    continue
+                for text, font in _runs(part, family, size):
+                    draw.text((x, n * step), text, font=font, fill=colour)
+                    x += font.getlength(text)
     return picture
 
 
@@ -306,7 +344,7 @@ class YappedClip(Frames):
 
         def text(at: int, how: str, said: str, family: str, size: int, fill: str) -> None:
             final = said.replace(COUNT, f"{scene.count:,}") if scene.count is not None else said
-            rows = tuple(_wrap(final, family, size, _W))
+            rows = tuple(_wrapped(final, family, size, _W))
             if scene.count is not None and COUNT in said:  # wrapped as the final number is
                 rows = _marked(rows, said, f"{scene.count:,}")
             height = round(size * 1.14) * len(rows) + size // 4

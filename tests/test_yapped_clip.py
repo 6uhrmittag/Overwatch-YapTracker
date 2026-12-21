@@ -3,6 +3,7 @@
 from dataclasses import replace
 
 import pytest
+from PIL import ImageChops
 
 from yaptracker import yapped_clip
 from yaptracker.clip import FPS, HEIGHT, SAFE, WIDTH
@@ -78,9 +79,10 @@ def test_the_number_counts_up_and_then_the_frames_stand_still():
     assert len(runs) < clip.frames / 2 and runs[-1][1] > FPS  # most of it is drawn once
 
 
-def test_emoji_are_left_out_not_drawn_as_boxes():
+def test_emoji_without_a_picture_are_left_out_not_drawn_as_boxes():
     assert plain("Rank {n}. \U0001f948") == "Rank {n}."
     assert plain("Your podium \U0001f947\U0001f948\U0001f949") == "Your podium"
+    assert plain("Savages.\U0001f480\ufe0f") == "Savages. \U0001f480"
     assert (
         plain("King\u2019s Row \u00b7 L\u00facio \u2026")
         == "King\u2019s Row \u00b7 L\u00facio \u2026"
@@ -96,3 +98,17 @@ def test_the_preview_is_the_video_small():
     clip = YappedClip([Scene(big="gg", kicker="Your word of the year", beats=4)])
     assert clip.preview()[:4] == b"RIFF"
     assert yapped_clip.SECONDS == 60
+
+
+def test_a_bundled_emoji_is_drawn_and_a_missing_one_is_dropped():
+    said = plain("Nobody here says gg. Savages. \U0001f480\U0001f948")
+    assert "\U0001f480" in said and "\U0001f948" not in said
+    scene = dict(kicker="You vs your crew", big="Who yaps more?", mood="orange")
+    with_it = YappedClip([Scene(line=said, **scene)])
+    without = YappedClip([Scene(line=plain("Nobody here says gg. Savages."), **scene)])
+    last = with_it.frames - 1
+    a, b = with_it.image(last), without.image(last)
+    assert ImageChops.difference(a, b).getbbox() is not None  # the picture was drawn
+    for frame in range(with_it.frames):
+        for left, top, right, bottom in with_it.boxes(frame):
+            assert SAFE[0] <= left < right <= SAFE[2] and SAFE[1] <= top < bottom <= SAFE[3]

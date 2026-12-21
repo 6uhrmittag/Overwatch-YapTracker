@@ -99,3 +99,12 @@ def test_plain_version_of_slang_is_not_foreign():
     )
     assert tiktok.guess_mood([plain]) == "chaotic"
     assert tiktok.guess_mood([foreign]) == "foreign-chaos"
+
+
+def test_no_generic_tag_and_3_to_5_in_every_caption():
+    for mood in [*tiktok.moods(), tiktok.YAPPED]:
+        tag = tiktok._mood(mood)["hashtag"]
+        assert any(word in tag for word in ("overwatch", "gam", "lobby")), tag
+        for heroes in ((), ("Lúcio",)):
+            text = tiktok.caption_text(mood, heroes)
+            assert 3 <= len(text.strip().split("\n\n")[-1].split()) <= 5
