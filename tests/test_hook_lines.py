@@ -187,3 +187,67 @@ def test_the_names_come_from_the_database(db, monkeypatch):
     conn = yapped.open_read_only(path)
     assert src.names == frozenset(yapped.names(conn))
     conn.close()
+
+
+def test_yapped_numbers_only_the_lines_it_shows(db, covers):
+    store, path = db
+    laughed(store, who="Unsure1", text="unsure about this one", at=300)
+    laughed(store, who="Unsure2", text="unsure about that one", at=200)
+    laughed(store, who="NoodleBonk", text="this lobby needs a nap", at=100)
+    assert len(hook_lines.for_year(year(store), False, source(path), {}, path)) == 1
+    assert covers[-1]["label"] == "Player 1"
+
+
+def test_yapped_keeps_a_name_only_when_settings_say_it_is_mine_or_my_crews(db, covers):
+    store, path = db
+    session = store.start_session(NOW)
+    match = store.start_match(session, NOW, "heroselect", "push", "esperanca")
+    for at, who in ((1, "OldCrewMate"), (20, "Biscuit")):  # both stored as crew, once
+        store.add_message(ts=NOW + at, channel="match", text=f"line number {at} of them",
+                          speaker_raw=who, match_id=match, role="crew")  # fmt: skip
+        store.add_message(ts=NOW + at + 2, channel="match", text="haha", speaker_raw="Marv",
+                          match_id=match, role="me")  # fmt: skip
+    hook_lines.for_year(year(store), True, source(path), {}, path)
+    labels = {asked["speaker"]: asked["label"] for asked in covers}
+    assert labels == {"Biscuit": None, "OldCrewMate": "Player 1"}
+    old = next(asked for asked in covers if asked["speaker"] == "OldCrewMate")
+    assert "oldcrewmate" in old["names"]
+
+
+def test_yapped_looks_past_many_lines_it_may_not_show(db, covers):
+    store, path = db
+    bestie = store.add_player("PixelGoat", NOW)
+    for n in range(45):
+        laughed(
+            store, who="PixelGoat", text=f"bestie line number {n}", player=bestie, at=1000 + n * 20
+        )
+    laughed(store, who="NoodleBonk", text="this lobby needs a nap", at=0)
+    y = year(store, podium=(Person(bestie, "PixelGoat", "friend", 3, 9),))
+    assert len(hook_lines.for_year(y, False, source(path), {}, path)) == 1
+
+
+def test_a_second_asker_waits_for_the_reading_and_gets_the_same_picture(db, covers, monkeypatch):
+    import threading
+
+    store, path = db
+    _, messages = chat(store)
+    go, real = threading.Event(), hook_lines.line_cover.cover
+
+    def slow(*args, **kwargs):
+        go.wait(5)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(line_cover, "cover", slow)
+    cache, got = {}, []
+
+    def ask() -> None:
+        cards = hook_lines.for_clip(messages[:1], True, True, Style(), NOW, source(path), cache)
+        got.append(len(cards))
+
+    workers = [threading.Thread(target=ask) for _ in range(2)]
+    for worker in workers:
+        worker.start()
+    go.set()
+    for worker in workers:
+        worker.join(10)
+    assert got == [1, 1] and len(covers) == 1  # one reading, both see its picture

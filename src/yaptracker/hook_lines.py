@@ -13,6 +13,7 @@ runs: then the lines are redrawn.
 
 import logging
 import sqlite3
+import threading
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -38,8 +39,10 @@ from yaptracker.yapped import Yapped
 log = logging.getLogger(__name__)
 LAUGHS = ("lol", "lmao", "haha", "hehe", "xd", "rofl", "kek", "\U0001f480", "\U0001f602")
 LAUGH_S = 8  # a laugh this soon after a line was about that line
+FOUND = 40  # lines of a year looked at
 TRIED = 10  # line pictures read for one hook at most (a quarter of a second each)
 REDRAWN = 2  # redrawn cards are tall: two of them
+_reading = threading.Lock()  # one picture at a time: a preview and the video share a cache
 
 
 @dataclass(frozen=True)
@@ -75,10 +78,14 @@ def sources(db: Path | None = None) -> Sources | None:
         names = frozenset(yapped.names(conn))
     finally:
         conn.close()
+    return Sources(db, read, runtime.pictures.path, names, own_names())
+
+
+def own_names() -> frozenset[str]:
+    """My names and my crew's as Settings has them now, casefolded."""
     who = config.identity()
     own = {name.casefold() for name in (*who.me, *who.crew)}
-    own |= {identity.clean(name).casefold() for name in (*who.me, *who.crew)}
-    return Sources(db, read, runtime.pictures.path, names, frozenset(own))
+    return frozenset(own | {identity.clean(name).casefold() for name in (*who.me, *who.crew)})
 
 
 def _hero(conn: sqlite3.Connection, match_id: int | None, speaker: str, ts: float) -> str | None:
@@ -98,20 +105,22 @@ def _covered(src: Sources, cache: dict, line: tuple, label: str | None,
     """The line's picture with the names gone, or None. line: id, ts, speaker, text."""
     message_id, ts, speaker, text = line
     key = (message_id, label, keep_own)
-    if key not in cache:
-        cache[key] = None
-        try:
-            picture = images.read(src.path(message_id, ts))
-            if picture is not None:
-                hidden = set(src.names) - (src.own if keep_own else set())
-                if label is not None:
-                    hidden.add(speaker.casefold())
-                else:  # kept by its role, as the clip's own card keeps it: Settings may
-                    hidden.discard(speaker.casefold())  # spell the name another way
-                cache[key] = line_cover.cover(picture, speaker, text, hidden, label, src.read)
-        except Exception:  # a broken file, an OCR hiccup: the redrawn line stands in
-            log.exception("hook: line picture %s not used", message_id)
-    return cache[key]  # type: ignore[no-any-return]
+    with _reading:  # whoever comes second waits for the answer, never for a placeholder
+        if key not in cache:
+            made = None
+            try:
+                picture = images.read(src.path(message_id, ts))
+                if picture is not None:
+                    hidden = set(src.names) - (src.own if keep_own else set())
+                    if label is not None:
+                        hidden.add(speaker.casefold())
+                    else:  # kept by its role, as the clip's own card keeps it: Settings may
+                        hidden.discard(speaker.casefold())  # spell the name another way
+                    made = line_cover.cover(picture, speaker, text, hidden, label, src.read)
+            except Exception:  # a broken file, an OCR hiccup: the redrawn line stands in
+                log.exception("hook: line picture %s not used", message_id)
+            cache[key] = made
+        return cache[key]  # type: ignore[no-any-return]
 
 
 def for_clip(  # noqa: PLR0913
@@ -167,7 +176,7 @@ def _candidates(conn: sqlite3.Connection, y: Yapped) -> list[tuple]:
         "AND EXISTS (SELECT 1 FROM live_messages r WHERE r.match_id = l.match_id "
         f"AND r.ts > l.ts AND r.ts <= l.ts + {LAUGH_S} AND r.speaker_raw IS NOT l.speaker_raw "
         f"AND r.hero IS NULL AND r.channel != 'system' AND ({laughed})) "
-        "ORDER BY m.loved_at IS NULL, l.ts DESC LIMIT 40",
+        "ORDER BY m.loved_at IS NULL, l.ts DESC",
         *(f"%{laugh}%" for laugh in LAUGHS),
     )
     banned = {person.player_id for person in (*y.podium, *y.nopes)}
@@ -178,6 +187,8 @@ def _candidates(conn: sqlite3.Connection, y: Yapped) -> list[tuple]:
             continue
         seen.add(row[3].casefold())
         kept.append(row)
+        if len(kept) == FOUND:
+            break
     return kept
 
 
@@ -191,24 +202,35 @@ def for_year(y: Yapped, crew_shown: bool, src: Sources | None, cache: dict,
     conn = yapped.open_read_only(db)
     try:
         found = _candidates(conn, y)
+        own = src.own if src else own_names()
         numbered: dict[str, str] = {}
 
-        def label(speaker: str, role: str | None) -> str | None:
-            if role in ("me", "crew") and crew_shown:
-                return None
+        def kept(speaker: str, role: str | None) -> bool:
+            """My own name or my crew's, and it may show. The stored role alone isn't
+            enough: it is a fuzzy match, and may be from an old crew (as in yapped_ai)."""
+            mine = {speaker.casefold(), identity.clean(speaker).casefold()} & own
+            return crew_shown and role in ("me", "crew") and bool(mine)
+
+        def label(speaker: str, role: str | None) -> str:
+            """ "Me", or the next free "Player N": taken only once the line is used."""
             if role == "me":
                 return "Me"
-            return numbered.setdefault(speaker.casefold(), f"Player {len(numbered) + 1}")
+            return numbered.get(speaker.casefold(), f"Player {len(numbered) + 1}")
+
+        def used(speaker: str, said: str) -> None:
+            if said.startswith("Player "):
+                numbered.setdefault(speaker.casefold(), said)
 
         pictures: list[Image.Image] = []
         if src is not None:
             for message_id, ts, speaker, text, role, _channel, match_id, _player in found[:TRIED]:
-                said = label(speaker, role)
+                said = None if kept(speaker, role) else label(speaker, role)
                 if said is not None and said != "Me":
                     said = _hero(conn, match_id, speaker, ts) or said
                 picture = _covered(src, cache, (message_id, ts, speaker, text), said, crew_shown)
                 if picture is not None:
                     pictures.append(picture)
+                    used(speaker, said or "")
                 if len(pictures) == hook.MOST:
                     break
         if pictures:
@@ -220,7 +242,8 @@ def for_year(y: Yapped, crew_shown: bool, src: Sources | None, cache: dict,
         for _id, _ts, speaker, text, role, channel, _match, _player in found:
             if not yapped_ai.names_nobody(text, keys):
                 continue
-            who = label(speaker, role) or speaker
+            who = speaker if kept(speaker, role) else label(speaker, role)
+            used(speaker, who)
             cards.append(_card(SnapLine(channel, who, text, ""), Style()))
             if len(cards) == REDRAWN:
                 break
