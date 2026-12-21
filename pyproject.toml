@@ -64,6 +64,7 @@ files = [
     "src/yaptracker/matches.py",
     "src/yaptracker/theories.py",
     "src/yaptracker/antidote.py",
+    "src/yaptracker/tiktok.py",
     "src/yaptracker/update_download.py",
     "src/yaptracker/mp4.py",
     "src/yaptracker/clip_video.py",

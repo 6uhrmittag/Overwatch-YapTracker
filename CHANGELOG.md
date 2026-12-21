@@ -4,6 +4,9 @@ What changed in YapTracker, newest first, in plain words. Every merge is a pre-r
 
 ## v1.4: on the way to v1.4.0
 
+### 2026-12-21 · Yap clips: which video encoder (#786)
+- Behind the scenes: yap clips will be written with the video encoder Windows already has, so the download stays the same size.
+
 ### 2026-12-21 · Update now, tested for real (#773)
 - Behind the scenes: every build now runs Update now's whole way once: download from a local server that stalls on purpose, silent setup, YapTracker back as the new version, data untouched.
 
