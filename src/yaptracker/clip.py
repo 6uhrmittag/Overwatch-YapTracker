@@ -7,6 +7,7 @@ inside the part of the screen TikTok, Reels and Shorts leave free (`SAFE`); a te
 kind of frame. Pure: no encoder here (`clip_video.py` writes the file).
 """
 
+import io
 import math
 from collections.abc import Iterator
 from dataclasses import dataclass
@@ -137,6 +138,8 @@ class Clip:
         for i in range(shown):
             card = self._cards[i]
             picture, x, y = card.picture, left, round(card.top - scroll)
+            if y + picture.height <= 0:
+                continue  # scrolled out of view
             if i == newest and p < 1:
                 low = 0.7 if newest == last else 0.86
                 size = low + (1 - low) * _back(p)
@@ -209,6 +212,23 @@ class Clip:
             if now != state:
                 yield self.image(start), frame - start
                 start, state = frame, now
+
+    def preview(self) -> bytes:
+        """The whole clip small (360x640), as a looping animated WebP: what the dialog plays.
+        The same pictures as the video, so the preview can't differ from it; while a card
+        moves it shows every second picture, which the eye doesn't miss at that size."""
+        pictures: list[Image.Image] = []
+        stays: list[int] = []
+        for i, (picture, count) in enumerate(self.runs()):
+            if count == 1 and i % 2 and pictures:
+                stays[-1] += round(1000 / FPS)
+                continue
+            pictures.append(picture.reduce(3))
+            stays.append(round(count * 1000 / FPS))
+        out = io.BytesIO()
+        pictures[0].save(out, "WEBP", save_all=True, append_images=pictures[1:], duration=stays,
+                         loop=0, quality=60, method=0)  # fmt: skip
+        return out.getvalue()
 
     def bgrx(self) -> Iterator[bytes]:
         """Every frame as bytes for the encoder (blue, green, red, spare; top row first)."""

@@ -1,0 +1,183 @@
+"""The yap clip dialog (#789): the picked lines as a vertical video for TikTok, Reels, Shorts.
+
+The preview plays at once and loops; it is the video's own pictures, small. Three choices in
+view (Length, Mood, Hide names), the rest under More. Length, beat and look are remembered.
+Hide names is not: it starts ON here every time, with you and your crew kept, because a clip
+goes to a public place. (Snaps start with names shown, #366: they mostly go to friends.)
+"""
+
+import base64
+from collections.abc import Callable
+from dataclasses import replace
+
+from nicegui import run, ui
+
+from yaptracker import chat_colours, clip_kit, config, priority, tiktok
+from yaptracker.clip import BEATS, FPS, LENGTHS, Clip
+from yaptracker.clip_video import VideoUnavailable
+from yaptracker.snaps import PRESETS, preset_of, remembered, snap_lines, with_preset
+from yaptracker.ui.clip_done import done_screen
+from yaptracker.ui.components import allow_switch, button, set_button_label, switch
+
+_LENGTHS = {None: "Auto", 15: "15 s", 30: "30 s"}
+_BEATS = {100: "Chill", 120: "Normal", 140: "Fast"}
+_CREW_WHY = "Only with Hide names: right now every name is shown."
+BUSY = "yapping at 30 fps\u2026"
+
+
+def _choices() -> dict:
+    """The remembered choices, with anything odd in the file put back to the default."""
+    saved = config.clip_choices()
+    return {
+        "seconds": saved.get("seconds") if saved.get("seconds") in LENGTHS else None,
+        "bpm": saved.get("bpm") if saved.get("bpm") in BEATS else 120,
+        "preset": saved.get("preset") if saved.get("preset") in PRESETS else None,
+        "wordmark": saved.get("wordmark") is not False,
+    }
+
+
+def clip_dialog(messages: list, started_at: float | None = 0.0,  # noqa: C901 - a page builder: its handlers need the page's elements (#311)
+                export: Callable = clip_kit.export) -> None:  # fmt: skip
+    state = {"hide": True, "crew": True, "pick": 0, "busy": False, "done": 0, "frames": 1,
+             "drawn": 0, **_choices()}  # fmt: skip
+    state["mood"] = tiktok.guess_mood(snap_lines(messages, False, False, started_at))
+    heroes = [m.hero for m in messages if getattr(m, "hero", None)]
+    with ui.dialog() as dialog, ui.element("section").classes("yt-card yt-snap yt-clip"):
+        body = ui.element("div").classes("yt-card-body").mark("clip-body")
+    with body:
+        ui.label("Your yap clip").classes("yt-h2")
+        with ui.element("div").classes("yt-clip-cols yt-snap-scroll"):
+            preview = ui.image().classes("yt-clip-preview").mark("clip-preview")
+            with ui.element("div").classes("yt-clip-choices"):
+                lengths = ui.element("div")
+                moods = ui.element("div")
+                caption = ui.label().classes("yt-hint").mark("clip-caption")
+                with ui.element("div").classes("yt-switches"):
+                    switch(
+                        "Hide names",
+                        True,
+                        lambda on: hide(on),
+                        hint="TikTok is public. Other players become Player 1, 2, 3...",
+                    ).mark("clip-hide")
+                button("More", lambda: more.classes(toggle="yt-hidden"), "quiet").mark("clip-more")
+                more = ui.element("div").classes("yt-clip-more yt-hidden").mark("clip-more-box")
+        with ui.element("div").classes("yt-row yt-snap-actions"):
+            make = button("Make the video", lambda: start(), "primary").mark("clip-make")
+            said = ui.label().classes("yt-hint").mark("clip-said")
+            ui.element("div").classes("yt-grow")
+            button("Close", dialog.close, "quiet")
+
+    def segment(box: ui.element, options: dict, chosen, choose, key: str) -> None:
+        box.clear()
+        with box, ui.element("div").classes("yt-seg yt-seg--wrap").mark(f"clip-{key}s"):
+            for value, label in options.items():
+                item = ui.element("button").classes("yt-seg-item").props('type="button"')
+                item.mark(f"clip-{key}-{value}")
+                if value == chosen:
+                    item.classes(add="is-active").props('aria-pressed="true"')
+                with item:
+                    ui.label(label)
+                item.on("click", lambda value=value: choose(value))
+
+    def style():
+        look = remembered(config.snap_style(), chat_colours.current())  # the snap's look
+        if state["preset"]:
+            look = with_preset(look, state["preset"], chat_colours.current())
+        return replace(look, wordmark=state["wordmark"])
+
+    def clip() -> Clip:
+        lines = snap_lines(messages, state["hide"], state["crew"], started_at)
+        return Clip(lines, style(), state["bpm"], state["seconds"])
+
+    def controls() -> None:
+        segment(lengths, _LENGTHS, state["seconds"], lambda v: choose("seconds", v), "length")
+        segment(moods, tiktok.moods(), state["mood"], lambda v: choose("mood", v), "mood")
+        caption.set_text(f"Caption: {tiktok.caption(state['mood'], state['pick'])}")
+        more.clear()
+        with more:
+            beats = ui.element("div")
+            segment(beats, _BEATS, state["bpm"], lambda v: choose("bpm", v), "beat")
+            looks = ui.element("div")
+            presets = {key: label for key, (label, _) in PRESETS.items()}
+            now = state["preset"] or preset_of(style(), chat_colours.current())
+            segment(looks, presets, now, lambda v: choose("preset", v), "look")
+            button("Another caption", lambda: choose("pick", state["pick"] + 1), "quiet").mark(
+                "clip-another"
+            )
+            with ui.element("div").classes("yt-switches"):
+                crew = switch(
+                    "Keep me & my crew",
+                    state["crew"],
+                    lambda on: choose("crew", on),
+                    hint="With Hide names: your own name and your crew's stay readable.",
+                ).mark("clip-crew")
+                allow_switch(crew, state["hide"], _CREW_WHY)
+                switch(
+                    "made with YapTracker",
+                    state["wordmark"],
+                    lambda on: choose("wordmark", on),
+                    hint="A small line at the bottom of the video.",
+                ).mark("clip-wordmark")
+
+    def choose(key: str, value) -> None:
+        if state["busy"]:
+            return
+        state[key] = value
+        config.save_clip_choices({k: state[k] for k in ("seconds", "bpm", "preset", "wordmark")})
+        controls()
+        if key not in ("mood", "pick"):  # those change the caption, not the pictures
+            ui.timer(0, draw, once=True)
+
+    def hide(on: bool) -> None:
+        state["crew"] = on  # with names hidden, you and your crew stay; without, nothing to keep
+        choose("hide", on)
+
+    async def draw() -> None:
+        state["drawn"] += 1
+        mine, wanted = state["drawn"], clip()
+        data = await run.io_bound(wanted.preview)
+        if mine == state["drawn"] and not preview.is_deleted:  # no newer choice since
+            preview.set_source("data:image/webp;base64," + base64.b64encode(data).decode())
+            said.set_text(f"{wanted.seconds:.0f} seconds.")
+
+    def tell() -> None:
+        if state["busy"] and not said.is_deleted:
+            said.set_text(f"{BUSY} {100 * state['done'] // state['frames']} %")
+
+    async def start() -> None:
+        if state["busy"]:
+            return
+        wanted = clip()
+        state.update(busy=True, done=0, frames=wanted.frames)
+        make.props("disabled")
+        tell()
+
+        def work():
+            with priority.lowest_for_now():  # the game goes first
+                return export(wanted, state["mood"], heroes, state["pick"],
+                              progress=lambda done: state.update(done=done))  # fmt: skip
+
+        try:
+            kit = await run.io_bound(work)
+        except VideoUnavailable as error:
+            state["busy"] = False
+            if not said.is_deleted:
+                make.props(remove="disabled")
+                set_button_label(make, "Try again")
+                said.set_text(str(error))
+            return
+        state["busy"] = False
+        if body.is_deleted:
+            return
+        body.clear()
+        with body:
+            done_screen(kit)
+
+    ui.timer(0.2, tell)
+    dialog.on_value_change(lambda e: None if e.value else dialog.delete())  # gone once closed
+    controls()
+    ui.timer(0, draw, once=True)
+    dialog.open()
+
+
+_ = FPS  # the dialog's progress line names it: "yapping at 30 fps"
