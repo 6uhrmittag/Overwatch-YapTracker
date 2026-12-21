@@ -140,14 +140,28 @@ class _Card:
 class Clip(Frames):
     """`Clip(lines).runs()` gives the pictures in order, each with how many frames it stays."""
 
-    def __init__(self, lines: list[SnapLine], style: Style | None = None, bpm: int = 120,
-                 seconds: int | None = None) -> None:  # fmt: skip
+    def __init__(
+        self,
+        lines: list[SnapLine],
+        style: Style | None = None,
+        bpm: int = 120,
+        seconds: int | None = None,
+        part: tuple[int, int] | None = None,
+    ) -> None:
         if not lines:
             raise ValueError("a clip needs at least one line")
         # More than fit: the last line stays, it is the punchline.
         self.lines = lines if len(lines) <= MAX_LINES else [*lines[: MAX_LINES - 1], lines[-1]]
         self.style = style or Style()
-        self.pops, self.frames = plan(len(self.lines), bpm, seconds)
+        self.part = part  # (2, 3): the second of three videos (#811)
+        self.more = part is not None and part[0] < part[1]  # it ends on "Part 3 ->"
+        self.pops, self.frames = plan(len(self.lines) + self.more, bpm, seconds)
+        if self.more and len(self.lines) > 0:
+            # the card comes once the punchline has landed, and gets its own moment
+            pops = list(self.pops)
+            pops[-1] = max(pops[-1], pops[-2] + _PUNCH)
+            self.pops = tuple(pops)
+            self.frames = max(self.frames, pops[-1] + _POP + _HOLD)
 
     @cached_property
     def _cards(self) -> list[_Card]:
@@ -156,6 +170,8 @@ class Clip(Frames):
             picture = _card(line, self.style, punchline=i == len(self.lines) - 1)
             cards.append(_Card(picture, top))
             top += picture.height + _GAP
+        if self.more and self.part:
+            cards.append(_Card(_next_card(self.part[0] + 1, self.style), top + _GAP))
         return cards
 
     @cached_property
@@ -220,15 +236,19 @@ class Clip(Frames):
                    min(_AREA[3], _AREA[1] + y + picture.height))  # fmt: skip
             if box[1] < box[3]:  # not scrolled out of view
                 found.append(box)
-        if self.style.wordmark:
+        if self.style.wordmark or self.part:
             found.append(self._foot[1])
         return found
 
     @cached_property
     def _foot(self) -> tuple[Image.Image, tuple[int, int, int, int]]:
-        """ "made with YAPTRACKER", small, centred along the bottom of the safe zone."""
+        """ "made with YAPTRACKER", small, centred along the bottom of the safe zone; before it
+        which part this is ("Part 1/3"), also with the wordmark off."""
         style = self.style
-        small, mark = _runs("made with ", 13, 600, style.font), "YAPTRACKER"
+        said = f"Part {self.part[0]}/{self.part[1]}" if self.part else ""
+        if style.wordmark:
+            said += " \u00b7 made with " if said else "made with "
+        small, mark = _runs(said, 13, 600, style.font), "YAPTRACKER" if style.wordmark else ""
         font = _font("barlow-condensed-800-italic-latin.woff2", 17)
         lead = sum(f.getlength(piece) for piece, f in small)
         width, height = math.ceil(lead + font.getlength(mark)) + 8, 48
@@ -250,7 +270,7 @@ class Clip(Frames):
         for card, x, y in self._placed(min(frame, self.frames - 1)):
             area.paste(card, (x, y), card)  # what leaves the area is cut off
         picture.paste(area, _AREA[:2])
-        if style.wordmark:
+        if style.wordmark or self.part:
             foot, box = self._foot
             picture.paste(foot, box[:2])
         return picture
@@ -304,6 +324,27 @@ def _rows(pieces: list[tuple[str, str, int, int]], width: int, family: str) -> l
                     step += font.getlength(piece)
                 x += wide
     return rows
+
+
+def _next_card(number: int, style: Style) -> Image.Image:
+    """The card a part ends on: "PART 2" and an arrow, in the accent colour. It goes on."""
+    said = f"PART {number}"
+    font = _font("barlow-condensed-800-italic-latin.woff2", 36)
+    wide, height, arrow = font.getlength(said), 132, 46
+    picture = Image.new("RGBA", (_CARD_W, height), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(picture)
+    draw.rounded_rectangle((0, 0, _CARD_W - 1, height - 1), radius=30 if style.rounded else 0,
+                           fill=style.accent)  # fmt: skip
+    ink = _mix(style.background, style.accent, 0.1)
+    x = (_CARD_W - wide - 24 - arrow * 1.7) / 2
+    draw.text((x, height / 2), said, fill=ink, font=font, anchor="lm")
+    x, mid = x + wide + 24, height / 2
+    for n in range(2):  # two chevrons: drawn, the font has no arrow
+        left = x + n * arrow * 0.7
+        draw.polygon([(left, mid - arrow / 2), (left + arrow * 0.5, mid), (left, mid + arrow / 2),
+                      (left + arrow * 0.35, mid + arrow / 2), (left + arrow * 0.85, mid),
+                      (left + arrow * 0.35, mid - arrow / 2)], fill=ink)  # fmt: skip
+    return picture
 
 
 def _card(line: SnapLine, style: Style, punchline: bool = False) -> Image.Image:
