@@ -156,7 +156,12 @@ def _scene(slide: Shown, y: Yapped) -> Scene | None:
         return Scene(big=y.share_word[0], kicker="Your word of the year",
                      line="You wrote it {n} times. Nobody asked.", count=y.share_word[1],
                      mood=slide.mood)  # fmt: skip
-    return Scene(plain(slide.big), plain(slide.line), plain(slide.kicker), plain(slide.small),
+    kicker = (
+        f"Chat lines I typed in Overwatch in {y.year}"
+        if slide.key == "total_yaps"
+        else slide.kicker
+    )
+    return Scene(plain(slide.big), plain(slide.line), plain(kicker), plain(slide.small),
                  slide.count, slide.mood, slide.shake)  # fmt: skip
 
 

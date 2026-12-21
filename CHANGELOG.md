@@ -4,6 +4,10 @@ What changed in YapTracker, newest first, in plain words. Every merge is a pre-r
 
 ## v1.4: on the way to v1.4.0
 
+### 2026-12-21 · TikTok kit: gaming hashtags, and emoji in the YAPPED video (#824)
+- The mood hashtags are gaming tags now (#overwatchclips, #gamingontiktok, ...): the old ones (#chaos, #sus) pushed clips into feeds that have nothing to do with games.
+- YAPPED's video draws the emoji it has a picture for (💀 😂 😭 👍 ❤ ...) instead of dropping every one.
+
 ### 2026-12-21 · YAPPED's video: lighter, and never during a match (#822)
 - YAPPED's video dialog lets go of its pictures when you close it (it kept a few hundred MB before).
 - During a match it draws nothing and says so; the preview comes by itself once the match is over.
