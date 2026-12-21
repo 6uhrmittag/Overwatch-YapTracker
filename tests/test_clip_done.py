@@ -52,3 +52,37 @@ async def test_copy_caption_says_copied(user: User):
     await user.open("/")
     user.find(marker="clip-copy").click()
     await user.should_see("Copied")
+
+
+def parts_kit(tmp_path):
+    base = kit(tmp_path)
+    parts = tuple(
+        clip_kit.Part(base.folder / f"part-{n}.mp4", base.folder / f"part-{n}.jpg", f"caption {n}")
+        for n in (1, 2, 3)
+    )
+    return Kit(base.folder, parts[0].video, parts[0].cover, base.caption_file, base.sounds_file,
+               parts[0].caption, parts)  # fmt: skip
+
+
+async def test_parts_show_buttons_and_copy_the_chosen_ones_caption(tmp_path, monkeypatch):
+    copied = []
+    monkeypatch.setattr(ui.clipboard, "write", copied.append)
+    shown = []
+    monkeypatch.setattr(clip_kit, "show_file", lambda path: shown.append(path) or True)
+
+    def root():
+        done_screen(parts_kit(tmp_path))
+
+    async with user_simulation(root=root) as user:
+        await user.open("/")
+        await user.should_see("Your clip is ready: 3 parts")
+        await user.should_see("Post them in order. Each part has its own caption.")
+        for n in (1, 2, 3):
+            await user.should_see(marker=f"clip-part-{n}")
+        user.find(marker="clip-copy").click()
+        user.find(marker="clip-part-2").click()
+        await user.should_see("Copy caption")
+        user.find(marker="clip-copy").click()
+        user.find(marker="clip-show").click()
+        assert copied == ["caption 1", "caption 2"]
+        assert shown == [parts_kit(tmp_path).parts[1].video]
