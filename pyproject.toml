@@ -65,6 +65,7 @@ files = [
     "src/yaptracker/theories.py",
     "src/yaptracker/antidote.py",
     "src/yaptracker/update_download.py",
+    "src/yaptracker/clip.py",
     "src/yaptracker/store",
 ]
 python_version = "3.12"
