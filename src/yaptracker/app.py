@@ -445,6 +445,22 @@ def _keep_window_place(background: bool) -> None:
     app.on_shutdown(stop.set)
 
 
+def _watch_window_start(smoke_test: bool) -> None:
+    """A window that doesn't open is noticed, tried once more and said (#877). The smoke test
+    gets no message box: nobody is there to click it."""
+    from yaptracker import window_start
+
+    def on_screen() -> bool:
+        if sys.platform != "win32":
+            return False
+        from yaptracker import single_instance
+
+        return single_instance.own_window() is not None
+
+    window_start.install(shell.loaded, on_screen=on_screen,
+                         tell=None if smoke_test else window_start.say)  # fmt: skip
+
+
 def native_window_args(background: bool) -> dict:
     """pywebview's window settings (they don't apply in --dev's browser)."""
     return {
@@ -568,4 +584,5 @@ def run(
             from yaptracker import window_place
 
             app.native.window_args.update(window_place.birth_args())
+        _watch_window_start(smoke_test)
         ui.run(shell.root, native=True, window_size=WINDOW_SIZE, **common)

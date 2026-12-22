@@ -430,6 +430,8 @@ def keep(find: Callable[[], int | None], minimized: bool, stop: threading.Event)
             if hwnd or stop.wait(0.5):
                 break
         if not hwnd:
+            if not stop.is_set():  # (#877)
+                log.warning("window: none after 60 s, its place isn't kept this time")
             return
         found = monitors()
         log.info("window: screens %s", "; ".join(  # so the next report explains itself (#299)

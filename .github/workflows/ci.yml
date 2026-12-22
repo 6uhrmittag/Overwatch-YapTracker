@@ -165,6 +165,7 @@ jobs:
             "tests/test_system_info_windows.py"
             "tests/test_capture_gdi_windows.py"
             "tests/test_window_place_windows.py"
+            "tests/test_window_start.py"
             "tests/test_update_now_windows.py"
             "tests/test_mf_writer_windows.py"
             "tests/test_cpu_parts.py"
