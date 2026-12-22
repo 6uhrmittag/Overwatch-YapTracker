@@ -4,6 +4,16 @@ What changed in YapTracker, newest first, in plain words. Every merge is a pre-r
 
 ## v1.4: on the way to v1.4.0
 
+### 2026-12-23 · YAPPED's video: a hook with your year's number, the crew's colour, the logo in the footer (#876)
+- YAPPED's video starts with your year's number of chat lines counting up and one big bubble: your play of the year, or without an AI encore your own most loved line. The lines somebody answered with "lol" are gone.
+- In every video your crew's bubbles have their own colour, so a duo's chat is no longer orange from top to bottom. An own line in YAPPED's hook takes your chat colours.
+- Your small logo stands in the footer of YAPPED's slides, next to "made with YapTracker", instead of under the story bars.
+
+### 2026-12-23 · A window that doesn't open is noticed (#877)
+- When YapTracker's window doesn't come up within a minute, it tries once more and then tells you in a plain Windows message. Recording goes on meanwhile.
+- If your PC is low on memory, the message says so.
+- A window that fails while starting no longer ends YapTracker and its recording.
+
 ### 2026-12-22 · A steadier test for the YAPPED video (#870)
 - Behind the scenes: a test of the YAPPED video no longer fails now and then when another test is still drawing in the background.
 
