@@ -301,17 +301,49 @@ def test_the_only_gg_the_best_reader_sees_is_the_deleted_one(store):
     assert tidied_after_delete(store, "NoodleBonker", "gg", (12, ["gg"])) == ([], 0)
 
 
-@pytest.mark.parametrize(("one", "two"), [("gg", "ty"), ("now", "no")])
-def test_two_lines_light_missed_are_both_stored(store, one, two):
-    """The second was written over the first, which the tidy-up had just put in (#874)."""
-    assert tidied_after_delete(
-        store, "NoodleBonker", "hor noooc", (8, [one]), (10, [one, two])
-    ) == ([one, two], 2)
+@pytest.mark.parametrize(
+    ("deleted", "frames"),
+    [
+        ("so please no killing", [(5, ["so please"]), (5.5, ["so please no killing"])]),
+        ("so please", [(5, ["so please no killing"])]),
+        ("gg ez", [(5, ["gg ez noobs"])]),
+    ],
+)
+def test_a_deleted_line_read_cut_once_stays_gone(store, deleted, frames):
+    assert tidied_after_delete(store, "NoodleBonker", deleted, *frames) == ([], 0)
 
 
-def test_a_found_line_read_as_new_once_more_stays_one(store):
-    """The best reader's own repeat, past the 10 s a line stays known, goes into the line found
-    before it, as before #874."""
-    assert tidied_after_delete(
-        store, "NoodleBonker", "hor noooc", (8, ["oh no please"]), (20, ["oh no please"])
-    ) == (["oh no please"], 1)
+@pytest.mark.parametrize(
+    ("deleted", "read"),
+    [
+        # Half the letters read wrong: 55/100 alike, less than the two lines "gg wp" and "gg ez"
+        # (60) or a garbage row and "oh no" (57). No likeness tells them apart, and a real line
+        # lost is worse than a deleted one that comes back.
+        ("og vvp", "gg wp"),
+        # A row the AI correction hid, and the best reader reads the fading line as other garbage.
+        ("hor noooc", "honev is nol"),
+    ],
+)
+def test_known_cost_a_deleted_row_read_very_differently_comes_back(store, deleted, read):
+    """Kept out before #874 when the player's name made up for it."""
+    assert tidied_after_delete(store, "NoodleBonker", deleted, (5, [read])) == ([read], 1)
+
+
+@pytest.mark.parametrize("flagged", [True, False])
+def test_the_light_row_of_a_line_wins_over_a_deleted_one_that_isnt_it(store, flagged):
+    """The deleted row is more alike, by the name and a "gg" in it, but isn't the line: the light
+    row that is gets the best reading and keeps its id, so its picture and translation too."""
+    tracker, clock = match(store, mode="QUICK PLAY"), [T0 + 8]
+    image = np.zeros((200, 400, 3), np.uint8)
+    reader = reader_for(store, tracker, {id(image): [line("[NoodleBonker]: gg", 10)]}, clock)
+    deleted, light_row = (
+        store.add_message(ts=T0 + t, channel="match", speaker_raw="NoodleBonker", text=text,
+                          match_id=tracker.match_id)
+        for t, text in ((6, "hor gg"), (8, "qq"))
+    )  # fmt: skip
+    store.delete_message(deleted, T0 + 7)
+    if flagged:
+        store.set_flag(light_row, "manual")
+    reader.keep_for_tidy(image)
+    reader.tidy_frame(reader.tidy_frames.pop())
+    assert [(m.id, m.text) for m in store.messages(tracker.match_id)] == [(light_row, "gg")]
