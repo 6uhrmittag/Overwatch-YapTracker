@@ -106,3 +106,54 @@ def test_a_window_is_described_with_its_dpi_and_moved_without_resizing():
         assert "dpi" in text and "aware" in text, text
     finally:
         notepad.kill()
+
+
+def test_keep_follows_a_new_window_when_the_one_it_kept_is_gone(tmp_path, monkeypatch):
+    """A window start that was tried again (#877, #878): the place keeper lets go of the
+    window that is gone and keeps the new one."""
+    import ctypes
+    import threading
+
+    from yaptracker import paths, window_place
+
+    user32 = ctypes.windll.user32
+    monkeypatch.setattr(paths, "config_file", lambda: tmp_path / "config.json")
+
+    def wait_for(what, seconds=60.0):
+        deadline = time.monotonic() + seconds
+        while time.monotonic() < deadline:
+            found = what()
+            if found:
+                return found
+            time.sleep(0.1)
+        return None
+
+    def new_notepad(other=None):
+        process = subprocess.Popen(["notepad.exe"])
+        found = wait_for(lambda: (h := user32.FindWindowW("Notepad", None)) and h != other and h)
+        assert found, "notepad didn't open"
+        return process, found
+
+    current, stop, opened = {}, threading.Event(), []
+    thread = threading.Thread(
+        target=window_place.keep, args=(lambda: current.get("hwnd"), False, stop), daemon=True
+    )
+    try:
+        first, hwnd = new_notepad()
+        opened.append(first)
+        current["hwnd"] = hwnd
+        thread.start()
+        assert wait_for(lambda: window_place._kept.get("hwnd") == hwnd), "the first isn't kept"
+        current.clear()
+        first.kill()
+        assert wait_for(lambda: not user32.IsWindow(hwnd)), "the first window didn't go"
+        second, new = new_notepad(other=hwnd)
+        opened.append(second)
+        current["hwnd"] = new
+        assert wait_for(lambda: window_place._kept.get("hwnd") == new), "the new one isn't kept"
+    finally:
+        stop.set()
+        for process in opened:
+            process.kill()
+    thread.join(30)
+    assert not thread.is_alive()
