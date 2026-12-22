@@ -72,7 +72,7 @@ async def wait_for(check, what: str, seconds: float = 60.0) -> None:
 
 @pytest.fixture
 def laughed_at(tmp_path, monkeypatch):
-    """A database with a line of mine that somebody laughed at, and no OCR."""
+    """A database with a line of mine from a match with a heart, and no OCR."""
     store = Store.open(tmp_path / "yaptracker.db", tmp_path / "backups")
     now = time.mktime((YEAR.year, 11, 20, 21, 0, 0, 0, 0, -1))
     session = store.start_session(now)
@@ -81,6 +81,7 @@ def laughed_at(tmp_path, monkeypatch):
                                 (4, "Wobble", "LOL", None)):  # fmt: skip
         store.add_message(ts=now + at, channel="team", text=text, speaker_raw=who,
                           match_id=match, role=role)  # fmt: skip
+    store.set_loved(match, now)  # one "lol" alone makes no favourite (#876)
     store.close()
     read: list = []
     monkeypatch.setattr(hook_lines, "database", lambda: tmp_path / "yaptracker.db")

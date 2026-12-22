@@ -65,6 +65,7 @@ class Bubble:
     bubble: Box
     avatar: Box  # its place also when nothing is drawn there (no picture, no badge)
     label: Box | None  # None: nobody to name (a system line)
+    cut: bool = False  # `max_high` cost the text its end: it stops in "…"
 
 
 def pop(step: int) -> float:
@@ -472,7 +473,9 @@ def bubble(line: SnapLine, style: Style, width: int, punchline: bool = False,
     if label and named:
         picture.alpha_composite(label[0], named[:2])
     _write(picture, rows, box)
-    return Bubble(picture, box, face, named)
+    last = rows[-1].items[-1:]
+    cut = max_high is not None and bool(last) and last[0].what == ELLIPSIS
+    return Bubble(picture, box, face, named, cut)
 
 
 def _rgb(colour: str) -> tuple[int, int, int]:

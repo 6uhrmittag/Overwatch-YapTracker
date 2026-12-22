@@ -51,7 +51,9 @@ _MARGIN = 32  # the least room over and under the lines: a pop's peak fits in it
 _TWO_ROWS = 2 * bubbles.PAD_Y + 2 * bubbles._PITCH[bubbles.TEXT]
 _FIRST = 10  # the first line's frame: a third of a second after the text
 _COUNT = 24  # frames the number counts up: the first one already shows a good part of it
-_NUMBER, _WORDS = 190, 60  # the number and the words under it ("CHAT LINES"), Barlow Condensed
+# the number and the words under it ("CHAT LINES"), Barlow Condensed; the second pair: when
+# the line under them would else lose its end
+_NUMBERS = ((190, 60), (130, 46))
 _BIG_MARGIN = 48  # as `_MARGIN`, for the one big bubble: its pop goes further
 
 
@@ -103,12 +105,16 @@ class Hooked(Frames):
             (bubbles.PUNCH, bubbles.punch) if big else (bubbles.POP, bubbles.pop)
         )
         self._counted: tuple[int, int, int, int] | None = None  # the number's box
-        if number is not None:
-            wide = max(self._numbered(frame).width for frame in range(_COUNT))
-            left, high = (SAFE[0] + SAFE[2] - wide) // 2, self._numbered(_COUNT).height
-            self._counted = (left, bottom + 8, left + wide, bottom + 8 + high)
-            bottom = self._counted[3]
-        self.lines, self._units = self._stacked(list(lines[:MOST]), bottom)
+        wanted, under = list(lines[:MOST]), bottom
+        for self._sizes in _NUMBERS if number is not None else _NUMBERS[:1]:
+            if number is not None:
+                wide = max(self._numbered(frame).width for frame in range(_COUNT))
+                left, high = (SAFE[0] + SAFE[2] - wide) // 2, self._numbered(_COUNT).height
+                self._counted = (left, bottom + 8, left + wide, bottom + 8 + high)
+                under = self._counted[3]
+            self.lines, self._units = self._stacked(wanted, under)
+            if len(self.lines) == len(wanted) and not any(unit.cut for unit, _, _ in self._units):
+                break  # every line whole: else once more under a smaller number
         beat = round(FPS * 60 / bpm)
         first = _FIRST if number is None else _COUNT + 4  # the number first, then the line
         step = min(beat, (FRAMES - FPS - first) // max(1, len(self._units)))  # all in, then 1 s
@@ -148,12 +154,13 @@ class Hooked(Frames):
         it. As wide as what is written: the caller centres it."""
         assert self.number is not None
         said, words = f"{self._now(frame):,}", self.number[1].upper()
-        wide = math.ceil(max(_width(said, "display", _NUMBER), _width(words, "display", _WORDS)))
-        down = round(_NUMBER * 1.02)
-        picture = Image.new("RGBA", (wide + 24, down + round(_WORDS * 1.3)), (0, 0, 0, 0))
+        px, small = self._sizes
+        wide = math.ceil(max(_width(said, "display", px), _width(words, "display", small)))
+        down = round(px * 1.02)
+        picture = Image.new("RGBA", (wide + 24, down + round(small * 1.3)), (0, 0, 0, 0))
         draw = ImageDraw.Draw(picture)
-        for text, size, top, fill in ((said, _NUMBER, 0, self.style.accent),
-                                      (words, _WORDS, down, self.style.text)):  # fmt: skip
+        for text, size, top, fill in ((said, px, 0, self.style.accent),
+                                      (words, small, down, self.style.text)):  # fmt: skip
             x = (picture.width - _width(text, "display", size)) / 2
             for part, font in _runs(text, "display", size):
                 draw.text((x, top), part, font=font, fill=_rgba(fill))

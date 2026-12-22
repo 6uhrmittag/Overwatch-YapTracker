@@ -193,7 +193,7 @@ def test_without_a_heart_it_is_the_line_most_people_laughed_at(db, no_ocr):
 
 def test_my_name_shows_only_with_hide_names_off_and_only_when_it_is_mine(db, no_ocr):
     store, path = db
-    said(store, text="i am the payload now", laughs=1)
+    said(store, text="i am the payload now", laughs=2)
     assert shown(hook_lines.for_year(year(store), HOUSE, True, path)[1])[0][0] == "Marv"
     assert shown(hook_lines.for_year(year(store), HOUSE, False, path)[1])[0][0] == "Me"
     said(store, "Marvelous", "a fuzzy match is not my name", "me", loved=True, at=100)
@@ -209,9 +209,33 @@ def test_no_line_with_a_known_name_and_nobody_elses_line(db, no_ocr, monkeypatch
     said(store, "NoodleBonk", "this lobby needs a nap", None, loved=True, laughs=3, at=200)
     y = year(store, my_typed=2)
     assert hook_lines.for_year(y, HOUSE, True, path) == (12, [])  # the text and the number
-    said(store, text="we are so back tonight", at=300)
+    said(store, text="we are so back tonight", loved=True, at=300)
     assert shown(hook_lines.for_year(y, HOUSE, True, path)[1]) == [
         ("Marv", "we are so back tonight")]  # fmt: skip
+
+
+def test_one_lol_is_a_coincidence_and_filler_is_nobodys_favourite(db, no_ocr):
+    """#876: "2nd tank gone" + one "lol" within 8 s was the hook. Without a heart on the match
+    a line needs two laughers; then the text and the number alone are the hook."""
+    store, path = db
+    said(store, text="2nd tank gone", laughs=1)
+    said(store, text="nobody laughed at this one", at=100)
+    said(store, text="glhf everyone", laughs=4, at=200)  # two words
+    said(store, text="a line far too long for one big bubble under a logo", laughs=4, at=300)
+    assert hook_lines.for_year(year(store), HOUSE, False, path)[1] == []
+    said(store, text="two of them laughed", laughs=2, at=400)
+    assert shown(hook_lines.for_year(year(store), HOUSE, False, path)[1]) == [
+        ("Me", "two of them laughed")]  # fmt: skip
+
+
+def test_it_looks_past_many_lines_it_may_not_show(db, no_ocr):
+    store, path = db
+    store.add_player("TurboSnail", NOW)
+    said(store, text="the one line with no name", laughs=2)
+    for n in range(60):  # all ranked before it: three laughers each
+        said(store, text=f"turbosnail threw match number {n}", laughs=3, at=100 + n * 50)
+    assert shown(hook_lines.for_year(year(store), HOUSE, False, path)[1]) == [
+        ("Me", "the one line with no name")]  # fmt: skip
 
 
 def test_my_own_picture_of_the_hero_i_played_is_the_avatar(db, no_ocr, art):

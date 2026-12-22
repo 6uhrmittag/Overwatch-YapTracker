@@ -371,6 +371,26 @@ def test_a_long_play_of_the_year_keeps_its_end(logo_size):
         assert all(inside(box) for box in hooked.boxes(frame)), frame
 
 
+def test_under_a_logo_the_number_gets_smaller_before_a_long_line_loses_its_end():
+    """A kept tagline may have 70 letters: the number makes room; only then a line is cut."""
+    logo = Image.new("RGBA", (1200, 623), MAGENTA)
+    said = "You typed more than you healed and the lobby still loved every word"
+    assert 60 < len(said) <= 70
+    long = HookLine(SnapLine("chat", "Play of the year", said), badge="26", colour="#ff8fc7")
+    tight, roomy = yapped_hook([long], logo=logo), yapped_hook(logo=logo)
+    small, usual = (h._counted[3] - h._counted[1] for h in (tight, roomy))
+    assert small < usual  # the short line left the number as big as it is
+    assert roomy._units[0][0].cut is False
+    bare = yapped_hook([long])
+    assert bare._units[0][0].cut is False  # without a logo there is room anyway
+    for hooked in (tight, bare):
+        assert len(hooked._units) == 1
+        for frame in range(FRAMES):
+            assert all(inside(box) for box in hooked.boxes(frame)), frame
+        assert sum(count for _, count in hooked.runs()) == hooked.frames
+    assert tight._units[0][0].cut is False
+
+
 def test_a_hook_without_a_line_is_the_text_and_the_number():
     hooked = yapped_hook([])
     assert hooked.lines == [] and len(hooked.boxes(FRAMES - 1)) == 2

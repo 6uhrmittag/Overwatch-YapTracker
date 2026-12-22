@@ -44,8 +44,9 @@ from yaptracker.yapped_clip import MOODS
 log = logging.getLogger(__name__)
 LAUGHS = ("lol", "lmao", "haha", "hehe", "xd", "rofl", "kek", "\U0001f480", "\U0001f602")
 LAUGH_S = 8  # a laugh this soon after a line was about that line
-FOUND = 40  # lines of a year looked at
-OWN_SHORT, OWN_LONG = 12, 70  # letters of an own line in the hook: not "gg", not an essay
+# An own line in the hook: not "gg", and no longer than a big bubble holds under a logo.
+OWN_SHORT, OWN_LONG, OWN_WORDS = 12, 44, 3
+LAUGHERS = 2  # so many laughed, or the match has a heart: else a line is nobody's favourite
 PLAY = "Play of the year"  # who "says" the encore's line
 NUMBER = "chat lines"  # the words under the hook's number
 _AVATAR = 360  # a hero picture is loaded this high: enough for the round avatar (#843)
@@ -201,22 +202,26 @@ def _year_lines(conn: sqlite3.Connection, y: Yapped) -> int:
 
 
 def _own_lines(conn: sqlite3.Connection, y: Yapped) -> list[tuple]:
-    """My own typed lines of the year, the most loved first: from a match with a heart, then
-    by how many others laughed right after, then the longer one.
+    """My own typed lines of the year that may be the hook's, the most loved first: from a
+    match with a heart, then by how many others laughed right after, then the newest. A line
+    from a match without a heart needs `LAUGHERS` of them: one "lol" within 8 s was a
+    coincidence too often (#876). All of them: the caller drops lines with a name in them.
     (speaker, text, channel, match, ts)"""
     laughed = " OR ".join("lower(r.text) LIKE ?" for _ in LAUGHS)
-    return yapped._Year(conn, y.year)(
-        "SELECT l.speaker_raw, l.text, l.channel, l.match_id, l.ts FROM live_messages l "
-        "JOIN matches m ON m.id = l.match_id "
-        "WHERE {lines} AND {typed} AND l.role = 'me' AND l.speaker_raw IS NOT NULL "
-        f"AND length(l.text) BETWEEN {OWN_SHORT} AND {OWN_LONG} "
-        "ORDER BY m.loved_at IS NULL, (SELECT count(DISTINCT r.speaker_raw) "
+    rows = yapped._Year(conn, y.year)(
+        "SELECT l.speaker_raw, l.text, l.channel, l.match_id, l.ts, m.loved_at IS NOT NULL, "
+        "(SELECT count(DISTINCT r.speaker_raw) "
         "FROM live_messages r WHERE r.match_id = l.match_id AND r.ts > l.ts "
         f"AND r.ts <= l.ts + {LAUGH_S} AND r.speaker_raw IS NOT l.speaker_raw "
-        f"AND r.hero IS NULL AND r.channel != 'system' AND ({laughed})) DESC, "
-        f"length(l.text) DESC, l.ts DESC LIMIT {FOUND}",
+        f"AND r.hero IS NULL AND r.channel != 'system' AND ({laughed})) AS laughers "
+        "FROM live_messages l JOIN matches m ON m.id = l.match_id "
+        "WHERE {lines} AND {typed} AND l.role = 'me' AND l.speaker_raw IS NOT NULL "
+        f"AND length(l.text) BETWEEN {OWN_SHORT} AND {OWN_LONG} "
+        "ORDER BY m.loved_at IS NULL, laughers DESC, l.ts DESC",
         *(f"%{laugh}%" for laugh in LAUGHS),
     )
+    return [row[:5] for row in rows
+            if (row[5] or row[6] >= LAUGHERS) and len(row[1].split()) >= OWN_WORDS]  # fmt: skip
 
 
 def for_year(y: Yapped, encore: Encore, crew_shown: bool,
