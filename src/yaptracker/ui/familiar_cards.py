@@ -15,6 +15,7 @@ from yaptracker import runtime
 from yaptracker.familiar import Card
 from yaptracker.ui import backlog
 from yaptracker.ui.components import button, count, spicy_mark, sticker, when
+from yaptracker.ui.quick_verdict import keep_verdict
 
 CHIPS = 3  # more than fit -> a "+N" chip with the rest
 EMPTY = "Familiar faces show up here."
@@ -150,5 +151,5 @@ def _heads_up(card: Card) -> None:
             nope.mark("face-nope")
 
     def suggest_nope() -> None:
-        runtime.store.set_verdict(card.player_id, "avoid")
+        keep_verdict(runtime.store, card.player_id, "avoid")
         nope.set_visibility(False)

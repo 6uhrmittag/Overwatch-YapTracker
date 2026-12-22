@@ -4,6 +4,18 @@ What changed in YapTracker, newest first, in plain words. Every merge is a pre-r
 
 ## v1.4: on the way to v1.4.0
 
+### 2026-12-22 · Shift-click leaves hidden callouts alone (#863)
+- Picking lines in a match takes only what you see: shift-click skips hidden callouts, and switching Callouts off un-picks them.
+
+### 2026-12-22 · A line hidden by AI correction leaves Live right away (#776)
+- When AI correction hides a fading line that was read once more as nonsense, Live drops the row within a second instead of showing it until the feed is rebuilt.
+
+### 2026-12-22 · A sticker from the card or profile shows right away (#854)
+- Set a sticker on the "Look who's back!" card or on a profile: their lines already on screen get the mark at once.
+
+### 2026-12-22 · "All lines" leaves out what the chat hides (#857)
+- "Make a video" then "All lines" takes the chat you see in the match: no game messages, and callouts only when the Callouts switch is on.
+
 ### 2026-12-22 · The private-names check knows a callout word (#861)
 - Behind the scenes: the check that keeps real player names out of the code no longer trips over a comms-wheel word that was once misread as a name.
 

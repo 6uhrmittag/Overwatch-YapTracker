@@ -103,10 +103,11 @@ def set_kind(holder: dict, kind: str | None) -> None:
     mark.classes(add=f"yt-mark yt-mark--{kind}")
     label = "Met before" if kind == MET else VERDICTS[kind][0]
     mark.props(f'title="{label}: what you know" aria-label="{label}"')
-    mark.clear()
+    if icon := holder.pop("icon", None):  # only the icon: the open card is in there too (#854)
+        icon.delete()
     if kind != MET:
         with mark:
-            ui.html(f'<svg width="11" height="11" viewBox="0 0 24 24" fill="none" '
+            holder["icon"] = ui.html(f'<svg width="11" height="11" viewBox="0 0 24 24" fill="none" '
                     f'stroke="currentColor" stroke-width="3" stroke-linecap="round" '
                     f'aria-hidden="true">{VERDICTS[kind][1]}</svg>', sanitize=False)  # fmt: skip
 

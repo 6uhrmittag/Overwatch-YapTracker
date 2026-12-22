@@ -1,7 +1,7 @@
 """Picking chat lines for a yap snap (#64, #155): in a match transcript and in search results.
 
-Click a line to add it or take it out again; shift-click takes every line between it and the
-one clicked before, up to the 20 a snap can hold. For a video (#790) up to 80, or with one
+Click a line to add it or take it out again; shift-click takes every line shown between it
+and the one clicked before, up to the 20 a snap can hold. For a video (#790) up to 80, or with one
 click all the chat the transcript shows (#857): what doesn't fit one video becomes parts.
 """
 
@@ -16,8 +16,11 @@ VIDEO_LINES = 4 * MAX_LINES  # a video's pick: enough for a whole loud match, in
 
 
 class LinePicker:
-    def __init__(self, on_make: Callable[[list], None]) -> None:
-        self._on_make = on_make
+    def __init__(
+        self, on_make: Callable[[list], None], visible: Callable[[list], list] | None = None
+    ) -> None:
+        """`visible`: of the messages listed, those not hidden right now (#863)."""
+        self._on_make, self._visible = on_make, visible
         self._on_video: Callable[[list], None] | None = None
         self._shown: Callable[[list], list] | None = None  # what "All lines" takes of the rows
         self._video = False  # picking for a video (#789), not a snap
@@ -92,7 +95,7 @@ class LinePicker:
         ids = list(self._rows)
         if shift and self._last in self._rows and message.id in self._rows:
             a, b = sorted((ids.index(self._last), ids.index(message.id)))
-            for mid in ids[a : b + 1]:
+            for mid in self._seen(ids[a : b + 1]):
                 if len(self.picked) < self.limit:
                     self._take(mid)
         elif message.id in self.picked:
@@ -118,6 +121,23 @@ class LinePicker:
             if len(self.picked) < self.limit:
                 self._take(mid)
         self._show_count()
+
+    def drop_hidden(self) -> None:
+        """Rows were hidden (the Callouts switch): their picks go too (#863)."""
+        for mid in set(self.picked) - set(self._seen(list(self.picked))):
+            del self.picked[mid]
+            if mid in self._rows:
+                self._rows[mid][1].classes(remove="yt-line--picked")
+        if self._last in self._rows and not self._seen([self._last]):
+            self._last = None  # no stretch from a row that is out of sight
+        self._show_count()
+
+    def _seen(self, ids: list[int]) -> list[int]:
+        """Of these listed or picked lines, the ones not hidden."""
+        if self._visible is None:
+            return ids
+        messages = [self._rows[i][0] if i in self._rows else self.picked[i] for i in ids]
+        return [message.id for message in self._visible(messages)]
 
     def make(self) -> None:
         chosen = sorted(self.picked.values(), key=lambda m: (m.ts, m.id))

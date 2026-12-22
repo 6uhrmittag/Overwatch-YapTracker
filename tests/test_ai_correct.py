@@ -773,3 +773,54 @@ def test_the_hidden_row_leaves_no_player_behind_and_a_misread_name_is_the_same_s
     assert not store.is_live(garbage) and dropped == [True]
     assert [p.display_name for p in store.players()] == ["NoodleBonk"]
     store.close()
+
+
+# --- typed twice or read twice: only the screen can tell (#776) ----------------------------
+from yaptracker.matches import MatchTracker  # noqa: E402
+from yaptracker.ocr.engine import OcrLine  # noqa: E402
+from yaptracker.pause import Pause  # noqa: E402
+from yaptracker.reader import ChatReader  # noqa: E402
+
+LINE, GARBLED = "[Pip]: honey is not vegan noooooooo", "[Pip]: hor nooooooc"
+
+
+def replayed(tmp_path, frames):
+    """Frames of (seconds, [(row's y, what OCR read)]) through the reader into a store, then
+    the AI's look at the last line stored. -> the match's lines still shown, the log's ids."""
+    store = Store.open(tmp_path / "y.db", tmp_path / "b")
+    tracker = MatchTracker(store, Pause())
+    tracker.capture_alive(1000.0)
+    tracker.new_match(1000.0, source="heroselect")
+    read = {}
+    reader = ChatReader(lambda image: read[id(image)], store, tracker)
+    images = []  # kept: id() is the key
+    for t, rows in frames:
+        images.append(np.zeros((395, 615, 3), np.uint8))
+        read[id(images[-1])] = [OcrLine(text, 0.95, Region(10, y, 400, 22)) for y, text in rows]
+        reader.read_frame(1000.0 + t, images[-1])
+    stored_lines = store.messages(tracker.match_id)
+    assert [m.text for m in stored_lines] == ["honey is not vegan noooooooo", "hor nooooooc"]
+    w = worker(tmp_path, store, LINE)
+    last = stored_lines[-1]
+    w.handle(ai_correct.Waiting(last.id, last.ts, frozenset({"readings disagree"}), 0.0))
+    shown = [m.text for m in store.messages(tracker.match_id)]
+    store.close()
+    return shown
+
+
+def test_a_fading_line_read_as_garbage_in_its_own_place_is_hidden(tmp_path):
+    """#691 as frames: the garbage stands where the line stood, and the line is read no more."""
+    frames = [(0, [(300, LINE)]), (1, [(300, LINE)]), (3, [(300, LINE)]),
+              (9, [(300, GARBLED)]), (10, [(300, GARBLED)])]  # fmt: skip
+    assert replayed(tmp_path, frames) == ["honey is not vegan noooooooo"]
+
+
+@pytest.mark.xfail(strict=True, reason="#776: the worker sees only the store, where a second "
+                   "send read badly and a fading line read badly look the same")  # fmt: skip
+def test_a_line_typed_twice_whose_second_reading_is_garbled_stays_two_lines(tmp_path):
+    """#776: the first line is still read, one row up, in the frames that show the second one:
+    two rows on screen are two messages. Today the second one is hidden."""
+    both = [(270, LINE), (300, GARBLED)]
+    frames = [(0, [(300, LINE)]), (1, [(300, LINE)]), (3, [(300, LINE)]),
+              (8, both), (9, both), (11, both)]  # fmt: skip
+    assert len(replayed(tmp_path, frames)) == 2

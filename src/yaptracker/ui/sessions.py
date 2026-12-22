@@ -231,12 +231,17 @@ def _match_list(key: str, back, open_match, state: dict, redraw) -> None:
     backlog.follow(badges, backlog.badge)
 
 
+def _visible_lines(messages: list) -> list:
+    """The rows a transcript shows: comms-wheel callouts only with the Callouts switch on
+    (#289)."""
+    callouts = config.show_callouts()
+    return [m for m in messages if callouts or not m.hero]
+
+
 def _video_lines(messages: list) -> list:
     """What a video takes of a match (a day's, or "All lines"): the chat its transcript
-    shows. No rows of the game's, and comms-wheel callouts only with the Callouts switch
-    on (#289)."""
-    callouts = config.show_callouts()
-    return [m for m in messages if m.channel != "system" and (callouts or not m.hero)]
+    shows, without the game's own rows."""
+    return [m for m in _visible_lines(messages) if m.channel != "system"]
 
 
 def _day_video(key: str, redraw) -> None:
@@ -367,7 +372,7 @@ def _transcript(match, number: int, back, line_id: int | None = None,
         picker.allow_video(store is not None and store.loved(match.id))
         hearted()
 
-    picker = LinePicker(open_snap)
+    picker = LinePicker(open_snap, _visible_lines)
     with ui.element("header").classes("yt-header"):
         button("\u2190 All matches", back, "quiet").mark("back-to-matches")
         ui.label(_title(match, number)).classes("yt-h1")
@@ -405,7 +410,7 @@ def _transcript(match, number: int, back, line_id: int | None = None,
         who.strip()
         body = ui.element("div").classes("yt-card-body yt-transcript").mark("transcript")
     with toggle_slot:
-        callouts = callout_toggle(body)  # hidden by default (#289)
+        callouts = callout_toggle(body, picker.drop_hidden)  # hidden by default (#289)
     shown = {
         "lines": _draw(match, body, rows, picker, clicked, callouts, who, theory),
         "read": None,

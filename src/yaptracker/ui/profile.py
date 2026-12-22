@@ -26,7 +26,7 @@ from yaptracker.ui.line_actions import (
     edited_mark,
     translate_button,
 )
-from yaptracker.ui.quick_verdict import CLICK_NOT_DRAG
+from yaptracker.ui.quick_verdict import CLICK_NOT_DRAG, changed, keep_verdict
 
 # Yap-o-meter: yaps per match together.
 _LEVELS = [(1, "Silent type"), (3, "Casual yapper"), (8, "Certified yapper"),
@@ -151,7 +151,7 @@ def profile(player_id: int, on_back: Callable[[], None]) -> None:
     def pick(value: str) -> None:
         current = store.player(player_id).verdict
         new = None if value == current else value  # clicking it again takes it back
-        store.set_verdict(player_id, new)
+        keep_verdict(store, player_id, new)
         render_verdicts(new)
 
     def save_notes(e) -> None:
@@ -207,6 +207,7 @@ def _merge_dialog(player_id: int, name: str) -> None:
     def merge(target_id: int) -> None:
         before_merge(store.backup_to, paths.backup_dir())
         store.merge_players(player_id, target_id)
+        changed()  # their lines, and maybe their sticker, are the other one's now
         if runtime.players is not None:
             runtime.players.reload()
         client = ui.context.client  # before closing: a closed dialog deletes itself
