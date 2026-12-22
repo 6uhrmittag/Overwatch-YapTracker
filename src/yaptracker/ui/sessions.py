@@ -231,10 +231,13 @@ def _match_list(key: str, back, open_match, state: dict, redraw) -> None:
 def _day_video(key: str, redraw) -> None:
     """The day's loved matches as a video (#817): their chat in order, a card per match."""
     store = runtime.store
-    loved, chat, names = [], [], []
+    loved, chat, names, everything = [], [], [], []
     for number, match in enumerate(store.played_matches(key, _reading()), start=1):
-        lines = [m for m in store.messages(match.id) if m.channel != "system"]
-        if match.loved_at and lines:
+        if not match.loved_at:
+            continue
+        said = store.messages(match.id)
+        everything += said  # Hide names knows them all, also who isn't in the video
+        if lines := [m for m in said if m.channel != "system"]:
             loved.append(match)
             chat += lines
             names += [_card_name(match, number)] * len(lines)
@@ -245,7 +248,7 @@ def _day_video(key: str, redraw) -> None:
     most = VIDEO_LINES if one else DAY_LINES
     note = f"{len(chat)} lines on this day. The first {most} are in." if len(chat) > most else ""
     clip_dialog(chat[:most], loved[0].started_at if one else None,
-                matches=() if one else names[:most], note=note)  # fmt: skip
+                matches=() if one else names[:most], note=note, known=everything)  # fmt: skip
 
 
 def _card_name(match, number: int) -> str:

@@ -69,9 +69,10 @@ def _choices() -> dict:
 
 def clip_dialog(messages: list, started_at: float | None = 0.0,  # noqa: C901 - a page builder: its handlers need the page's elements (#311)
                 export: Callable | None = None, matches: Sequence[str] = (),
-                note: str = "") -> None:  # fmt: skip
+                note: str = "", known: Sequence = ()) -> None:  # fmt: skip
     """`matches`: for lines of several matches, the name of each line's match. `note`: a hint
-    under the heading."""
+    under the heading. `known`: messages not in the video whose names are hidden all the same
+    (`snap_lines`)."""
     state = {"hide": True, "crew": True, "pick": 0, "busy": False, "done": 0, "frames": 1,
              "drawn": 0, "failed": False, "hookpick": 0, "covered": {}, "unsure": False,
              "seen": None,  # the receipts in the preview on screen, and what they were made for
@@ -148,7 +149,8 @@ def clip_dialog(messages: list, started_at: float | None = 0.0,  # noqa: C901 - 
         """One video, or its parts when there are more lines than one clip shows: then the
         chosen length is what a part aims for (15 s: shorter parts, more of them). `receipts`:
         `read_receipts` for the preview, `seen_receipts` for the video."""
-        lines = snap_lines(messages, chosen["hide"], chosen["crew"], started_at)  # one a message
+        lines = snap_lines(messages, chosen["hide"], chosen["crew"], started_at,
+                           known)  # one a message  # fmt: skip
         bpm, seconds = chosen["bpm"], chosen["seconds"]
         logo, dark, art = pics
         times, target = [m.ts for m in messages], seconds or AUTO_PART
@@ -205,7 +207,7 @@ def clip_dialog(messages: list, started_at: float | None = 0.0,  # noqa: C901 - 
         look = made[0].style
         try:
             lines = hook_lines.for_clip(messages, chosen["hide"], chosen["crew"], started_at,
-                                        pics[2])  # fmt: skip
+                                        pics[2], known)  # fmt: skip
         except Exception:  # the hook's lines are a nicety: the text alone still says it
             log.exception("yap clip: no lines for the hook")
             lines = []

@@ -631,3 +631,39 @@ async def test_a_very_long_day_says_what_is_in(user: User, store, monkeypatch):
     await user.should_see("225 lines on this day. The first 200 are in.")
     hooked, *rest = await exported(user, monkeypatch)
     assert sum(len(clip.lines) for clip in (hooked.video, *rest)) == 200
+
+
+async def test_hide_names_knows_who_isnt_in_a_days_video(user: User, store, monkeypatch, tmp_path):
+    """A name only a left-out row or a line past the cap has isn't readable in a text."""
+    match, *_ = add_day(store, *[("hanaoka", None, True, 75)] * 3)
+    start = time.mktime((2026, 10, 1, 12, 0, 0, 0, 0, -1))
+
+    def add(at, channel, who, text, **more):
+        store.add_message(ts=start + at, channel=channel, text=text, speaker_raw=who,
+                          match_id=match, **more)  # fmt: skip
+
+    add(30, "system", "PixelPanda", "[PixelPanda] started playing Overwatch.")
+    add(31, "system", None, "You endorsed MoonPebble!")
+    add(32, "system", "tortillaTank", "[tortillaTank] started playing Overwatch.")
+    add(40, "match", "NoodleBonk", "gg PixelPanda and lateLlama, hi moonpebble")
+    add(41, "team", "tortillaTank", "tortillaTank here", role="me")
+    store.add_message(ts=start + 7200 + 900, channel="match", text="last", speaker_raw="lateLlama",
+                      match_id=match + 2)  # fmt: skip
+    config.save_clip_choices({"receipt": True})
+    asked = fake_receipts(monkeypatch, tmp_path)
+    await open_day(user)
+    user.find(marker="day-video").click()
+    await user.should_see("The first 200 are in.")
+    await user.should_see("This is part 1.", retries=600)
+    hooked, *rest = await exported(user, monkeypatch)
+    clips = [hooked.video, *rest]
+    lines = [line for clip in clips for line in clip.lines]
+    first, mine = lines[:2]
+    assert first.who == "Player 1" and mine.who == "tortillaTank"  # kept: my own name
+    assert first.text == "gg Player 5 and Player 4, hi Player 6"  # after the three who are shown
+    assert mine.text == "tortillaTank here"
+    assert {line.who for line in lines} == {"Player 1", "Player 2", "Player 3", "tortillaTank"}
+    drawn = " ".join(line.text for line in lines + [h.line for h in hooked.lines]).casefold()
+    assert not any(name in drawn for name in ("pixelpanda", "latellama", "moonpebble"))
+    assert [h.line for h in hooked.lines] == lines[:3]  # the hook says the same
+    assert [label for _, label in asked["covered"]] == [clip.lines[-1].who for clip in clips]

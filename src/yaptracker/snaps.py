@@ -7,6 +7,7 @@ order they first speak, in their lines and wherever their name shows up in the t
 
 import re
 import time
+from collections.abc import Sequence
 from dataclasses import asdict, dataclass, fields, replace
 from functools import cache
 from pathlib import Path
@@ -16,6 +17,7 @@ from PIL import Image, ImageDraw, ImageFont
 from yaptracker.glyphs import GLYPH, shown
 from yaptracker.parser import UNREADABLE
 from yaptracker.translate import PLAIN_NAMES, language
+from yaptracker.yapped import _NAMED
 
 MAX_LINES = 20
 SCALE = 2  # the PNG is drawn at twice the size, so it stays crisp on phones
@@ -129,8 +131,11 @@ def snap_lines(
     hide_names: bool = False,
     keep_crew: bool = False,
     started_at: float | None = 0.0,
+    known: Sequence = (),
 ) -> list[SnapLine]:
-    """Chat messages as they appear on the snap. `keep_crew`: me and my crew keep their names."""
+    """Chat messages as they appear on the snap. `keep_crew`: me and my crew keep their names.
+    `known`: more messages, not shown, whose names are hidden in the texts too (#817). They
+    get the numbers after everybody shown."""
     fake: dict[str, str] = {}  # hidden name (casefolded) -> what the snap shows
     numbered = 0
 
@@ -156,6 +161,17 @@ def snap_lines(
         who = "" if channel == "system" else alias(m.speaker_raw or "?", m.role)
         rows.append((channel, who, m.text, _when(getattr(m, "ts", None), started_at),
                      _translation(m)))  # fmt: skip
+    kept = {"you"}  # "... to you (Ana)" on the wheel; and who keeps their name
+    for m in known:  # who wrote first: they have a role, a name in a row of the game's hasn't
+        name = m.speaker_raw if m.channel != "system" else None
+        if name and alias(name, m.role) == name:
+            kept.add(name.casefold())
+    for m in known:
+        if m.channel == "system" or getattr(m, "hero", None):
+            found = [n.strip() for names in _NAMED.findall(m.text) for n in names]
+            for name in found + ([m.speaker_raw] if m.channel == "system" else []):
+                if name and name.casefold() not in kept:
+                    alias(name)
     lines = []
     for channel, who, text, when, translated in rows:
         for name in sorted(fake, key=len, reverse=True):  # "gg NoodleBonk" too, translated too
