@@ -509,6 +509,7 @@ def test_names_only_the_games_rows_hold_are_known_and_heroes_are_not(db):
     say(db, EVENING + 20, "gg wp Gluey switched to Ashe (was Sierra).", role=None, who="zappy")
     say(db, EVENING + 21, "Thanks! to Buddy (Ana) and to you (Ana)", role=None, who="zappy",
         hero="Mercy")  # fmt: skip
+    say(db, EVENING + 22, "hi", role=None, who="You")  # never a name
     conn = yapped.open_read_only(db.path)
     found = yapped.names(conn)
     conn.close()

@@ -305,7 +305,9 @@ def names(conn: sqlite3.Connection) -> set[str]:
         "SELECT channel, speaker_raw, hero, text FROM chat_messages "
         "WHERE channel = 'system' OR hero IS NOT NULL OR text LIKE '% switched to %'"
     ):
-        known.update(name.casefold() for name in row_names(_Row(*row)))
+        channel, speaker, hero, text = row
+        known.update(n.casefold() for n in row_names(_Row(channel, speaker, hero, text or "")))
+    known.discard("you")  # nobody: a speaker or alias read as "You" would drop every line with it
     return known
 
 
