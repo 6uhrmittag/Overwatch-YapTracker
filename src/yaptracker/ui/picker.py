@@ -1,7 +1,7 @@
 """Picking chat lines for a yap snap (#64, #155): in a match transcript and in search results.
 
-Click a line to add it or take it out again; shift-click takes every line between it and the
-one clicked before, up to the 20 a snap can hold. For a video (#790) up to 80, or with one
+Click a line to add it or take it out again; shift-click takes every line shown between it
+and the one clicked before, up to the 20 a snap can hold. For a video (#790) up to 80, or with one
 click all the chat the transcript shows (#857): what doesn't fit one video becomes parts.
 """
 

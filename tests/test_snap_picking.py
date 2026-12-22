@@ -120,6 +120,9 @@ async def test_a_stretch_takes_only_the_rows_shown(user: User, store, monkeypatc
     texts = snapped(monkeypatch)
     await open_transcript(user, match)
     user.find(marker="snap-start").click()
+    user.find(marker=f"line-{ids[1]}").click()  # a row of the game's, picked on its own
+    await user.should_see("1 of 20 picked")
+    user.find(marker=f"line-{ids[1]}").click()
     user.find(marker=f"line-{ids[0]}").click()
     user.find(marker=f"line-{ids[4]}").trigger("click", {"shiftKey": True})
     await user.should_see(f"{5 if callouts else 3} of 20 picked")
