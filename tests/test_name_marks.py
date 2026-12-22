@@ -248,8 +248,18 @@ async def test_a_sticker_from_the_card_marks_the_lines_shown(user: User, store, 
     await user.should_see("Set verdict: Nope?")
     user.find(marker="face-nope").click()
     await until(lambda: stickers(user) == BEFORE | NOPED)
+    await user.should_see("Open profile")  # the card stays open
     if where == "transcript":  # the underline and tint too
         await until(lambda: coloured(user) == colours | {"hello": "avoid"})
+
+
+async def open_profile_of(user: User, name: str) -> None:
+    """From their name in Live."""
+    await user.should_see("who dis")
+    user.find(content=f"{name}:").click()
+    await user.should_see("Quick note, Enter saves")
+    user.find(marker="who-profile").click()
+    await user.should_see("Your verdict")
 
 
 @pytest.mark.parametrize("where", ["live", "transcript"])
@@ -269,10 +279,7 @@ async def test_a_sticker_from_the_profile_marks_the_lines_shown(
     assert stickers(user) == BEFORE
     other = User(user.http_client)
     await other.open("/")
-    other.find(content="Pebble:").click()
-    await other.should_see("Quick note, Enter saves")
-    other.find(marker="who-profile").click()
-    await other.should_see("Your verdict")
+    await open_profile_of(other, "Pebble")
     other.find(marker="verdict-avoid").click()
     await until(lambda: stickers(user) == BEFORE | NOPED)
     other.find(marker="verdict-avoid").click()  # taken back
@@ -291,13 +298,11 @@ async def test_a_merge_marks_the_lines_shown(user: User, store, monkeypatch):
     assert stickers(user) == BEFORE
     other = User(user.http_client)
     await other.open("/")
-    other.find(content="Pebble:").click()
-    await other.should_see("Quick note, Enter saves")
-    other.find(marker="who-profile").click()
-    await other.should_see("Your verdict")
+    await open_profile_of(other, "Pebble")
     other.find(marker="merge").click()
     other.find(marker="merge-search").type("NoodleBonk")
     other.find(marker="merge-pick").click()
+    await other.should_see("Pebble \u2192 NoodleBonk?")
     other.find(marker="merge-ok").click()
     await until(lambda: stickers(user) == BEFORE | {"hello": "friend", ENDORSED: "friend"})
 
@@ -305,6 +310,6 @@ async def test_a_merge_marks_the_lines_shown(user: User, store, monkeypatch):
 def test_the_ui_gives_stickers_in_one_place():
     """A store.set_verdict of its own leaves the lines shown as they were (#854)."""
     ui = Path(shell.__file__).parent
-    calls = [f.name for f in ui.glob("*.py") for line in f.read_text(encoding="utf-8").splitlines()
-             if "store.set_verdict(" in line and not line.startswith("#")]  # fmt: skip
+    calls = [f.name for f in ui.rglob("*.py") for line in f.read_text(encoding="utf-8").splitlines()
+             if "store.set_verdict(" in line and not line.lstrip().startswith("#")]  # fmt: skip
     assert calls == ["quick_verdict.py"]
