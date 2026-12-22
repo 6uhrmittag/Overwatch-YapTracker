@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 from PIL import Image, ImageColor
 
-from yaptracker import bubbles
+from yaptracker import bubbles, game_lists
 from yaptracker.clip import FPS, HEIGHT, SAFE, WIDTH, Clip, _badge, plan
 from yaptracker.snaps import PRESETS, SnapLine, Style
 
@@ -596,3 +596,64 @@ def test_without_a_receipt_nothing_is_different():
         assert plain.boxes(frame) == none.boxes(frame)
     for (one, stays), (other, as_long) in zip(plain.runs(), none.runs(), strict=True):
         assert stays == as_long and one.tobytes() == other.tobytes()
+
+
+# Match cards (#817): a day's video says where each match starts.
+CARDS = {0: "Match 3 \u00b7 King's Row \u00b7 Victory", 4: "Match 5 \u00b7 Hanaoka"}
+
+
+@pytest.mark.parametrize("preset", ["night", "pastel"])
+@pytest.mark.parametrize("with_logo", [False, True], ids=["plain", "logo"])
+def test_match_cards_stay_inside_and_equal_states_are_equal_pictures(preset, with_logo):
+    clip = Clip(chat(7), PRESETS[preset][1], part=(1, 2), cards=CARDS, receipt=proof(),
+                logo=logo() if with_logo else None)  # fmt: skip
+    pictures: dict = {}
+    for frame in range(clip.frames):
+        assert all(inside(box) for box in clip.boxes(frame)), frame
+        picture = clip.image(frame)
+        assert outside_is_empty(clip, picture)
+        data = picture.tobytes()
+        assert pictures.setdefault(clip._state(frame), data) == data, frame
+
+
+def test_a_match_card_stands_before_its_matchs_first_line_on_a_beat_of_its_own():
+    clip = Clip(chat(7), part=(1, 2), cards=CARDS)
+    assert [n for n, unit in enumerate(clip._units) if unit.made is None] == [0, 5, 9]
+    assert len(clip.pops) == len(set(clip.pops)) == 10
+    card, last = clip._units[5].picture, clip._units[9].picture
+    accent = ImageColor.getrgb(clip.style.accent)
+    assert card.width == last.width and card.height < last.height  # quieter than "PART 2"
+    middle = card.height // 2
+    assert card.getpixel((20, middle))[:3] == ImageColor.getrgb(clip.style.card)
+    assert card.getpixel((2, middle))[:3] == accent == last.getpixel((20, 75))[:3]
+
+
+def test_the_punchline_and_its_receipt_stay_the_last_lines_with_cards():
+    clip = Clip(chat(5), cards=CARDS, receipt=proof())  # the second match has one line
+    pop = clip.pops[6]
+    assert flashed(clip) == list(range(pop - 9, pop))
+    full = clip._units[6].picture.width
+    assert width(clip, pop) == round(full * 0.8) and width(clip, pop + 8) == round(full * 1.08)
+    plain = Clip(chat(5))._units[4].picture
+    assert clip._units[6].picture.tobytes() == plain.tobytes()  # the big text
+
+
+def test_a_match_name_too_long_for_its_card_ends_in_dots():
+    def card(said):
+        return Clip(CHAT[:1], cards={0: said})._units[0].picture
+
+    longest = max(game_lists.lists()["maps"], key=len)
+    whole = f"Match 12 \u00b7 {longest} \u00b7 Victory"
+    assert card(whole).tobytes() != card(whole[:-1]).tobytes()  # every real one fits
+    endless = card("Match 3 \u00b7 " + "a very long place " * 9)
+    assert endless.size == card(whole).size
+    assert endless.tobytes() == card("Match 3 \u00b7 " + "a very long place " * 12).tobytes()
+
+
+def test_without_match_cards_nothing_changes():
+    for part in (None, (1, 2)):
+        plain, none = Clip(chat(4), part=part), Clip(chat(4), part=part, cards={})
+        assert (plain.pops, plain.frames) == (none.pops, none.frames)
+        assert plain.pops[:4] == plan(4 + plain.more, fast=not part)[0][:4]
+        for (one, stays), (other, as_long) in zip(plain.runs(), none.runs(), strict=True):
+            assert stays == as_long and one.tobytes() == other.tobytes()

@@ -5,7 +5,8 @@ Pure: times in, ranges of line indexes out. A part is as long as a clip of that 
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Hashable, Sequence
+from itertools import groupby
 
 from yaptracker import clip
 from yaptracker.snaps import MAX_LINES  # the most lines one clip shows (same name clip.py uses)
@@ -68,4 +69,29 @@ def split(times: Sequence[float], target: int = 30, bpm: int = 120) -> list[rang
         joined = len(parts[-2]) + len(parts[-1])
         if joined <= MAX_LINES and _seconds(joined, bpm) <= _SLACK * target:
             parts[-2:] = [range(parts[-2].start, parts[-1].stop)]
+    return parts
+
+
+def split_day(times: Sequence[float], matches: Sequence[Hashable], target: int = 30,
+              bpm: int = 120) -> list[range]:  # fmt: skip
+    """`split` for a day's matches (#817); `matches` says which match each line is from.
+
+    Each match is cut on its own, so no part runs over into the next match by accident; then
+    neighbours share a part while they fit one, with a match card for each match in it."""
+
+    def seconds(part: range) -> float:
+        return _seconds(len(part) + len({matches[i] for i in part}), bpm)
+
+    pieces: list[range] = []
+    for _, lines in groupby(range(len(times)), key=lambda i: matches[i]):
+        own = list(lines)
+        pieces += [range(own[0] + p.start, own[0] + p.stop)
+                   for p in split([times[i] for i in own], target, bpm)]  # fmt: skip
+    parts: list[range] = []
+    for piece in pieces:
+        joined = range(parts[-1].start, piece.stop) if parts else piece
+        if parts and len(joined) <= MAX_LINES and seconds(joined) <= target:
+            parts[-1] = joined
+        else:
+            parts.append(piece)
     return parts

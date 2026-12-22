@@ -505,3 +505,129 @@ async def test_the_receipt_the_preview_showed_is_in_the_video(
     asked["match"] = True
     assert (await made_clip(user, made)).receipt is asked["pictures"][0]
     assert asked["sources"] == 1  # the video didn't ask again
+
+
+# A whole day's loved matches (#817).
+
+
+def add_day(store, *matches):
+    """One day's matches: (map, outcome, loved, lines), an hour after each other."""
+    start = time.mktime((2026, 10, 1, 12, 0, 0, 0, 0, -1))
+    session = store.start_session(start)
+    made = []
+    for n, (place, outcome, loved, count) in enumerate(matches):
+        at = start + n * 3600
+        match = store.start_match(session, at, "heroselect", "push", place)
+        for i in range(count):
+            store.add_message(ts=at + 60 + i * 5, channel="match", text=f"m{n + 1} yap {i}",
+                              speaker_raw=("NoodleBonk", "gremlin.exe", "zappy")[(n + i) % 3],
+                              match_id=match)  # fmt: skip
+        store.end_match(match, at + 1800, outcome)
+        if loved:
+            store.set_loved(match, at + 1800)
+        made.append(match)
+    return made
+
+
+async def open_day(user):
+    await user.open("/")
+    user.find(marker="nav-sessions").click()
+    user.find(marker="day").click()
+    await user.should_see(marker="print-receipt")
+
+
+async def exported(user, monkeypatch) -> list:
+    """The videos the open dialog would write, part 1 with its hook."""
+    videos: list = []
+
+    def keep(clips, *args, **kwargs):
+        videos.extend(clips if isinstance(clips, list) else [clips])
+        raise VideoUnavailable("kept.")
+
+    monkeypatch.setattr(clip_dialog.clip_kit, "export_parts", keep)
+    monkeypatch.setattr(clip_dialog.clip_kit, "export", keep)
+    user.find(marker="clip-make").click()
+    await wait_for(lambda: videos, "the export")
+    await user.should_see("kept.", retries=300)
+    return videos
+
+
+async def test_a_day_without_a_loved_match_offers_no_video(user: User, store):
+    add_day(store, ("esperanca", "victory", False, 3), ("hanaoka", None, True, 0))
+    await open_day(user)
+    await user.should_not_see(marker="day-video")
+
+
+async def test_a_days_loved_matches_become_parts_with_match_cards(
+    user: User, store, monkeypatch, tmp_path
+):
+    matches = add_day(store, ("KING'S ROW", "victory", True, 1), ("hanaoka", "defeat", False, 4),
+                      ("esperanca", None, True, 24), (None, "draw", True, 9))  # fmt: skip
+    store.add_message(ts=time.mktime((2026, 10, 1, 12, 2, 0, 0, 0, -1)), channel="system",
+                      text="[zappy] left the game.", match_id=matches[0])  # fmt: skip
+    config.save_clip_choices({"receipt": True})
+    asked = fake_receipts(monkeypatch, tmp_path)
+    await open_day(user)
+    (day_button,) = user.find(marker="day-video").elements
+    assert "in parts" in day_button.props["title"]
+    user.find(marker="day-video").click()
+    await user.should_see("This is part 1.", retries=300)
+    await user.should_not_see(marker="clip-note")
+    hooked, *rest = await exported(user, monkeypatch)
+    clips = [hooked.video, *rest]
+    said = [line.text for clip in clips for line in clip.lines]
+    assert said == [f"m{m} yap {i}" for m, n in ((1, 1), (3, 24), (4, 9)) for i in range(n)]
+    names = {"m1": "Match 1 \u00b7 King's Row \u00b7 Victory", "m3": "Match 3 \u00b7 Esperanca",
+             "m4": "Match 4 \u00b7 Draw"}  # fmt: skip
+    for clip in clips:  # a card first, and wherever the match changes; nowhere else
+        texts = [line.text[:2] for line in clip.lines]
+        starts = [i for i, m in enumerate(texts) if i == 0 or m != texts[i - 1]]
+        assert clip._cards == {i: names[texts[i]] for i in starts}
+    assert sum(len(clip._cards) > 1 for clip in clips) >= 1 and len(clips) >= 2
+    assert [line.line.text for line in hooked.lines] == ["m1 yap 0"]  # no second match in it
+    who = {"NoodleBonk": "Player 1", "zappy": "Player 2", "gremlin.exe": "Player 3"}
+    speakers = [who[("NoodleBonk", "gremlin.exe", "zappy")[(m + i) % 3]]
+                for m, n in ((0, 1), (2, 24), (3, 9)) for i in range(n)]  # fmt: skip
+    assert [line.who for clip in clips for line in clip.lines] == speakers  # one numbering
+    assert [text for text, _ in asked["covered"]] == [clip.lines[-1].text for clip in clips]
+    assert all(clip.receipt is not None for clip in clips)
+
+
+async def test_two_short_matches_are_one_video_with_both_cards(user: User, store, monkeypatch):
+    add_day(store, ("hanaoka", None, True, 2), ("esperanca", None, True, 2))
+    await open_day(user)
+    user.find(marker="day-video").click()
+    (hooked,) = await exported(user, monkeypatch)
+    assert hooked.video.part is None and list(hooked.video._cards) == [0, 2]
+
+
+@pytest.mark.parametrize("count", [5, 90])
+async def test_one_loved_match_in_a_day_is_all_its_lines(user: User, store, monkeypatch, count):
+    _, match = add_day(store, ("hanaoka", None, False, 3), ("esperanca", None, True, count))
+    await open_day(user)
+    user.find(marker="day-video").click()
+    if count > 80:
+        await user.should_see("90 lines on this day. The first 80 are in.")
+    day = await exported(user, monkeypatch)
+    await open_day(user)
+    user.find(marker=f"match-{match}").click()
+    user.find(marker="video-start").click()
+    user.find(marker="snap-all").click()
+    user.find(marker="snap-make").click()
+    alone = await exported(user, monkeypatch)
+    assert len(day) == len(alone)
+    assert [v.text for v in (day[0], alone[0])] == [day[0].text] * 2
+    for one, other in zip([day[0].video, *day[1:]], [alone[0].video, *alone[1:]], strict=True):
+        assert (one.lines, one.part, one.pops, one.frames) == (
+            other.lines, other.part, other.pops, other.frames)  # fmt: skip
+        assert one._cards == other._cards == {}
+        assert one.cover().tobytes() == other.cover().tobytes()
+
+
+async def test_a_very_long_day_says_what_is_in(user: User, store, monkeypatch):
+    add_day(store, *[("hanaoka", None, True, 75)] * 3)
+    await open_day(user)
+    user.find(marker="day-video").click()
+    await user.should_see("225 lines on this day. The first 200 are in.")
+    hooked, *rest = await exported(user, monkeypatch)
+    assert sum(len(clip.lines) for clip in (hooked.video, *rest)) == 200
