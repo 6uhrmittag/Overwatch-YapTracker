@@ -667,3 +667,34 @@ async def test_hide_names_knows_who_isnt_in_a_days_video(user: User, store, monk
     assert not any(name in drawn for name in ("pixelpanda", "latellama", "moonpebble"))
     assert [h.line for h in hooked.lines] == lines[:3]  # the hook says the same
     assert [label for _, label in asked["covered"]] == [clip.lines[-1].who for clip in clips]
+
+
+@pytest.mark.parametrize("callouts", [False, True])
+async def test_a_days_video_has_callouts_only_when_the_chat_shows_them(
+    user: User, store, monkeypatch, callouts
+):
+    config.save_show_callouts(callouts)
+    match, wheel_only = add_day(store, ("hanaoka", None, True, 2), ("esperanca", None, True, 0))
+    start = time.mktime((2026, 10, 1, 12, 0, 0, 0, 0, -1))
+    for at, which, who, text in ((10, match, "lateLlama", "Hello!"),
+                                 (90, match, "NoodleBonk", "typed: hi lateLlama"),
+                                 (3700, wheel_only, "zappy", "Thanks!")):  # fmt: skip
+        hero = None if text.startswith("typed") else "Ana"
+        store.add_message(ts=start + at, channel="team", text=text, speaker_raw=who,
+                          match_id=which, hero=hero)  # fmt: skip
+    await open_day(user)
+    user.find(marker="day-video").click()
+    (hooked,) = await exported(user, monkeypatch)
+    said = [line.text for line in hooked.video.lines]
+    assert ("Hello!" in said) == ("Thanks!" in said) == callouts
+    assert len(hooked.video._cards) == (2 if callouts else 0)  # a match without chat: no card
+    (typed,) = [text for text in said if text.startswith("typed")]
+    assert "lateLlama" not in typed and "Player" in typed  # known all the same
+
+
+async def test_loved_matches_with_only_hidden_callouts_offer_no_video(user: User, store):
+    (match,) = add_day(store, ("hanaoka", None, True, 0))
+    store.add_message(ts=time.mktime((2026, 10, 1, 12, 1, 0, 0, 0, -1)), channel="team",
+                      text="Hello!", speaker_raw="zappy", match_id=match, hero="Ana")  # fmt: skip
+    await open_day(user)
+    await user.should_not_see(marker="day-video")

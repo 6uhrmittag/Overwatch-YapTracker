@@ -125,7 +125,8 @@ def test_a_days_parts_end_where_a_match_ends(counts, parts):
 
 @pytest.mark.parametrize("target", [15, 30])
 @pytest.mark.parametrize("bpm", [100, 120, 140])
-@pytest.mark.parametrize("counts", [(18, 18), (1,) * 30, (45, 3, 22, 1), (70, 60, 70)])
+@pytest.mark.parametrize("counts", [(18, 18), (20, 20), (14, 14), (1,) * 30, (45, 3, 22, 1),
+                                    (70, 60, 70)])  # fmt: skip
 def test_a_days_parts_have_every_line_once_and_hold_their_cards(counts, bpm, target):
     times, matches = _day(*counts)
     parts = split_day(times, matches, target, bpm)
@@ -133,9 +134,13 @@ def test_a_days_parts_have_every_line_once_and_hold_their_cards(counts, bpm, tar
     for p in parts:
         cards = len({matches[i] for i in p})
         assert len(p) <= MAX_LINES
-        assert _secs(len(p) + cards, bpm) <= 1.25 * target + 2 * 60 / bpm  # and one card
+        # as it plays: at a part's pace, with its match cards and the "Part 2" card
+        frames = clip.plan(len(p) + cards + 1, bpm, fast=False)[1]
+        assert frames / clip.FPS <= 1.25 * target
 
 
 @pytest.mark.parametrize("times", SAMPLES)
-def test_one_match_alone_is_cut_as_ever(times):
-    assert split_day(times, ["a"] * len(times)) == split(times)
+@pytest.mark.parametrize("target", [15, 30])
+def test_a_match_of_a_day_is_cut_with_its_card_counted(times, target):
+    for p in split_day(times, ["a"] * len(times), target):
+        assert clip.plan(len(p) + 2, fast=False)[1] / clip.FPS <= 1.25 * target

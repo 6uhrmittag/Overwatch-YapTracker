@@ -14,7 +14,7 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
 
-from yaptracker.glyphs import GLYPH, shown
+from yaptracker.glyphs import GLYPH, shown, unnamed
 from yaptracker.parser import UNREADABLE
 from yaptracker.translate import PLAIN_NAMES, language
 from yaptracker.yapped import _NAMED
@@ -167,11 +167,16 @@ def snap_lines(
         if name and alias(name, m.role) == name:
             kept.add(name.casefold())
     for m in known:
+        found: list[str] = []
         if m.channel == "system" or getattr(m, "hero", None):
-            found = [n.strip() for names in _NAMED.findall(m.text) for n in names]
-            for name in found + ([m.speaker_raw] if m.channel == "system" else []):
-                if name and name.casefold() not in kept:
-                    alias(name)
+            # an icon's tag is no name, nor is the hero in "Name switched to Ashe (was Sierra)."
+            said = unnamed(m.text).replace(" switched to ", " ")
+            found += [name for names in _NAMED.findall(said) for name in names]
+        if m.channel == "system":
+            found.append(m.speaker_raw or "")
+        for name in map(str.strip, found):
+            if name and name.casefold() not in kept:
+                alias(name)
     lines = []
     for channel, who, text, when, translated in rows:
         for name in sorted(fake, key=len, reverse=True):  # "gg NoodleBonk" too, translated too

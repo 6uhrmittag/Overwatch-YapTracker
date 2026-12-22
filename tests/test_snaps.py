@@ -203,3 +203,17 @@ def test_a_name_nobody_could_read_stays_a_question_mark_and_no_text_is_touched()
     chat = [line("match", "?", "she looks like a cartoon"), line("match", "NoodleBonk", "wtf ??")]
     shown = [(s.who, s.text) for s in snap_lines(chat, hide_names=True)]  # (#686)
     assert shown == [("?", "she looks like a cartoon"), ("Player 1", "wtf ??")]
+
+
+def test_names_of_messages_not_shown_are_hidden_but_heroes_and_icons_stay():
+    """#817: the rest of a day's chat is `known`: its names go, its other words don't."""
+    chat = [line("match", "NoodleBonk", "nice ashe gremlin.exe, gg [icon:heart] ana MoonPebble")]
+    switch = line("system", "gremlin.exe", "gremlin.exe switched to Ashe (was Sierra).")
+    icon = line("system", None, "[icon:heart] You have joined a group!")
+    wheel = line("team", "zappy", "Thanks! to MoonPebble (Ana): hi [icon:heart] to you (Ana) "
+                 "zappy switched to Ashe (was Mercy).")  # fmt: skip
+    wheel.hero = "Mercy"
+    (said,) = snap_lines(chat, True, known=[*chat, switch, icon, wheel])
+    assert said.text == "nice ashe Player 3, gg [icon:heart] ana Player 4"
+    assert snap_lines(chat, True)[0].text == chat[0].text  # without it: as ever
+    assert snap_lines(chat, known=[switch, wheel])[0].text == chat[0].text  # names shown

@@ -191,7 +191,8 @@ def _match_list(key: str, back, open_match, state: dict, redraw) -> None:
         ui.label(days.title(key)).classes("yt-h1")
         if any(m.yaps for _, block in blocks for m in block):  # something to print (#750)
             ui.element("div").classes("yt-grow")
-            if any(m.yaps and m.loved_at for _, block in blocks for m in block):  # (#817)
+            loved = (m for _, block in blocks for m in block if m.loved_at)
+            if any(_video_lines(store.messages(m.id)) for m in loved):  # (#817)
                 video = button("Make a video", lambda: _day_video(key, redraw), "quiet")
                 video.mark("day-video").props(f'title="{_VIDEO_HINT}"')
             printer = button("Print the receipt", lambda: receipt_dialog(
@@ -228,6 +229,13 @@ def _match_list(key: str, back, open_match, state: dict, redraw) -> None:
     backlog.follow(badges, backlog.badge)
 
 
+def _video_lines(messages: list) -> list:
+    """What a day's video takes of a match: the chat its transcript shows. No rows of the
+    game's, and comms-wheel callouts only with the Callouts switch on (#289)."""
+    callouts = config.show_callouts()
+    return [m for m in messages if m.channel != "system" and (callouts or not m.hero)]
+
+
 def _day_video(key: str, redraw) -> None:
     """The day's loved matches as a video (#817): their chat in order, a card per match."""
     store = runtime.store
@@ -237,7 +245,7 @@ def _day_video(key: str, redraw) -> None:
             continue
         said = store.messages(match.id)
         everything += said  # Hide names knows them all, also who isn't in the video
-        if lines := [m for m in said if m.channel != "system"]:
+        if lines := _video_lines(said):
             loved.append(match)
             chat += lines
             names += [_card_name(match, number)] * len(lines)
