@@ -1,6 +1,7 @@
 """Fix a misread chat line in place (#227): Enter saves, Esc cancels, "edited" mark, the OCR
 reading kept, search follows, a better reading doesn't undo it, and it becomes a sample."""
 
+import asyncio
 import json
 import time
 
@@ -162,3 +163,28 @@ async def test_a_better_reading_while_editing_doesnt_disturb_the_field(user: Use
     assert fields(user) == 1
     (field,) = user.find(marker="edit-field").elements
     assert field.value == "gl hf friends"  # what you typed stays
+
+
+async def test_a_line_hidden_behind_lives_back_leaves_the_feed(user: User, store, monkeypatch):
+    """#776: AI correction hides a fading line read once more (#691) in the store; Live kept
+    showing the row until its feed was built again."""
+    kept, hidden = live_with(store, monkeypatch, "honey is not vegan nooooo", "hor nooooooc")
+    await user.open("/")
+    await user.should_see("hor nooooooc")
+
+    def shown() -> list[str]:
+        lines = [e for e in user.find(marker="chat-line").elements if "yt-hidden" not in e.classes]
+        return sorted(e.content for line in lines for e in line.descendants()
+                      if "yt-line-text" in e.classes)  # fmt: skip
+
+    async def until(check, seconds: float = 10.0) -> None:
+        deadline = time.monotonic() + seconds
+        while not check():
+            assert time.monotonic() < deadline, f"timed out, shown: {shown()}"
+            await asyncio.sleep(0.05)
+
+    assert shown() == ["honey is not vegan nooooo", "hor nooooooc"]
+    store.delete_message(hidden, NOW + 5)  # the worker's thread, not a click
+    await until(lambda: shown() == ["honey is not vegan nooooo"])
+    store.restore_message(hidden)
+    await until(lambda: shown() == ["honey is not vegan nooooo", "hor nooooooc"])

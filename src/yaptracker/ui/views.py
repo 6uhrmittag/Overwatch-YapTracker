@@ -697,7 +697,19 @@ def _refresh_chat(chat: dict, lines, picker, who, count_callouts, clicked) -> No
             chat["last"] = (message, row)
             chat["dom"][f"c{row['line'].id}"] = message
             picker.add(message, row["line"])
+    _hide_gone(chat, {message.id for message in messages})
     who.show(match_id, messages)  # the yap count and who wrote (#752)
+
+
+def _hide_gone(chat: dict, live: set[int]) -> None:
+    """A line hidden behind Live's back (AI correction: a fading line read once more, #691)
+    leaves the feed with the next refresh, not only when it is built again (#776); and it is
+    back when its hiding is undone. A callout shown once with ×4 goes when all four are gone."""
+    for row in {id(r): r for r in chat["rows"].values()}.values():
+        gone = not any(message_id in live for message_id in row["ids"])
+        if gone != row.get("gone", False):
+            row["gone"] = gone
+            row["line"].classes(**{"add" if gone else "remove": "yt-hidden"})
 
 
 def _live_marks(chat: dict, match_id: int, messages: list) -> NameMarks:
