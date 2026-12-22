@@ -9,7 +9,7 @@ from nicegui.testing import User, user_simulation
 from yaptracker import config, runtime
 from yaptracker.snaps import snap_lines
 from yaptracker.store.repo import Store
-from yaptracker.ui import shell
+from yaptracker.ui import sessions, shell
 
 
 @pytest.fixture
@@ -75,3 +75,74 @@ async def test_pick_in_search_results_and_copy(user: User, store):
     await user.should_see("Copied: paste it into Discord or WhatsApp.")
     user.find(marker="snap-copy").trigger("click", "no")
     await user.should_see("Couldn't copy here, but Save PNG works.")
+
+
+def callout_evening(store):
+    """A typed line, a row of the game's, the same callout twice (one row, "x2"), a typed line."""
+    now = time.time()
+    session = store.start_session(now - 900)
+    match = store.start_match(session, now - 900, "heroselect", "UNRANKED", "OASIS")
+    said = [
+        ("match", "gl hf", "Pickle", None),
+        ("system", "[Pickle] started playing Overwatch.", "Pickle", None),
+        ("team", "Hello!", "Pickle", "Ana"),
+        ("team", "Hello!", "Pickle", "Ana"),
+        ("match", "gg", "Pickle", None),
+    ]
+    ids = [store.add_message(ts=now - 800 + n, channel=channel, text=text, speaker_raw=who,
+                             match_id=match, hero=hero)
+           for n, (channel, text, who, hero) in enumerate(said)]  # fmt: skip
+    return match, ids
+
+
+async def open_transcript(user, match):
+    config.save_setup_state("done")
+    await user.open("/")
+    user.find(marker="nav-sessions").click()
+    user.find(marker="day").click()
+    user.find(marker=f"match-{match}").click()
+
+
+def snapped(monkeypatch) -> list:
+    """The texts of the snap "Make the snap" asks for."""
+    texts: list = []
+    monkeypatch.setattr(
+        sessions, "snap_dialog", lambda chosen, *a: texts.extend(m.text for m in chosen)
+    )
+    return texts
+
+
+@pytest.mark.parametrize("callouts", [False, True])
+async def test_a_stretch_takes_only_the_rows_shown(user: User, store, monkeypatch, callouts):
+    """#863. The game's own rows are shown, so they stay in."""
+    config.save_show_callouts(callouts)
+    match, ids = callout_evening(store)
+    texts = snapped(monkeypatch)
+    await open_transcript(user, match)
+    user.find(marker="snap-start").click()
+    user.find(marker=f"line-{ids[0]}").click()
+    user.find(marker=f"line-{ids[4]}").trigger("click", {"shiftKey": True})
+    await user.should_see(f"{5 if callouts else 3} of 20 picked")
+    user.find(marker="snap-make").click()
+    assert len(texts) == (5 if callouts else 3)
+    assert ("Hello!" in texts) == callouts
+    assert any("started playing" in text for text in texts)
+
+
+async def test_switching_callouts_off_unpicks_them(user: User, store, monkeypatch):
+    config.save_show_callouts(True)
+    match, ids = callout_evening(store)
+    texts = snapped(monkeypatch)
+    await open_transcript(user, match)
+    user.find(marker="snap-start").click()
+    user.find(marker=f"line-{ids[0]}").click()
+    user.find(marker=f"line-{ids[4]}").trigger("click", {"shiftKey": True})
+    await user.should_see("5 of 20 picked")
+    user.find(marker="callouts-switch").click()
+    await user.should_see("3 of 20 picked")
+    (row,) = user.find(marker=f"line-{ids[2]}").elements
+    assert "yt-line--picked" not in row.classes
+    user.find(marker="callouts-switch").click()  # shown again, not picked again
+    await user.should_see("3 of 20 picked")
+    user.find(marker="snap-make").click()
+    assert len(texts) == 3 and "Hello!" not in texts

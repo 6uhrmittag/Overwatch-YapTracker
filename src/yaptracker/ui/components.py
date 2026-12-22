@@ -208,9 +208,12 @@ def count(n: int, one: str, many: str) -> str:
     return f"{n} {one if n == 1 else many}"
 
 
-def callout_toggle(feed: ui.element) -> Callable[[int], None]:
+def callout_toggle(
+    feed: ui.element, changed: Callable[[], None] | None = None
+) -> Callable[[int], None]:
     """The Callouts switch for a chat feed (#289): comms-wheel callouts hidden by default, the
-    choice remembered for Live and transcripts. Returns count(n) to say how many are hidden."""
+    choice remembered for Live and transcripts. `changed` is called after a flip. Returns
+    count(n) to say how many are hidden."""
     from yaptracker import config
 
     shown = {"on": config.show_callouts()}
@@ -229,6 +232,8 @@ def callout_toggle(feed: ui.element) -> Callable[[int], None]:
         config.save_show_callouts(on)
         feed.classes(**{"remove" if on else "add": "yt-hide-callouts"})
         say()
+        if changed is not None:
+            changed()
 
     def count(n: int) -> None:
         counted["n"] = n
