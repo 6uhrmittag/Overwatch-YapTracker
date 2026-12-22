@@ -355,12 +355,15 @@ def test_the_one_big_bubble_lands_like_a_punchline_under_the_number():
 
 
 @pytest.mark.parametrize("logo_size", [None, (1200, 623)], ids=["bare", "logo"])
-def test_a_long_play_of_the_year_keeps_its_end_at_the_usual_size(logo_size):
-    """Whole beats big: the bubble's text gets as small as any line's before it loses words."""
+def test_a_long_play_of_the_year_keeps_its_end(logo_size):
+    """Whole beats big: with room it is punchline size; under a logo the bubble's text gets
+    as small as any line's before it loses words."""
     logo = Image.new("RGBA", logo_size, MAGENTA) if logo_size else None
     hooked = yapped_hook(logo=logo)
-    (unit, _, _), whole = hooked._units[0], bubbled(PLAY.line, YAPPED_NIGHT, badge="26",
-                                                    colour=PLAY.colour)  # fmt: skip
+    (unit, _, _), whole = (
+        hooked._units[0],
+        bubbled(PLAY.line, YAPPED_NIGHT, badge="26", punchline=logo is None, colour=PLAY.colour),
+    )
     assert unit.picture.tobytes() == whole.picture.tobytes()
     left, top, right, bottom = unit.bubble
     assert unit.picture.getpixel((left + 2, (top + bottom) // 2)) == (255, 143, 199, 255)
