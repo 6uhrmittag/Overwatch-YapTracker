@@ -9,15 +9,15 @@ YAPPED's video goes to a public place with no switch for other players: their li
 never a name, and a line with a known name in its text is left out. My own name and my
 crew's follow the dialog's switch.
 
-`sources()` and `_covered()` are not the hook's any more: they make a line's real picture
-with every name covered (`line_cover.py`), kept for the optional receipt (#845).
+`sources()`, `_covered()` and `receipt()` are not the hook's: they make a line's real picture
+with every name covered (`line_cover.py`), for a yap clip's optional receipt (#845).
 """
 
 import logging
 import sqlite3
 import threading
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from PIL import Image
@@ -129,6 +129,37 @@ def _covered(src: Sources, cache: dict, line: tuple, label: str | None,
                 log.exception("hook: line picture %s not used", message_id)
             cache[key] = made
         return cache[key]  # type: ignore[no-any-return]
+
+
+def receipt(
+    messages: list,
+    hide: bool,
+    crew: bool,
+    started_at: float | None,
+    src: Sources | None,
+    cache: dict,
+) -> Image.Image | None:
+    """The real picture of a yap clip's punchline (its last message), names covered, or None:
+    no sources, not a typed line, or not safe to show for sure. `hide`, `crew`: the dialog's
+    switches. Other players are always hidden in a picture, also with Hide names off; my own
+    name and my crew's follow the switches. Blocks (two readings)."""
+    if src is None or not messages:
+        return None
+    keep = crew if hide else True  # may my own name and my crew's show?
+    try:
+        last = messages[-1]  # the clip's punchline, also when it has more lines than it shows
+        if last.channel == "system" or getattr(last, "hero", None) or not last.speaker_raw:
+            return None  # only "[Name]: text" can be covered; never another line's picture
+        kept = keep and last.role in ("me", "crew")
+        # what the clip's bubble calls this speaker with the others hidden
+        label = None if kept else snap_lines(messages, True, keep, started_at)[-1].who
+        # and mine as Settings spell them: the database may never have stored them that way
+        src = replace(src, names=src.names | src.own)
+        line = (last.id, last.ts, last.speaker_raw, last.text)
+        return _covered(src, cache, line, label, keep)
+    except Exception:  # a proof is a nicety: without it the clip is as it was
+        log.exception("yap clip: no receipt")
+        return None
 
 
 def for_clip(

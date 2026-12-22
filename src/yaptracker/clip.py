@@ -19,6 +19,7 @@ from functools import cached_property, lru_cache
 from PIL import Image, ImageDraw, ImageStat
 
 from yaptracker import bubbles, video_art
+from yaptracker.line_cover import CHIP
 from yaptracker.snaps import MAX_LINES, SnapLine, Style, _font, _mix, _runs
 
 WIDTH, HEIGHT, FPS = 1080, 1920, 30
@@ -41,6 +42,10 @@ LOGO_HIGH, LOGO_WIDE = 230, 440  # the box the user's logo (#833) is fitted into
 _LOGO_TOP, _LOGO_GAP = 8, 16  # above the logo (from the safe zone's top) and under it
 # frames: a line's pop, the punchline's, the hold at the end
 _POP, _PUNCH, _HOLD = bubbles.POP, bubbles.PUNCH, FPS
+# the receipt (#845): the real line picture, ~0.3 s before the punchline; under 4 frames: none
+_RECEIPT, _RECEIPT_MIN = 9, 4
+_RECEIPT_PAD, _RECEIPT_RADIUS, _RECEIPT_HIGH, _RECEIPT_GROW = 22, 20, 240, 3
+_RECEIPT_IN = (0.92, 0.97)  # its quick pop-in
 _LINE_MAX = 2 * FPS  # no line waits longer than this for the next one, at any tempo
 
 
@@ -237,10 +242,13 @@ class Clip(Frames):
         logo: Image.Image | None = None,
         art: Sequence[Image.Image | None] | None = None,
         logo_dark: Image.Image | None = None,
+        receipt: Image.Image | None = None,
     ) -> None:
         """`logo`, `logo_dark`, `art`: the user's own pictures (#833): the logo on the last
         picture (`picked_logo` says which), a hero's picture as its line's avatar (one entry
-        per line; a line without one gets a number or initials, never a face)."""
+        per line; a line without one gets a number or initials, never a face). `receipt`: the
+        punchline's real picture, names covered (`hook_lines.receipt`), flashed just before
+        its bubble pops."""
         if not lines:
             raise ValueError("a clip needs at least one line")
         # More than fit: the last line stays, it is the punchline.
@@ -264,6 +272,11 @@ class Clip(Frames):
             pops[-1] = max(pops[-1], pops[-2] + _PUNCH)
             self.pops = tuple(pops)
             self.frames = max(self.frames, pops[-1] + _POP + _HOLD)
+        last = len(self.lines) - 1  # the punchline; a part card comes after it
+        gap = self.pops[last] - (self.pops[last - 1] if last else 0)
+        flash = min(_RECEIPT, gap)
+        self.receipt = receipt if flash >= _RECEIPT_MIN else None
+        self._flash = range(self.pops[last] - flash, self.pops[last])  # the frames it shows
 
     @cached_property
     def _ground(self) -> Image.Image:
@@ -305,19 +318,62 @@ class Clip(Frames):
         frame it appears in; it counts until the pop is over and the stack has stopped moving,
         whichever takes longer. Equal states, equal pictures."""
         shown = sum(1 for pop in self.pops if pop <= frame)
+        extra = self._logo_on(frame) + self._receipt_on(frame)
         if not shown:
-            return (0, 0) + self._logo_on(frame)
+            return (0, 0) + extra
         newest = shown - 1
         steps = max(_PUNCH if newest == len(self.lines) - 1 else _POP, _EASE - 1)
-        return (shown, min(frame - self.pops[newest], steps)) + self._logo_on(frame)
+        return (shown, min(frame - self.pops[newest], steps)) + extra
 
     def _logo_on(self, frame: int) -> tuple[()] | tuple[bool]:
         """Part of the state with a logo: it comes with the hold at the end."""
         return () if self._logo is None else (frame >= self.frames - _HOLD,)
 
+    def _receipt_phase(self, frame: int) -> int | None:
+        """How many frames the receipt has been showing, or None: not in this frame."""
+        if self.receipt is None or frame not in self._flash:
+            return None
+        return frame - self._flash.start
+
+    def _receipt_on(self, frame: int) -> tuple[()] | tuple[tuple[str, int]]:
+        """Part of the state while the receipt shows: it counts until the stack has made
+        room and stands still."""
+        phase = self._receipt_phase(frame)
+        if phase is None:
+            return ()
+        return (("receipt", min(phase, self._making_room - 1)),)
+
+    @property
+    def _making_room(self) -> int:
+        """Frames the stack takes to move up for the receipt."""
+        return min(_EASE, len(self._flash))
+
+    @cached_property
+    def _receipt_card(self) -> tuple[Image.Image, tuple[int, int, int, int]]:
+        """The receipt on its dark card, and its box: centred, where the punchline's unit
+        will stand, so the bubble lands where the receipt was."""
+        assert self.receipt is not None
+        picture = self.receipt.convert("RGBA")
+        pad, area, last = _RECEIPT_PAD, self._area, len(self.lines) - 1
+        scale = min(_RECEIPT_GROW, (_UNIT_W - 2 * pad) / picture.width,
+                    _RECEIPT_HIGH / picture.height)  # fmt: skip
+        size = (max(1, int(picture.width * scale)), max(1, int(picture.height * scale)))
+        picture = picture.resize(size, Image.Resampling.LANCZOS)
+        ground = f"#{bytes(CHIP).hex()}"
+        edge = _mix(self.style.text, ground, 0.75)  # the ground is nearly as dark: a soft rim
+        card = bubbles.shape((size[0] + 2 * pad, size[1] + 2 * pad), _RECEIPT_RADIUS, ground, edge)
+        card.alpha_composite(picture, (pad, pad))
+        unit = self._units[last]
+        middle = area[1] + round(unit.top - self._scrolls[last]) + unit.picture.height // 2
+        left = (area[0] + area[2] - card.width) // 2
+        top = max(area[1], min(area[3] - card.height, middle - card.height // 2))
+        return card, (left, top, left + card.width, top + card.height)
+
     def _scroll(self, shown: int, step: int) -> float:
         """How far up the stack is, `step` frames after the newest of `shown` lines came."""
         newest = shown - 1
+        if self.receipt is not None and newest == len(self.lines) - 1:
+            return self._scrolls[newest]  # the stack made room while the receipt showed
         before = self._scrolls[newest - 1] if newest else self._scrolls[0]
         slide = min(1.0, (step + 1) / _EASE)  # it moves from the first frame on
         return before + (self._scrolls[newest] - before) * (1 - (1 - slide) ** 3)
@@ -331,6 +387,10 @@ class Clip(Frames):
             return []
         newest, last = shown - 1, len(self.lines) - 1
         scroll = self._scroll(shown, step)
+        phase = self._receipt_phase(frame)
+        if phase is not None:  # the lines move up first: the receipt's place is free
+            slide = min(1.0, (phase + 1) / self._making_room)
+            scroll += (self._scrolls[last] - scroll) * (1 - (1 - slide) ** 3)
         left = (self._area[2] - self._area[0] - _UNIT_W) // 2
         room = self._area[3] - self._area[1]
         placed = []
@@ -358,6 +418,8 @@ class Clip(Frames):
         for _, picture, x, y in self._placed(frame):
             found.append((area[0] + x, max(area[1], area[1] + y), area[0] + x + picture.width,
                           min(area[3], area[1] + y + picture.height)))  # fmt: skip
+        if self._receipt_phase(frame) is not None:
+            found.append(self._receipt_card[1])
         if self.style.wordmark or self.part:
             found.append(self._foot[1])
         if self._logo is not None and frame >= self.frames - _HOLD:
@@ -412,6 +474,12 @@ class Clip(Frames):
             edge = (here[0], here[1], here[2], here[1] + min(_VEIL, left))
             veil = _veil(edge[2] - edge[0], edge[3] - edge[1], round(8 * min(1.0, cut / _VEILED)))
             picture.paste(self._ground.crop(edge), edge[:2], veil)
+        phase = self._receipt_phase(frame)
+        if phase is not None:
+            card, box = self._receipt_card
+            size = _RECEIPT_IN[phase] if phase < len(_RECEIPT_IN) else 1.0
+            card, dx, dy = popped(card, size, phase)
+            picture.paste(card, (box[0] + dx, box[1] + dy), card)
         if self._logo is not None and frame >= self.frames - _HOLD:
             small, box = self._logo
             picture.paste(small, box[:2], small)
