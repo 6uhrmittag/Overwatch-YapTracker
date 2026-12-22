@@ -6,6 +6,8 @@ latter only with a crew. It starts ON every time; off,
 your crew's name is in the video. Other players never are (`yapped_clip.best_of`).
 It starts with a hook (#826): what this is in one line, and up to three chat lines of the
 year that somebody laughed at, as bubbles without anybody else's name (`hook_lines.for_year`).
+With a logo in the video-art folder there is a "Logo" switch too (#852), remembered with the
+clip dialog's.
 """
 
 import base64
@@ -13,6 +15,7 @@ import logging
 from collections.abc import Callable
 
 from nicegui import run, ui
+from PIL import Image
 
 from yaptracker import (
     clip_kit,
@@ -21,10 +24,11 @@ from yaptracker import (
     priority,
     runtime,
     tiktok,
+    video_art,
     yapped_ai,
     yapped_clip,
 )
-from yaptracker.clip import Frames
+from yaptracker.clip import LOGO_HIGH, LOGO_WIDE, Frames
 from yaptracker.clip_video import VideoUnavailable
 from yaptracker.hook import Hooked
 from yaptracker.ui import yapped_slides
@@ -45,19 +49,31 @@ def in_match() -> bool:
     return runtime.matches is not None and runtime.matches.running
 
 
-def clips(y: Yapped, x: Extras, hide: bool = True, parts: bool = False) -> list[YappedClip]:
+def own_logos(on: bool) -> tuple[Image.Image | None, Image.Image | None]:
+    """The user's logo, for dark and light grounds (#852), when the switch is on. Reads files:
+    from the worker only."""
+    files = (video_art.logo(), video_art.logo_dark()) if on else (None, None)
+    logo, dark = (video_art.boxed(p, LOGO_HIGH, LOGO_WIDE) if p else None for p in files)
+    return logo, dark
+
+
+def clips(y: Yapped, x: Extras, hide: bool = True, parts: bool = False,
+          logo: Image.Image | None = None,
+          logo_dark: Image.Image | None = None) -> list[YappedClip]:  # fmt: skip
     """The year's video: the 60 s best-of, or one part per chapter (#816). The encore is the
     kept one: nothing is asked of an AI here."""
     crew = x.crew if y.crew_typed and not hide else None
     encore = x.finale.encore if x.finale else yapped_ai.template(y)
     # the slides again, in the video's words: no chat lines, the crew's name only if it may show
     slides = yapped_slides.build(y, Extras(crew=crew) if crew else Extras())
+    own = {"logo": logo, "logo_dark": logo_dark}
     if not parts:
-        return [YappedClip(best_of(slides, y, encore, crew), y.year)]
+        return [YappedClip(best_of(slides, y, encore, crew), y.year, **own)]
     made = chapters(slides, y, encore, crew)
     if len(made) == 1:
-        return [YappedClip(made[0], y.year)]
-    return [YappedClip(scenes, y.year, (n, len(made))) for n, scenes in enumerate(made, 1)]
+        return [YappedClip(made[0], y.year, **own)]
+    return [YappedClip(scenes, y.year, (n, len(made)), **own)
+            for n, scenes in enumerate(made, 1)]  # fmt: skip
 
 
 def hooked(made: list[YappedClip], y: Yapped, crew_shown: bool, pick: int) -> list[Frames]:
@@ -68,7 +84,8 @@ def hooked(made: list[YappedClip], y: Yapped, crew_shown: bool, pick: int) -> li
         log.exception("YAPPED's video: no lines for the hook")
         lines = []
     text = tiktok.hook(tiktok.YAPPED, pick, y.year)
-    return [Hooked(made[0], text, lines), *made[1:]]
+    first = Hooked(made[0], text, lines, logo=made[0].logo, logo_dark=made[0].logo_dark)
+    return [first, *made[1:]]
 
 
 def clip(y: Yapped, x: Extras, hide: bool = True) -> YappedClip:
@@ -79,7 +96,8 @@ def clip(y: Yapped, x: Extras, hide: bool = True) -> YappedClip:
 def video_dialog(y: Yapped, x: Extras, export: Callable | None = None) -> None:  # noqa: C901 - a page builder: its handlers need the page's elements (#311)
     state = {"hide": True, "parts": False, "busy": False, "failed": False, "done": 0,
              "frames": 1, "drawn": 0, "pick": 0,
-             "hook": config.clip_choices().get("hook") is not False}  # fmt: skip
+             "hook": config.clip_choices().get("hook") is not False,
+             "logo": config.clip_choices().get("logo") is not False}  # fmt: skip
     in_parts = len(clips(y, x, parts=True))  # a thin year has one chapter: nothing to choose
     # At the page's top: made inside the slide, it would go when the show is closed or redrawn.
     with ui.context.client.layout:
@@ -94,6 +112,7 @@ def video_dialog(y: Yapped, x: Extras, export: Callable | None = None) -> None: 
                 ui.label("Your year in a minute, for TikTok, Reels and Shorts. No other "
                          "player's name is in it.").classes("yt-hint")  # fmt: skip
                 kinds = ui.element("div")
+                logos = ui.element("div")
                 hooks = ui.element("div")
                 hide_row = None
                 if y.crew_typed:
@@ -124,6 +143,16 @@ def video_dialog(y: Yapped, x: Extras, export: Callable | None = None) -> None: 
                     ui.label(label)
                 item.on("click", lambda parts=parts: choose("parts", parts))
 
+    def logo_row() -> None:
+        logos.clear()
+        if not (video_art.logo() or video_art.logo_dark()):
+            return
+        with logos, ui.element("div").classes("yt-switches"):
+            switch(
+                "Logo", state["logo"], lambda on: choose("logo", on),
+                hint="Your own logo in the hook, on every slide and at the end.",
+            ).mark("yapped-video-logo")  # fmt: skip
+
     def hook_row() -> None:
         hooks.clear()
         with hooks, ui.element("div").classes("yt-switches"):
@@ -149,12 +178,14 @@ def video_dialog(y: Yapped, x: Extras, export: Callable | None = None) -> None: 
             if hide_row is not None:
                 set_switch(hide_row, state["hide"])
             hook_row()  # its switch flipped on the screen: back to what is being made
+            logo_row()
             return
         state.update({key: value, "failed": False})
-        if key == "hook":
+        if key in ("hook", "logo"):
             saved = config.clip_choices()
-            config.save_clip_choices({**saved, "hook": bool(value)})
+            config.save_clip_choices({**saved, key: bool(value)})
         kind_row()
+        logo_row()
         hook_row()
         with body:
             ui.timer(0, draw, once=True)
@@ -174,7 +205,7 @@ def video_dialog(y: Yapped, x: Extras, export: Callable | None = None) -> None: 
 
         def work() -> tuple[bytes | None, str]:
             with priority.lowest_for_now():  # the game goes first
-                made = all_of(clips(y, x, hidden, parts), chosen)
+                made = all_of(clips(y, x, hidden, parts, *own_logos(chosen["logo"])), chosen)
                 length = f"{made[0].seconds:.0f} seconds."
                 if len(made) > 1:
                     longest = max(part.seconds for part in made)
@@ -216,7 +247,7 @@ def video_dialog(y: Yapped, x: Extras, export: Callable | None = None) -> None: 
 
         def work():
             with priority.lowest_for_now():
-                wanted = all_of(clips(y, x, hidden, parts), chosen)
+                wanted = all_of(clips(y, x, hidden, parts, *own_logos(chosen["logo"])), chosen)
                 state["frames"] = sum(part.frames for part in wanted)
                 heard = {"progress": lambda n: state.update(done=n)}
                 if len(wanted) > 1:
@@ -244,10 +275,23 @@ def video_dialog(y: Yapped, x: Extras, export: Callable | None = None) -> None: 
         with body:
             done_screen(kit)
 
+    def art_changed() -> None:
+        """A logo put into the folder while the dialog is open: the switch and the preview
+        show it, as in the clip dialog."""
+        now = video_art.listing()
+        if now != state["art"] and not state["busy"]:
+            state["art"] = now
+            logo_row()
+            with body:
+                ui.timer(0, draw, once=True)
+
+    state["art"] = video_art.listing()
     with body:
         ui.timer(0.2, tell)
+        ui.timer(2.0, art_changed)
         ui.timer(0, draw, once=True)
     kind_row()
+    logo_row()
     hook_row()
 
     def closed() -> None:

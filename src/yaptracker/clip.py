@@ -63,12 +63,23 @@ def picked_logo(
     """Which of the user's logos goes on this ground, placed (#840): `logo_dark` where the ground
     behind the logo box is light, else `logo`; with only one of them, that one. None without one.
     `ground`: the whole picture as rendered, before anything stands on the logo's place."""
-    chosen: Image.Image | None = logo or logo_dark
-    if logo is not None and logo_dark is not None:
-        left, top = (SAFE[0] + SAFE[2] - LOGO_WIDE) // 2, SAFE[1] + _LOGO_TOP
-        behind = ground.crop((left, top, left + LOGO_WIDE, top + LOGO_HIGH)).convert("L")
-        chosen = logo_dark if ImageStat.Stat(behind).mean[0] / 255 > 0.5 else logo
+    left, top = (SAFE[0] + SAFE[2] - LOGO_WIDE) // 2, SAFE[1] + _LOGO_TOP
+    chosen = logo_for(logo, logo_dark, ground, (left, top, left + LOGO_WIDE, top + LOGO_HIGH))
     return None if chosen is None else placed_logo(chosen)
+
+
+def logo_for(
+    logo: Image.Image | None,
+    logo_dark: Image.Image | None,
+    ground: Image.Image,
+    behind: tuple[int, int, int, int],
+) -> Image.Image | None:
+    """`logo_dark` where the ground in `behind` is light (mean luminance over 0.5), else
+    `logo`; with only one of them, that one."""
+    if logo is None or logo_dark is None:
+        return logo or logo_dark
+    light = ImageStat.Stat(ground.crop(behind).convert("L")).mean[0] / 255 > 0.5
+    return logo_dark if light else logo
 
 
 def below_logo(box: tuple[int, int, int, int]) -> int:
