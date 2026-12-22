@@ -232,8 +232,9 @@ def _match_list(key: str, back, open_match, state: dict, redraw) -> None:
 
 
 def _video_lines(messages: list) -> list:
-    """What a day's video takes of a match: the chat its transcript shows. No rows of the
-    game's, and comms-wheel callouts only with the Callouts switch on (#289)."""
+    """What a video takes of a match (a day's, or "All lines"): the chat its transcript
+    shows. No rows of the game's, and comms-wheel callouts only with the Callouts switch
+    on (#289)."""
     callouts = config.show_callouts()
     return [m for m in messages if m.channel != "system" and (callouts or not m.hero)]
 
@@ -359,6 +360,9 @@ def _transcript(match, number: int, back, line_id: int | None = None,
         mode = f" \u00b7 {match_queue(match)}" if match.mode else ""
         snap_dialog(chosen, f"{_title(match, number)}{mode} \u00b7 {day}", match.started_at)
 
+    def open_video(chosen: list) -> None:  # Hide names knows the hidden rows too (#857)
+        clip_dialog(chosen, match.started_at, known=store.messages(match.id) if store else chosen)
+
     def loved_changed() -> None:  # a video is offered on loved matches (#789)
         picker.allow_video(store is not None and store.loved(match.id))
         hearted()
@@ -380,7 +384,7 @@ def _transcript(match, number: int, back, line_id: int | None = None,
         again = button("Read again, best quality", lambda: read_again(), "quiet")
         again.mark("read-again").props(f'title="{AGAIN_HINT}"')
         picker.start_button()
-        picker.video_button(lambda chosen: clip_dialog(chosen, match.started_at)).props(
+        picker.video_button(open_video, _video_lines).props(
             'title="Pick lines of this loved match for a vertical video (TikTok, Reels, Shorts)."'
         )
         picker.allow_video(bool(match.loved_at))

@@ -511,6 +511,19 @@ async def test_the_receipt_the_preview_showed_is_in_the_video(
 # A whole day's loved matches (#817).
 
 
+def add_hidden_rows(store, match, hour=0):
+    """Rows the transcript hides or a video leaves out (#857): a row of the game's and a
+    callout, plus a typed line that mentions the name only the game's row has."""
+    start = time.mktime((2026, 10, 1, 12 + hour, 0, 0, 0, 0, -1))
+    for at, channel, who, text, hero in (
+        (10, "system", "PixelPanda", "[PixelPanda] started playing Overwatch.", None),
+        (20, "team", "lateLlama", "Hello!", "Ana"),
+        (30, "match", "NoodleBonk", "gg PixelPanda", None),
+    ):
+        store.add_message(ts=start + at, channel=channel, text=text, speaker_raw=who,
+                          match_id=match, hero=hero)  # fmt: skip
+
+
 def add_day(store, *matches):
     """One day's matches: (map, outcome, loved, lines), an hour after each other."""
     start = time.mktime((2026, 10, 1, 12, 0, 0, 0, 0, -1))
@@ -602,14 +615,21 @@ async def test_two_short_matches_are_one_video_with_both_cards(user: User, store
     assert hooked.video.part is None and list(hooked.video._cards) == [0, 2]
 
 
+@pytest.mark.parametrize("callouts", [False, True])
 @pytest.mark.parametrize("count", [5, 90])
-async def test_one_loved_match_in_a_day_is_all_its_lines(user: User, store, monkeypatch, count):
+async def test_one_loved_match_in_a_day_is_all_its_lines(
+    user: User, store, monkeypatch, count, callouts
+):
+    config.save_show_callouts(callouts)
     _, match = add_day(store, ("hanaoka", None, False, 3), ("esperanca", None, True, count))
+    add_hidden_rows(store, match, hour=1)
     await open_day(user)
     user.find(marker="day-video").click()
     if count > 80:
-        await user.should_see("90 lines on this day. The first 80 are in.")
+        taken = count + 1 + callouts  # with the typed line, and the callout when shown
+        await user.should_see(f"{taken} lines on this day. The first 80 are in.")
     day = await exported(user, monkeypatch)
+    assert any("gg Player" in line.text for line in day[0].video.lines)  # the hidden name
     await open_day(user)
     user.find(marker=f"match-{match}").click()
     user.find(marker="video-start").click()
@@ -701,3 +721,28 @@ async def test_loved_matches_with_only_hidden_callouts_offer_no_video(user: User
                       text="Hello!", speaker_raw="zappy", match_id=match, hero="Ana")  # fmt: skip
     await open_day(user)
     await user.should_not_see(marker="day-video")
+
+
+@pytest.mark.parametrize("callouts", [False, True])
+@pytest.mark.parametrize("flipped", [False, True])
+async def test_all_lines_takes_what_the_transcript_shows(
+    user: User, store, monkeypatch, callouts, flipped
+):
+    """#857. `flipped`: the switch is changed in the open transcript, which redraws nothing."""
+    config.save_show_callouts(callouts != flipped)
+    (match,) = add_day(store, ("hanaoka", None, True, 2))
+    add_hidden_rows(store, match)
+    await open_day(user)
+    user.find(marker=f"match-{match}").click()
+    if flipped:
+        user.find(marker="callouts-switch").click()
+    user.find(marker="video-start").click()
+    user.find(marker="snap-all").click()
+    await user.should_see(f"{4 if callouts else 3} of 80 picked")
+    user.find(marker="snap-make").click()
+    (hooked,) = await exported(user, monkeypatch)
+    said = [line.text for line in hooked.video.lines]
+    assert ("Hello!" in said) == callouts
+    assert not any("started playing" in text for text in said)
+    (mention,) = [text for text in said if text.startswith("gg ")]
+    assert mention.startswith("gg Player ")  # named only in a row that isn't in the video
