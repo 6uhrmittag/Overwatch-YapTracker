@@ -4,6 +4,12 @@ What changed in YapTracker, newest first, in plain words. Every merge is a pre-r
 
 ## v1.4: on the way to v1.4.0
 
+### 2026-12-22 · A steadier test for the YAPPED video (#870)
+- Behind the scenes: a test of the YAPPED video no longer fails now and then when another test is still drawing in the background.
+
+### 2026-12-22 · A group leader's name stays covered in a real line (#858)
+- "Show the real line" now also covers names that only the game's own chat rows hold, like a group leader's, when your video is made from one match or picked lines.
+
 ### 2026-12-22 · Shift-click leaves hidden callouts alone (#863)
 - Picking lines in a match takes only what you see: shift-click skips hidden callouts, and switching Callouts off un-picks them.
 
