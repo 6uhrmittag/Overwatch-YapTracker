@@ -2,6 +2,7 @@
 
 import time
 from dataclasses import replace
+from types import SimpleNamespace
 
 import pytest
 
@@ -492,3 +493,47 @@ def test_win_rate_slide_needs_both_buckets():
     assert "win_vs_yap" in yapped.slides(year(**enough))
     assert "win_vs_yap" not in yapped.slides(year(**{**enough, "chatty": (14, 5)}))
     assert "win_vs_yap" not in yapped.slides(year(**{**enough, "decided_matches": 39}))
+
+
+def test_names_only_the_games_rows_hold_are_known_and_heroes_are_not(db):
+    """#858: the reader is the snaps' one, so no kind of row is missed here."""
+    rows = [
+        "LeaderGuy's group wants to stay as a team",
+        "CurlyGuy\u2019s group wants to stay as a team.",
+        "You endorsed NoBang",
+        "SwitchRow switched to Ashe (was Sierra).",
+        "[icon:heart] You have joined a group!",
+    ]
+    for at, row in enumerate(rows):
+        say(db, EVENING + at, row, role=None, who=None, channel="system")
+    # typed, so not read: it would make "i" a name everywhere
+    say(db, EVENING + 20, "lol i switched to Ana (was Mercy)", role=None, who="zappy")
+    say(db, EVENING + 21, "Thanks! to Buddy (Ana) and to you (Ana)", role=None, who="zappy",
+        hero="Mercy")  # fmt: skip
+    say(db, EVENING + 22, "hi", role=None, who="You")  # never a name
+    conn = yapped.open_read_only(db.path)
+    found = yapped.names(conn)
+    conn.close()
+    assert {"leaderguy", "curlyguy", "nobang", "switchrow", "buddy", "zappy"} == found
+
+
+def test_junk_read_after_an_endorsement_is_not_part_of_the_name():
+    """ "You endorsed NoodleBonk! 0": the name is known, junk after the "!" is no name (#858)."""
+    row = SimpleNamespace(channel="system", speaker_raw=None, hero=None,
+                          text="You endorsed NoodleBonk! 0")  # fmt: skip
+    assert yapped.row_names(row) == ["NoodleBonk"]
+    lost = SimpleNamespace(channel="system", speaker_raw=None, hero=None,
+                           text="You endorsed NoodleBonk")  # fmt: skip
+    assert yapped.row_names(lost) == ["NoodleBonk"]
+
+
+@pytest.mark.parametrize("text,names", [
+    ("\u25c7 LeaderGuy's group wants to stay as a team", ["LeaderGuy"]),
+    ("*LeaderGuy's group wants to stay as a team", ["LeaderGuy"]),
+    ("You endorsed NoodleBonk 0", ["NoodleBonk"]),
+    ("You endorsed \u25c7 NoodleBonk!", ["NoodleBonk"]),
+    ("You endorsed \u25c7", []),
+])  # fmt: skip
+def test_marks_and_specks_around_a_name_are_not_part_of_it(text, names):
+    row = SimpleNamespace(channel="system", speaker_raw=None, hero=None, text=text)  # (#858)
+    assert yapped.row_names(row) == names
