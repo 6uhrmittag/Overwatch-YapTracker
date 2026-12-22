@@ -111,6 +111,19 @@ def set_kind(holder: dict, kind: str | None) -> None:
                     f'aria-hidden="true">{VERDICTS[kind][1]}</svg>', sanitize=False)  # fmt: skip
 
 
+def update_mark(row: dict, marks: NameMarks) -> None:
+    """The mark of a chat line already shown, as `marks` sees its player now (#758): changed,
+    hidden, or made for somebody who had none when the line was drawn."""
+    if row["mark"]:
+        set_kind(row["mark"], marks.kind(row["mark"]["pid"]))
+    elif marks.player(row["message"]) is not None:
+        with row["body"]:
+            row["mark"] = marks.add(row["message"])
+        at_end = system_name(row["message"])[1]  # where chat_line puts it
+        after_text = row["body"].default_slot.children.index(row["text"]) + 1
+        row["mark"]["el"].move(target_index=after_text if at_end else 0)
+
+
 def open_card(holder: dict, on_open: Callable[[int], None] | None = None) -> None:
     """The familiar-face card as a popover under the mark (#518); made on the click."""
     card = card_for(runtime.store, holder["pid"], holder["match"])
