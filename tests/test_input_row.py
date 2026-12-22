@@ -6,7 +6,7 @@ import pytest
 
 from yaptracker.capture.source import Region
 from yaptracker.matches import MatchTracker
-from yaptracker.ocr.engine import OcrLine
+from yaptracker.ocr.engine import OcrLine, _Word, group_lines
 from yaptracker.parser import parse
 from yaptracker.pause import Pause
 from yaptracker.reader import ChatReader
@@ -70,6 +70,28 @@ def test_what_you_type_is_not_stored_wherever_the_field_stands(tmp_path, box, ty
     said = line("[Pickle]: hi", top - 2 * row, x, row)
     prompt = line(typed, top + (tall - row) // 2, x, row)
     assert stored(tmp_path, (image, [said, prompt])) == [("Pickle", "hi")]
+
+
+@pytest.mark.parametrize("box", BOXES)
+@pytest.mark.parametrize("prompt", ["[Match]", "[Mateh]", "Match]"])
+@pytest.mark.parametrize("typed", ["hi: there", "[hi]: there", "[hi: there"])
+@pytest.mark.parametrize("off", [-0.7, -0.4, -0.1, 0, 0.1, 0.4, 0.55, 0.7])
+def test_typed_text_read_as_a_box_beside_its_prompt_is_no_message(box, prompt, typed, off):
+    """OCR's boxes of one row: joined when they stand level (0.12 rows apart at most in real
+    frames), and told by the prompt beside it when they don't."""
+    _, _, x, row, top, _ = box
+    words = [_Word("[Pickle]: hi", 0.99, x, top - 2 * row, 200, row),
+             _Word(prompt, 0.99, x, top + 10, 80, row),
+             _Word(typed, 0.99, x + 125, top + 10 + off * row, 150, row)]  # fmt: skip
+    first, *field = parse(group_lines(words))
+    assert (first.kind, first.speaker) == ("message", "Pickle")
+    assert field and all(line.kind == "input" and line.speaker is None for line in field)
+
+
+def test_a_chat_row_right_above_the_prompt_is_still_said():
+    """One row up is another line, also when it starts further right than the prompt."""
+    said, prompt = parse([line("[Pickle]: hi", 326, x=70), line("[Match]", 350)])
+    assert (said.kind, said.speaker, prompt.kind) == ("message", "Pickle", "input")
 
 
 @pytest.mark.parametrize("box", BOXES)
