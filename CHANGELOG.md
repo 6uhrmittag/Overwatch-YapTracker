@@ -4,6 +4,12 @@ What changed in YapTracker, newest first, in plain words. Every merge is a pre-r
 
 ## v1.4: on the way to v1.4.0
 
+### 2026-12-22 · Shift-click leaves hidden callouts alone (#863)
+- Picking lines in a match takes only what you see: shift-click skips hidden callouts, and switching Callouts off un-picks them.
+
+### 2026-12-22 · A line hidden by AI correction leaves Live right away (#776)
+- When AI correction hides a fading line that was read once more as nonsense, Live drops the row within a second instead of showing it until the feed is rebuilt.
+
 ### 2026-12-22 · A sticker from the card or profile shows right away (#854)
 - Set a sticker on the "Look who's back!" card or on a profile: their lines already on screen get the mark at once.
 
