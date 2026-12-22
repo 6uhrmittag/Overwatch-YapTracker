@@ -153,6 +153,8 @@ async def test_a_sticker_from_the_name_menu_marks_the_lines_shown(
     config.save_setup_state("done")
     config.save_identity([], ["Void"])
     tracker, now, _ = evening(store)
+    kettle = "You endorsed Kettle!"  # no mark when drawn: made later, at the line's end
+    store.add_message(ts=120.0, channel="system", text=kettle, match_id=now)
     monkeypatch.setattr(runtime, "store", store)
     monkeypatch.setattr(runtime, "matches", tracker)
     await user.open("/")
@@ -162,7 +164,8 @@ async def test_a_sticker_from_the_name_menu_marks_the_lines_shown(
     assert stickers(user) == BEFORE  # Kettle is new tonight: nothing
     colours = coloured(user)
     shown = set(user.find(marker="chat-line").elements)
-    for name, lines, was in (("Kettle", ["who dis"], None), ("Pebble", ["hello", ENDORSED], MET)):
+    cases = (("Kettle", ["who dis", kettle], None), ("Pebble", ["hello", ENDORSED], MET))
+    for name, lines, was in cases:
         user.find(content=f"{name}:").click()
         await user.should_see("Quick note, Enter saves")
         user.find(marker="quick-fun").click()
@@ -177,7 +180,7 @@ async def test_a_sticker_from_the_name_menu_marks_the_lines_shown(
             if text.content in lines:
                 parts = text.parent_slot.children
                 at = next(n for n, e in enumerate(parts) if "name-mark" in e._markers)
-                assert at == (parts.index(text) + 1 if text.content == ENDORSED else 0)
+                assert at == (parts.index(text) + 1 if "endorsed" in text.content else 0)
         user.find(marker="undo").click()
         back = BEFORE if was else {k: v for k, v in BEFORE.items() if k not in lines}
         await until(lambda back=back: stickers(user) == back)
