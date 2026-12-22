@@ -35,6 +35,9 @@ from yaptracker.yapped_share import ACCENT, _font
 Read = Callable[[np.ndarray], list[CharLine]]  # a BGR picture in, its texts out
 SAME = 85  # the covered picture read again: this close (0-100) to what should be left
 CHIP = (20, 23, 31)  # the label's ground and a covered name's box
+# How far (in usual letters) a box may stand from its letter where a name is to be covered:
+# a name's box reaches one letter past its boxes, and from about 1.3 a letter of it shows.
+DRIFT = 0.8
 _REPORT = re.compile(r"\[Report\]\s*$")
 _SPACES = re.compile(r"\s+")
 
@@ -113,14 +116,13 @@ def _letters(picture: np.ndarray, band: tuple, own: list[Region]) -> np.ndarray:
     return _off(row, colour) < near
 
 
-def _text_start(
+def _colon(
     ink: np.ndarray, colon: Region, wide: int, icon_first: bool, icons_only: bool
-) -> int | None:
-    """Where the first row is cut after "[Name]:", or None when that isn't sure. Read from the
-    pixels of the letters' colour: a tall "]", then two small dots one above the other (near
-    the colon's box), then a clear space. The cut is in that space, close to the colon, so
-    an icon that starts the text stays. `icon_first`: the text starts with one, so the next
-    letter may be far; `icons_only`: it has no letter at all."""
+) -> tuple[int, int, int] | None:
+    """The speaker's colon in the pixels of the letters' colour, as (start, end past it, the
+    space behind it): a tall "]", then two small dots one above the other (near the colon's
+    box), then a clear space. None when it isn't sure. `icon_first`: the text starts with
+    an icon, so the next letter may be far; `icons_only`: it has no letter at all."""
     high = len(ink)
     found = _spans(ink.any(axis=0))
     for number in range(1, len(found)):
@@ -139,8 +141,33 @@ def _text_start(
             and gap >= 0.35 * wide
             and (icons_only or (after is not None and (icon_first or gap <= 2 * wide)))
         ):
-            return end + max(1, min(gap // 2, round(0.3 * wide)))
+            return start, end, gap
     return None
+
+
+def _text_start(
+    ink: np.ndarray, colon: Region, wide: int, icon_first: bool, icons_only: bool
+) -> int | None:
+    """Where the first row is cut after "[Name]:", or None when that isn't sure. The cut is
+    in the space behind the colon, close to it, so an icon that starts the text stays."""
+    found = _colon(ink, colon, wide, icon_first, icons_only)
+    if found is None:
+        return None
+    _, end, gap = found
+    return end + max(1, min(gap // 2, round(0.3 * wide)))
+
+
+def _on_a_word(filled: np.ndarray, x0: int, x1: int, wide: int) -> bool:
+    """Do these boxes' edges stand where a word of the pixels starts and ends? A word ends
+    where a space's worth of columns has no ink."""
+    words: list[list[int]] = []
+    for start, end in _spans(filled):
+        if words and start - words[-1][1] < max(6, round(0.5 * wide)):
+            words[-1][1] = end
+        else:
+            words.append([start, end])
+    off = DRIFT * wide
+    return any(abs(start - x0) <= off and abs(end - x1) <= off for start, end in words)
 
 
 def _light(picture: np.ndarray, band: tuple, own: list[Region]) -> int:
@@ -269,6 +296,10 @@ def cover(  # noqa: C901, PLR0912, PLR0915 - one pass, top to bottom
             min(picture.shape[1], max(region.x + region.width for region in own) + wide // 2),
         ))  # fmt: skip
 
+    margins = [max(r.height for r in own) // 8 for own in letters]  # above and below a row
+    for number in range(1, len(bands)):
+        if bands[number - 1][1] - bands[number][0] > margins[number - 1] + margins[number]:
+            return None  # the boxes of two rows overlap: what is whose isn't sure
     if not _wrapped(picture, letters, bands, wide):
         return None
     icons = len(stored.rstrip()) - len(stored.rstrip().rstrip(GLYPH + " "))
@@ -286,26 +317,63 @@ def cover(  # noqa: C901, PLR0912, PLR0915 - one pass, top to bottom
     image = Image.fromarray(np.ascontiguousarray(picture[:, :, ::-1]))
     draw = ImageDraw.Draw(image)
     gone: set[int] = set()  # the letters read that are no longer to be seen
-    named = [  # each hidden name in the text: the letters read that are its own
-        [at[index] for index in range(*match.span()) if index in at]
-        for name in hidden
-        for match in _named(name).finditer(stored, colon_at + 1)
-    ]
-    gone.update(index for span in named for index in span)
-    covered = set(gone)
-    for number, (top, bottom, _, _) in enumerate(bands):
-        boxes = [
-            (min(r.x for r in own), max(r.x + r.width for r in own))
-            for span in named
-            if (own := [chars[i][1] for i in span if chars[i][2] == number])
+    matches = [m for name in hidden for m in _named(name).finditer(stored, colon_at + 1)]
+    named = [[at[index] for index in range(*m.span()) if index in at] for m in matches]
+    covered = {index for span in named for index in span}
+    gone.update(covered)
+
+    # The colon in the pixels, by the letters of "]:" and what follows, not a name's (they
+    # may have another colour): where the first row is cut, and how far the boxes stand
+    # from their letters.
+    after_colon = None  # where the first row's text starts
+    if label is not None or covered:
+        top, bottom, _, right = bands[0]
+        plain = [chars[colon_at - 1], chars[colon_at]] + [
+            c for index, c in enumerate(chars[colon_at + 1 :], colon_at + 1) if index not in covered
         ]
+        ink = _letters(picture, bands[0], [region for _, region, n in plain if n == 0])[:, :right]
+        said_text = text.strip()
+        how = said_text.startswith(GLYPH), not said_text.strip(GLYPH + " ")
+        found_colon = _colon(ink, colon, wide, *how)
+        after_colon = _text_start(ink, colon, wide, *how)
+        if found_colon is None or after_colon is None:
+            return None
+        start, end, _ = found_colon
+        if covered and abs((start + end) / 2 - (colon.x + colon.width / 2)) > DRIFT * wide:
+            return None  # the boxes stand beside their letters: a name's would too
+
+    words = [w for w in re.finditer(r"\S+", stored) if w.start() > colon_at]
+    for number, (top, bottom, row_left, _) in enumerate(bands):
+        boxes = []  # each covered word on this row: its letters' boxes from, to; is it first
+        row_start = min(i for i, (_, _, n) in enumerate(chars) if n == number and i > colon_at
+                        ) if number else colon_at + 1  # fmt: skip
+        for word in words:
+            if not any(m.start() < word.end() and word.start() < m.end() for m in matches):
+                continue
+            mine = [at[i] for i in range(*word.span()) if i in at and chars[at[i]][2] == number]
+            if mine:
+                regions = [chars[i][1] for i in mine]
+                boxes.append((
+                    min(r.x for r in regions),
+                    max(r.x + r.width for r in regions),
+                    min(mine) == row_start and not (number == 0 and text.strip()[:1] == GLYPH),
+                    regions,
+                ))  # fmt: skip
         if not boxes:
             continue
         others = [r for i, (_, r, n) in enumerate(chars) if n == number and i not in covered]
-        ink = _letters(picture, bands[number], others or letters[number]).any(axis=0)
-        for first_x, end_x in boxes:  # at least a letter wider on each side, then to a gap
+        for first_x, end_x, leads, regions in boxes:
+            ink = _letters(picture, bands[number], others or letters[number])
+            ink = (ink | _letters(picture, bands[number], regions)).any(axis=0)
+            if not _on_a_word(ink, first_x, end_x, wide):
+                return None
+            # at least a letter wider on each side, then to a gap; the row's first word from
+            # where the row's text is cut, whatever its boxes say
             x0 = _to_gap(ink, max(0, first_x - wide), -1, 8 * wide)
             x1 = _to_gap(ink, min(picture.shape[1] - 1, end_x + wide), 1, 8 * wide)
+            if leads:
+                cut = row_left if number else after_colon
+                x0 = cut if x0 is None or cut is None else min(x0, cut)
             if x0 is None or x1 is None:
                 return None
             draw.rectangle((x0, top, x1, bottom), fill=CHIP)
@@ -314,21 +382,11 @@ def cover(  # noqa: C901, PLR0912, PLR0915 - one pass, top to bottom
                 if n == number and x0 <= r.x and r.x + r.width <= x1 + 1
             )  # fmt: skip
 
-    # after the icons' room: a text may be nothing but one
-    after_colon = None
-    if label is not None:  # by the letters of "]:" and what follows, not the name's
-        top, bottom, _, right = bands[0]
-        plain = [chars[colon_at - 1], chars[colon_at]] + [
-            c for index, c in enumerate(chars[colon_at + 1 :], colon_at + 1) if index not in gone
-        ]  # a covered name's letters may have another colour: not asked
-        ink = _letters(picture, bands[0], [region for _, region, n in plain if n == 0])
-        said_text = text.strip()
-        after_colon = _text_start(
-            ink[:, :right], colon, wide, said_text.startswith(GLYPH),
-            not said_text.strip(GLYPH + " "),
-        )  # fmt: skip
-    if label is not None and after_colon is None:
-        return None
+    if label is None:
+        after_colon = None  # the speaker stays
+    elif after_colon is not None:  # painted, not only cropped: a later row may reach up
+        top, bottom, _, _ = bands[0]
+        draw.rectangle((0, top, after_colon - 1, bottom - 1), fill=CHIP)
 
     if gone.issuperset(range(colon_at + 1, len(chars))) and GLYPH not in stored:
         return None  # nothing but covered names: a picture of nothing
