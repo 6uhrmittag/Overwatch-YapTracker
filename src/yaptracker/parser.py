@@ -178,15 +178,21 @@ def _without_icon_word(line: OcrLine) -> OcrLine:
 
 
 def _misread_prompt(text: str) -> bool:
-    """The chat field's prompt read badly: "[Mateh] hi", "Match] hi" (#254). The frame check
-    (input_row) is the main guard; this catches a misread prompt it missed. Never a system
-    line like "[Teams] started playing Overwatch."."""
+    """The chat field's prompt read badly: "[Mateh] hi", "Match] hi" (#254). Its text is what
+    tells the input row; finding it by its frame was taken out (#759). Never a system line like
+    "[Teams] started playing Overwatch."."""
     from rapidfuzz import fuzz
 
     m = _PROMPT.match(text)
     if m is None or _SYSTEM_PHRASE.match(text[m.end() :].strip()):
         return False
     return any(fuzz.ratio(m["word"].lower(), p.lower()) >= 80 for p in _PROMPTS)
+
+
+def _prompt_alone(line: OcrLine) -> bool:
+    """The row is the prompt and nothing else: "[Match]", also "[Mateh]" or "Match]"."""
+    text = line.text.replace(GLYPH, "").strip()
+    return bool(_PROMPT.fullmatch(text)) and _misread_prompt(text)
 
 
 def is_input_hint(text: str) -> bool:
@@ -331,6 +337,14 @@ def parse(
         for line in group[1:]:
             box = _union(box, line.box)
         parsed = replace(_classify(text, confidence, box), head=group[0].box)
+        # What's typed, read as a row of its own beside its prompt (#759): OCR joins the two when
+        # they stand level, half a row apart it doesn't. Rows of the chat are never this close.
+        beside = [g[0] for g in groups[max(0, i - 1) : i] + groups[i + 1 : i + 2]]
+        if any(_prompt_alone(p) and p.box.x < box.x
+               and abs(_middle(p.box) - _middle(group[0].box)) < WRAP_FROM * p.box.height
+               for p in beside):  # fmt: skip
+            result.append(replace(parsed, kind="input", speaker=None, text=text))
+            continue
         # The prompt read with a colon (#755): a typed ":3" ("[Match]  :3"), or the border of a
         # player card opened over the field. A player called Match, at a line's distance under
         # the chat or with no chat above to tell (scenery far above), still speaks.
