@@ -1,6 +1,9 @@
 """A verdict mark next to known players' names (#519): in Live and transcripts, system lines too;
 not for strangers, me or my crew. A click opens the familiar-face card (#518)."""
 
+import asyncio
+import time
+
 import pytest
 from nicegui.testing import User, user_simulation
 
@@ -101,3 +104,120 @@ async def test_a_transcript_marks_them_too(user: User, store, monkeypatch):
     user.find(marker=f"match-{now}").click()
     await user.should_see("who dis")
     assert marked(user) == sorted(MARKED)
+
+
+async def until(check, seconds: float = 10.0) -> None:
+    deadline = time.monotonic() + seconds
+    while not check():
+        assert time.monotonic() < deadline, "timed out"
+        await asyncio.sleep(0.05)
+
+
+def stickers(user: User) -> dict[str, str]:
+    """Line text -> what its visible mark shows ("fun", "met", ...)."""
+    found = {}
+    for line in user.find(marker="chat-line").elements:
+        inside = list(line.descendants())
+        text = next(e.content for e in inside if "yt-line-text" in e.classes)
+        for mark in (e for e in inside if "name-mark" in e._markers and e.visible):
+            found[text] = next(c for c in mark.classes if c.startswith("yt-mark--"))[9:]
+    return found
+
+
+def coloured(user: User) -> dict[str, str]:
+    """Line text -> the verdict its underline and tint are in (transcripts)."""
+    found = {}
+    for line in user.find(marker="chat-line").elements:
+        for c in line.classes:
+            if c.startswith("yt-known--"):
+                text = next(e for e in line.descendants() if "yt-line-text" in e.classes)
+                found[text.content] = c[10:]
+    return found
+
+
+ENDORSED = "You endorsed Pebble!"
+BEFORE = {"gg": "friend", "[NoodleBonk] started playing Overwatch.": "friend",
+          "hello": MET, ENDORSED: MET}  # fmt: skip
+
+
+async def open_transcript(user: User, match_id: int) -> None:
+    user.find(marker="nav-sessions").click()
+    user.find(marker="day").click()
+    user.find(marker=f"match-{match_id}").click()
+
+
+@pytest.mark.parametrize("where", ["live", "transcript"])
+async def test_a_sticker_from_the_name_menu_marks_the_lines_shown(
+    user: User, store, monkeypatch, where
+):
+    config.save_setup_state("done")
+    config.save_identity([], ["Void"])
+    tracker, now, _ = evening(store)
+    kettle = "You endorsed Kettle!"  # no mark when drawn: made later, at the line's end
+    store.add_message(ts=120.0, channel="system", text=kettle, match_id=now)
+    monkeypatch.setattr(runtime, "store", store)
+    monkeypatch.setattr(runtime, "matches", tracker)
+    await user.open("/")
+    if where == "transcript":
+        await open_transcript(user, now)
+    await user.should_see("who dis")
+    assert stickers(user) == BEFORE  # Kettle is new tonight: nothing
+    colours = coloured(user)
+    shown = set(user.find(marker="chat-line").elements)
+    cases = (("Kettle", ["who dis", kettle], None), ("Pebble", ["hello", ENDORSED], MET))
+    for name, lines, was in cases:
+        user.find(content=f"{name}:").click()
+        await user.should_see("Quick note, Enter saves")
+        user.find(marker="quick-fun").click()
+        fun = dict.fromkeys(lines, "fun")
+        await until(lambda fun=fun: stickers(user) == BEFORE | fun)
+        if where == "transcript":  # the underline and tint too, not on system lines
+            line = {lines[0]: "fun"}
+            await until(lambda line=line: coloured(user) == colours | line)
+        for line in user.find(marker="chat-line").elements:  # where a fresh line has it
+            inside = list(line.descendants())
+            text = next(e for e in inside if "yt-line-text" in e.classes)
+            if text.content in lines:
+                parts = text.parent_slot.children
+                at = next(n for n, e in enumerate(parts) if "name-mark" in e._markers)
+                assert at == (parts.index(text) + 1 if "endorsed" in text.content else 0)
+        user.find(marker="undo").click()
+        back = BEFORE if was else {k: v for k, v in BEFORE.items() if k not in lines}
+        await until(lambda back=back: stickers(user) == back)
+        await until(lambda: coloured(user) == colours)
+        user.find(marker="who-menu").elements.pop().delete()  # one menu at a time
+    assert set(user.find(marker="chat-line").elements) == shown  # nothing drawn again
+
+
+@pytest.mark.parametrize("where", ["live", "transcript"])
+async def test_a_line_linked_after_it_was_drawn_gets_the_sticker_too(
+    user: User, store, monkeypatch, where
+):
+    """The AI correction or a better reading changes who said a line that is already shown."""
+    config.save_setup_state("done")
+    config.save_identity([], ["Void"])
+    tracker, now, ids = evening(store)
+    nobody = store.add_message(ts=120.0, channel="team", text="me too", match_id=now,
+                               speaker_raw="Kett1e")  # fmt: skip
+    wrong = store.add_message(ts=121.0, channel="team", text="same", match_id=now,
+                              speaker_raw="Kett1e", player_id=ids["Pebble"])  # fmt: skip
+    monkeypatch.setattr(runtime, "store", store)
+    monkeypatch.setattr(runtime, "matches", tracker)
+    await user.open("/")
+    if where == "transcript":
+        await open_transcript(user, now)
+    await user.should_see("me too")
+    assert stickers(user) == BEFORE | {"same": MET}
+    colours = coloured(user)
+    for message_id in (nobody, wrong):
+        store.set_message_player(message_id, ids["Kettle"])
+    user.find(content="Kettle:").click()
+    await user.should_see("Quick note, Enter saves")
+    user.find(marker="quick-fun").click()
+    fun = dict.fromkeys(["who dis", "me too", "same"], "fun")
+    await until(lambda: stickers(user) == BEFORE | fun)
+    if where == "transcript":
+        await until(lambda: coloured(user) == colours | fun)
+    user.find(marker="undo").click()
+    await until(lambda: stickers(user) == BEFORE)
+    await until(lambda: coloured(user) == colours)
