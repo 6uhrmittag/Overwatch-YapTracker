@@ -4,6 +4,16 @@ What changed in YapTracker, newest first, in plain words. Every merge is a pre-r
 
 ## v1.4: on the way to v1.4.0
 
+### 2026-12-22 · The private-names check knows a callout word (#861)
+- Behind the scenes: the check that keeps real player names out of the code no longer trips over a comms-wheel word that was once misread as a name.
+
+### 2026-12-22 · The typing line is told by its words alone (#759)
+- Behind the scenes: the check that looked for the chat's typing field in the picture is gone: it never found it in a tall chat box, and in a tight one it let a few old lines be stored twice.
+
+### 2026-12-22 · Make a video of a whole day (#817)
+- Sessions: a day with a loved match has a "Make a video" button. The chat of its loved matches becomes one video, or parts when it's long.
+- With several loved matches, a card with the match's name shows where each one starts.
+
 ### 2026-12-22 · A sticker shows on their lines right away (#758)
 - Give somebody a sticker from their name in the chat: their lines already on screen get the mark at once, in Live and in Sessions, and Undo takes it off again.
 
