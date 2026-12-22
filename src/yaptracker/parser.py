@@ -178,9 +178,9 @@ def _without_icon_word(line: OcrLine) -> OcrLine:
 
 
 def _misread_prompt(text: str) -> bool:
-    """The chat field's prompt read badly: "[Mateh] hi", "Match] hi" (#254). The frame check
-    (input_row) is the main guard; this catches a misread prompt it missed. Never a system
-    line like "[Teams] started playing Overwatch."."""
+    """The chat field's prompt read badly: "[Mateh] hi", "Match] hi" (#254). Its text is what
+    tells the input row; finding it by its frame was taken out (#759). Never a system line like
+    "[Teams] started playing Overwatch."."""
     from rapidfuzz import fuzz
 
     m = _PROMPT.match(text)
