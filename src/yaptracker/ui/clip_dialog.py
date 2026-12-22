@@ -47,7 +47,7 @@ AUTO_PART = 30  # seconds a part aims for when the length is Auto
 _BEATS = {100: "Chill", 120: "Normal", 140: "Fast"}
 _CREW_WHY = "Only with Hide names: right now every name is shown."
 _RECEIPT_HINT = "Flash the real chat line before the last bubble. Names stay covered."
-_NO_RECEIPT = "No receipt for this line: its picture can't be covered for sure."
+_NO_RECEIPT = "No real line this time: its picture can't be shown safely."
 BUSY = "yapping at 30 fps\u2026"
 log = logging.getLogger(__name__)
 
@@ -211,7 +211,7 @@ def clip_dialog(messages: list, started_at: float | None = 0.0,  # noqa: C901 - 
             ui.label("logo-dark.png is used on light backgrounds.").classes("yt-hint")
             with ui.element("div").classes("yt-switches"):
                 switch(
-                    "Receipt",
+                    "Show the real line",
                     state["receipt"],
                     lambda on: choose("receipt", on),
                     hint=_RECEIPT_HINT,
