@@ -2,6 +2,7 @@
 
 import time
 from dataclasses import replace
+from types import SimpleNamespace
 
 import pytest
 
@@ -514,3 +515,13 @@ def test_names_only_the_games_rows_hold_are_known_and_heroes_are_not(db):
     found = yapped.names(conn)
     conn.close()
     assert {"leaderguy", "curlyguy", "nobang", "switchrow", "gluey", "buddy", "zappy"} == found
+
+
+def test_junk_read_after_an_endorsement_is_not_part_of_the_name():
+    """ "You endorsed NoodleBonk! 0": the name is known, the junk after the "!" is no name (#858)."""
+    row = SimpleNamespace(channel="system", speaker_raw=None, hero=None,
+                          text="You endorsed NoodleBonk! 0")  # fmt: skip
+    assert yapped.row_names(row) == ["NoodleBonk"]
+    lost = SimpleNamespace(channel="system", speaker_raw=None, hero=None,
+                           text="You endorsed NoodleBonk")  # fmt: skip
+    assert yapped.row_names(lost) == ["NoodleBonk"]

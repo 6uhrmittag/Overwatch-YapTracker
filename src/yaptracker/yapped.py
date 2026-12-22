@@ -279,7 +279,8 @@ def row_names(message) -> list[str]:
         said = said.replace(" switched to ", " ")  # "to Ashe (was Sierra)": a hero, nobody
         found += [name for names in _NAMED.findall(said) for name in names]
     if system and (row := _GAME_ROW.match(said)):
-        found += [name or "" for name in row.groups()]
+        # "X! 0": the "!" is there and junk was read after it; `_NAMED` has the name already
+        found += [name for name in row.groups() if name and "!" not in name]
     names = (name.strip() for name in found)
     return [name for name in names if name and name.casefold() not in ("you", UNREADABLE)]
 
