@@ -236,8 +236,13 @@ async def test_a_whole_match_becomes_parts(user: User, store, monkeypatch):
     config.save_clip_choices({"receipt": True})
     asked = fake_receipts(monkeypatch, paths.data_dir())
     real = clip_kit.export_parts
-    monkeypatch.setattr(clip_dialog.clip_kit, "export_parts",
-                        lambda clips, *a, **k: real(clips, *a, opener=FakeWriter, **k))  # fmt: skip
+    exported: list = []
+
+    def export_parts(clips, *args, **kwargs):
+        exported.extend(clips)
+        return real(clips, *args, opener=FakeWriter, **kwargs)
+
+    monkeypatch.setattr(clip_dialog.clip_kit, "export_parts", export_parts)
     await user.open("/")
     user.find(marker="nav-sessions").click()
     user.find(marker="day").click()
@@ -250,6 +255,7 @@ async def test_a_whole_match_becomes_parts(user: User, store, monkeypatch):
     user.find(marker="snap-make").click()
     await user.should_see("Your yap clip")
     await user.should_see("This is part 1.", retries=300)
+    asked["match"] = True  # a match starts: the video still has what the preview had
     user.find(marker="clip-make").click()
     await user.should_see("Your clip is ready: ", retries=600)
     (folder,) = paths.videos_dir().iterdir()
@@ -258,6 +264,9 @@ async def test_a_whole_match_becomes_parts(user: User, store, monkeypatch):
     # each part's receipt is its own last line, numbered as in the bubbles, read once
     covered = asked["covered"]
     assert len(covered) == len(videos) and covered[-1] == ("yap number 44", "Player 1")
+    proofs = [getattr(part, "video", part).receipt for part in exported]  # part 1 has the hook
+    assert len(proofs) == len(videos)
+    assert all(a is b for a, b in zip(proofs, asked["pictures"], strict=True))
     assert all(label == f"Player {1 + int(text.split()[-1]) % 2}" for text, label in covered)
     said = (folder / "caption.txt").read_text(encoding="utf-8")
     assert f"(Part 1/{len(videos)})" in said and f"(Part {len(videos)}/{len(videos)})" in said
@@ -385,10 +394,12 @@ def fake_receipts(monkeypatch, tmp_path, sure=True) -> dict:
     """Line pictures without an OCR engine: `receipt()` runs, the cover is made up."""
     from PIL import Image
 
-    asked: dict = {"sources": 0, "covered": []}
+    asked: dict = {"sources": 0, "covered": [], "pictures": [], "match": False}
 
     def sources():
         asked["sources"] += 1
+        if asked["match"]:  # none while a match runs
+            return None
         names = frozenset({"noodlebonk", "gremlin.exe"})
         return hook_lines.Sources(
             tmp_path, lambda picture: [], lambda i, ts: tmp_path, names, frozenset()
@@ -396,7 +407,8 @@ def fake_receipts(monkeypatch, tmp_path, sure=True) -> dict:
 
     def cover(picture, speaker, text, names, label, read, badge=None):
         asked["covered"].append((text, label))
-        return Image.new("RGB", (400, 40), (0, 255, 0)) if sure else None
+        asked["pictures"].append(Image.new("RGB", (400, 40), (0, 255, 0)) if sure else None)
+        return asked["pictures"][-1]
 
     monkeypatch.setattr(hook_lines, "sources", sources)
     monkeypatch.setattr(hook_lines.images, "read", lambda path: object())
@@ -411,6 +423,14 @@ async def made_clip(user, made):
     return made[0][0].video  # behind the hook
 
 
+async def redrawn(user, marker: str) -> None:
+    """Click, and wait until the preview that follows is on screen."""
+    await wait_for(lambda: preview_source(user).startswith("data:"), "a preview")
+    before = preview_source(user)
+    user.find(marker=marker).click()
+    await wait_for(lambda: preview_source(user) != before, "the next preview")
+
+
 async def test_without_the_receipt_switch_no_line_picture_is_touched(
     user: User, store, monkeypatch, tmp_path
 ):
@@ -421,7 +441,7 @@ async def test_without_the_receipt_switch_no_line_picture_is_touched(
     (switch,) = user.find(marker="clip-receipt").elements
     assert switch.props["aria-checked"] == "false"  # off by default
     assert (await made_clip(user, made)).receipt is None
-    assert asked == {"sources": 0, "covered": []}
+    assert asked["sources"] == 0 and asked["covered"] == []
 
 
 async def test_the_receipt_switch_puts_the_picture_into_the_clip(
@@ -432,10 +452,9 @@ async def test_the_receipt_switch_puts_the_picture_into_the_clip(
     await open_clip(user, store, monkeypatch, made)
     user.find(marker="clip-more").click()
     await user.should_see("Flash the real chat line before the last bubble. Names stay covered.")
-    user.find(marker="clip-receipt").click()
+    await redrawn(user, "clip-receipt")
     assert config.clip_choices()["receipt"] is True  # remembered
     assert clip_dialog._choices()["receipt"] is True
-    await wait_for(lambda: asked["covered"], "the preview's receipt")
     clip = await made_clip(user, made)
     assert clip.receipt is not None and clip.receipt.size == (400, 40)
     assert asked["covered"] == [("lol what", "Player 2")]  # read once, preview and video
@@ -458,3 +477,31 @@ async def test_a_line_that_cant_be_covered_says_so_and_the_clip_is_as_ever(
     assert [clip._state(f) for f in range(clip.frames)] == [
         plain._state(f) for f in range(plain.frames)
     ]
+
+
+async def test_a_receipt_the_preview_never_showed_isnt_in_the_video(
+    user: User, store, monkeypatch, tmp_path
+):
+    asked = fake_receipts(monkeypatch, tmp_path)
+    asked["match"] = True  # no line pictures while it runs
+    made: list = []
+    await open_clip(user, store, monkeypatch, made)
+    user.find(marker="clip-more").click()
+    user.find(marker="clip-receipt").click()
+    await user.should_see(marker="clip-receipt-none", retries=300)
+    asked["match"] = False  # it ends, and nothing draws the preview again
+    assert (await made_clip(user, made)).receipt is None
+    assert asked["covered"] == []
+
+
+async def test_the_receipt_the_preview_showed_is_in_the_video(
+    user: User, store, monkeypatch, tmp_path
+):
+    asked = fake_receipts(monkeypatch, tmp_path)
+    made: list = []
+    await open_clip(user, store, monkeypatch, made)
+    user.find(marker="clip-more").click()
+    await redrawn(user, "clip-receipt")
+    asked["match"] = True
+    assert (await made_clip(user, made)).receipt is asked["pictures"][0]
+    assert asked["sources"] == 1  # the video didn't ask again

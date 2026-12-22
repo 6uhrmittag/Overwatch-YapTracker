@@ -70,6 +70,7 @@ def clip_dialog(messages: list, started_at: float | None = 0.0,  # noqa: C901 - 
                 export: Callable | None = None) -> None:  # fmt: skip
     state = {"hide": True, "crew": True, "pick": 0, "busy": False, "done": 0, "frames": 1,
              "drawn": 0, "failed": False, "hookpick": 0, "covered": {}, "unsure": False,
+             "seen": None,  # the receipts in the preview on screen, and what they were made for
              **_choices()}  # fmt: skip
     state["mood"] = tiktok.guess_mood(snap_lines(messages, False, False, started_at))
     heroes = [m.hero for m in messages if getattr(m, "hero", None)]
@@ -132,9 +133,10 @@ def clip_dialog(messages: list, started_at: float | None = 0.0,  # noqa: C901 - 
         # 110 px circle by its shorter side: enough for a portrait up to 3:1 (#843)
         return logo, dark, art if any(art) else None
 
-    def clips(chosen: dict, look, pics: tuple) -> list[Clip]:
+    def clips(chosen: dict, look, pics: tuple, receipts: Callable) -> list[Clip]:
         """One video, or its parts when there are more lines than one clip shows: then the
-        chosen length is what a part aims for (15 s: shorter parts, more of them)."""
+        chosen length is what a part aims for (15 s: shorter parts, more of them). `receipts`:
+        `read_receipts` for the preview, `seen_receipts` for the video."""
         lines = snap_lines(messages, chosen["hide"], chosen["crew"], started_at)  # one a message
         bpm, seconds = chosen["bpm"], chosen["seconds"]
         logo, dark, art = pics
@@ -151,10 +153,24 @@ def clip_dialog(messages: list, started_at: float | None = 0.0,  # noqa: C901 - 
             for n, part in enumerate(parts, 1)
         ]  # fmt: skip
 
-    def receipts(chosen: dict, stops: list[int]) -> list[Image.Image | None]:
-        """The receipt of each video, when the switch is on: the real picture of its last
-        line. `stops`: where each video's lines end. All lines up to there go along, so the
-        speaker is numbered as in the bubbles. Blocks: from the worker only."""
+    def receipts_for(chosen: dict, stops: list[int]) -> tuple:
+        """What a set of receipts was made for: other lines or names, other pictures."""
+        return (chosen["receipt"], chosen["hide"], chosen["crew"], tuple(stops))
+
+    def seen_receipts(chosen: dict, stops: list[int]) -> list[Image.Image | None]:
+        """For the video: exactly the preview's receipts, never read anew. A line picture the
+        user hasn't seen never gets into a video, and one they saw isn't lost (a match may
+        have started or ended since). Made for other choices: none."""
+        seen = chosen["seen"]
+        if seen is None or seen[0] != receipts_for(chosen, stops):
+            return [None] * len(stops)
+        return seen[1]
+
+    def read_receipts(chosen: dict, stops: list[int]) -> list[Image.Image | None]:
+        """For the preview: the receipt of each video (every part, though part 1 plays), when
+        the switch is on: the real picture of its last line. `stops`: where each video's lines
+        end. All lines up to there go along, so the speaker is numbered as in the bubbles.
+        Blocks: from the worker only."""
         if not chosen["receipt"]:
             return [None] * len(stops)
         try:
@@ -271,10 +287,17 @@ def clip_dialog(messages: list, started_at: float | None = 0.0,  # noqa: C901 - 
         state["drawn"] += 1
         mine, chosen, look = state["drawn"], dict(state), style()
 
+        seen: list = []
+
+        def receipts(chosen: dict, stops: list[int]) -> list[Image.Image | None]:
+            found = read_receipts(chosen, stops)
+            seen.append((receipts_for(chosen, stops), found))
+            return found
+
         def work() -> tuple[bytes | None, list[float], bool]:
             with priority.lowest_for_now():  # the game goes first, here too
                 pics = pictures(chosen["logo"])
-                videos = clips(chosen, look, pics)
+                videos = clips(chosen, look, pics, receipts)
                 unsure = chosen["receipt"] and videos[0].receipt is None  # of what plays
                 made = hooked(videos, chosen, pics)
                 # the preview plays part 1
@@ -285,6 +308,7 @@ def clip_dialog(messages: list, started_at: float | None = 0.0,  # noqa: C901 - 
         if drawn is None or drawn[0] is None or mine != state["drawn"] or preview.is_deleted:
             return  # a newer choice
         data, seconds, unsure = drawn
+        state["seen"] = seen[0]  # with the picture it belongs to
         if unsure != state["unsure"]:
             state["unsure"] = unsure
             controls()
@@ -308,7 +332,7 @@ def clip_dialog(messages: list, started_at: float | None = 0.0,  # noqa: C901 - 
         def work():
             with priority.lowest_for_now():  # the game goes first
                 pics = pictures(chosen["logo"])
-                wanted = hooked(clips(chosen, look, pics), chosen, pics)
+                wanted = hooked(clips(chosen, look, pics, seen_receipts), chosen, pics)
                 state["frames"] = sum(part.frames for part in wanted)
                 heard = {"progress": lambda done: state.update(done=done)}
                 if len(wanted) > 1:  # `export` is a single video's door; parts have their own
