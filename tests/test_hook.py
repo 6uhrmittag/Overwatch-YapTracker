@@ -305,3 +305,69 @@ def test_a_cut_line_keeps_two_rows_under_a_label_with_an_accent_too(who):
         for unit, _, _ in hooked._units[1:]:  # two rows of text or more, never one and "…"
             assert unit.bubble[3] - unit.bubble[1] >= 2 * 26 + 2 * 88
         assert all(inside(box) for box in hooked.boxes(FRAMES - 1))
+
+
+PLAY = HookLine(SnapLine("chat", "Play of the year", "Nobody answered. You said hello anyway."),
+                badge="26", colour="#ff8fc7")  # fmt: skip
+
+
+def yapped_hook(lines=(PLAY,), text="I logged every Overwatch chat line for a year", **more):
+    video = YappedClip([Scene(kicker="2026", big="You yapped 12 times.")], 2026)
+    return Hooked(video, text, list(lines), number=(9731, "chat lines"), big=True, **more)
+
+
+def test_the_years_number_counts_up_under_the_text_and_then_stands():
+    """YAPPED's hook (#876): no frame says 0, and the number is all there before the line."""
+    hooked = yapped_hook()
+    counted = [hooked._now(frame) for frame in range(FRAMES)]
+    assert counted[0] > 900 and counted == sorted(counted) and counted[-1] == 9731
+    full = counted.index(9731)
+    assert full < hooked._pops[0] and len(set(counted[:full])) == full  # every frame another
+    title, box = hooked.boxes(0)[0], hooked._counted
+    assert box in hooked.boxes(0) and box[1] >= title[3] and inside(box)
+    assert abs((box[0] + box[2]) / 2 - (SAFE[0] + SAFE[2]) / 2) <= 1
+    accent = tuple(int(YAPPED_NIGHT.accent[i : i + 2], 16) for i in (1, 3, 5))
+    for frame in (0, FRAMES - 1):  # drawn inside its box, in the accent colour
+        ink = np.all(np.asarray(hooked.image(frame)) == accent, axis=-1)
+        rows, columns = np.nonzero(ink[box[1] : box[3]])
+        assert rows.size > 2000
+        assert box[0] <= columns.min() and columns.max() < box[2]
+    assert hooked.image(3).tobytes() != hooked.image(4).tobytes()
+    assert hooked._state(full) == hooked._state(full + 1)  # it stands: the frames are reused
+    assert sum(count for _, count in hooked.runs()) == hooked.frames
+
+
+def test_the_one_big_bubble_lands_like_a_punchline_under_the_number():
+    hooked = yapped_hook([HookLine(SnapLine("team", "Me", "we are so back", role="me"))])
+    (unit, _, y), first = hooked._units[0], hooked._pops[0]
+    big = bubbled(SnapLine("team", "Me", "we are so back", role="me"), YAPPED_NIGHT,
+                  punchline=True)  # fmt: skip
+    assert unit.picture.tobytes() == big.picture.tobytes()  # punchline size
+    wide = [hooked.boxes(first + step)[-1][2] - hooked.boxes(first + step)[-1][0]
+            for step in range(bubbles.PUNCH + 1)]  # fmt: skip
+    assert wide[0] == round(unit.picture.width * 0.8)
+    assert max(wide) == round(unit.picture.width * bubbles.PEAK) and wide[-1] == unit.picture.width
+    assert first + bubbles.PUNCH <= FRAMES - FPS + 8  # landed, then about a second
+    assert y >= hooked._counted[3]
+    for frame in range(FRAMES):
+        assert all(inside(box) for box in hooked.boxes(frame)), frame
+        assert outside_is_ground(hooked, hooked.image(frame))
+
+
+@pytest.mark.parametrize("logo_size", [None, (1200, 623)], ids=["bare", "logo"])
+def test_a_long_play_of_the_year_keeps_its_end_at_the_usual_size(logo_size):
+    """Whole beats big: the bubble's text gets as small as any line's before it loses words."""
+    logo = Image.new("RGBA", logo_size, MAGENTA) if logo_size else None
+    hooked = yapped_hook(logo=logo)
+    (unit, _, _), whole = hooked._units[0], bubbled(PLAY.line, YAPPED_NIGHT, badge="26",
+                                                    colour=PLAY.colour)  # fmt: skip
+    assert unit.picture.tobytes() == whole.picture.tobytes()
+    left, top, right, bottom = unit.bubble
+    assert unit.picture.getpixel((left + 2, (top + bottom) // 2)) == (255, 143, 199, 255)
+    for frame in range(FRAMES):
+        assert all(inside(box) for box in hooked.boxes(frame)), frame
+
+
+def test_a_hook_without_a_line_is_the_text_and_the_number():
+    hooked = yapped_hook([])
+    assert hooked.lines == [] and len(hooked.boxes(FRAMES - 1)) == 2

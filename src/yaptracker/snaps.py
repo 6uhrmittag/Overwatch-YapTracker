@@ -35,6 +35,7 @@ class SnapLine:
     text: str
     time: str = ""  # in the match, "4:05"
     translation: str = ""  # its stored translation, as shown: "gg good heals" (from Spanish)
+    role: str = ""  # "me" / "crew" / "": a video's bubble gives the crew its own colour (#876)
 
 
 @dataclass(frozen=True)
@@ -160,8 +161,9 @@ def snap_lines(
             for name in _BRACKETED.findall(m.text) + [n for n in [m.speaker_raw] if n]:
                 alias(name)
         who = "" if channel == "system" else alias(m.speaker_raw or "?", m.role)
+        role = "" if channel == "system" else getattr(m, "role", None) or ""
         rows.append((channel, who, m.text, _when(getattr(m, "ts", None), started_at),
-                     _translation(m)))  # fmt: skip
+                     _translation(m), role))  # fmt: skip
     if known and hide_names:
         # Stored roles first, then who Settings says I and my crew are: a name inside a text has
         # no role of its own. `alias` leaves alone who keeps their name.
@@ -171,12 +173,12 @@ def snap_lines(
         for name in typed + [name for m in known for name in row_names(m)]:
             alias(name, roles.get(name.casefold()) or own.role(name))
     lines = []
-    for channel, who, text, when, translated in rows:
+    for channel, who, text, when, translated, role in rows:
         for name in sorted(fake, key=len, reverse=True):  # "gg NoodleBonk" too, translated too
             text = re.sub(rf"(?<!\w){re.escape(name)}(?!\w)", fake[name], text, flags=re.I)
             translated = re.sub(rf"(?<!\w){re.escape(name)}(?!\w)", fake[name], translated,
                                 flags=re.I)  # fmt: skip
-        lines.append(SnapLine(channel, who, text, when, translated))
+        lines.append(SnapLine(channel, who, text, when, translated, role))
     return lines
 
 

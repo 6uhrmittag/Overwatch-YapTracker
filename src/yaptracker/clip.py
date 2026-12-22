@@ -145,7 +145,7 @@ def _badge(who: str) -> str:
 
 def bubbled(line: SnapLine, style: Style, avatar: Image.Image | None = None,
             badge: str | None = None, punchline: bool = False,
-            max_high: int | None = None) -> bubbles.Bubble:  # fmt: skip
+            max_high: int | None = None, colour: str | None = None) -> bubbles.Bubble:  # fmt: skip
     """A chat line as the videos draw it (a clip's lines, the hook's): its bubble, who said it
     above, and the avatar: `avatar` (the user's own hero picture) or a circle with `badge`,
     which is `_badge(line.who)` unless the caller knows better (the number of a player shown
@@ -154,7 +154,7 @@ def bubbled(line: SnapLine, style: Style, avatar: Image.Image | None = None,
     said = _badge(line.who) if badge is None else badge
     return bubbles.bubble(line, style, _UNIT_W, punchline=punchline,
                           avatar=avatar if named else None, badge=said if named else "",
-                          max_high=max_high)  # fmt: skip
+                          max_high=max_high, colour=colour)  # fmt: skip
 
 
 def popped(picture: Image.Image, size: float, step: int) -> tuple[Image.Image, int, int]:

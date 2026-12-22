@@ -220,6 +220,26 @@ def test_outline_ring_and_label_take_the_channels_colour(channel, colour):
     assert colour not in (NIGHT.text, NIGHT.card)
 
 
+@pytest.mark.parametrize("channel", ["team", "match", "group", "chat"])
+def test_the_crews_lines_take_the_crews_colour_in_every_channel(channel):
+    """#876: with a duo nearly every line is match orange; the crew's stand apart."""
+    crew = bubble(SnapLine(channel, "Biscuit", "i saw nothing", role="crew"), NIGHT, WIDTH)
+    mine = bubble(SnapLine(channel, "Me", "i saw nothing", role="me"), NIGHT, WIDTH)
+    left, top, right, bottom = crew.bubble
+    at = (left + 2, (top + bottom) // 2)
+    assert crew.picture.getpixel(at) == (*_rgb(bubbles.CREW), 255)
+    assert mine.picture.getpixel(at) == (*_rgb(bubbles.channel_colour(channel, NIGHT)), 255)
+    assert bubbles.CREW not in (NIGHT.team, NIGHT.match, NIGHT.group, NIGHT.system)
+    day = PRESETS["light"][1]  # a light card: the darker purple, readable on it
+    assert bubbles.line_colour(SnapLine(channel, "Biscuit", "hi", role="crew"), day) == (
+        bubbles.CREW_ON_LIGHT)  # fmt: skip
+    system = SnapLine("system", "", "Biscuit left the game.", role="crew")
+    assert bubbles.line_colour(system, NIGHT) == NIGHT.system
+    asked = bubble(SnapLine(channel, "Biscuit", "hi", role="crew"), NIGHT, WIDTH, colour="#ff8fc7")
+    assert asked.picture.getpixel((asked.bubble[0] + 2, at[1] - top + asked.bubble[1])) == (
+        255, 143, 199, 255)  # fmt: skip
+
+
 def test_the_label_stands_above_the_bubbles_left_edge_in_capitals():
     made = bubble(SnapLine("team", "gremlin.exe", "hi"), NIGHT, WIDTH, badge="2")
     assert made.label is not None

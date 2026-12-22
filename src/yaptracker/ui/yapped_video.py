@@ -4,8 +4,9 @@ The preview plays at once and loops, one button makes the video, then the same d
 a yap clip. Two choices at most: best-of or one part per chapter (#816), and Hide names, the
 latter only with a crew. It starts ON every time; off,
 your crew's name is in the video. Other players never are (`yapped_clip.best_of`).
-It starts with a hook (#826): what this is in one line, and up to three chat lines of the
-year that somebody laughed at, as bubbles without anybody else's name (`hook_lines.for_year`).
+It starts with a hook (#826, #876): what this is in one line, the year's number of chat
+lines counting up, and one big bubble: the kept encore's play of the year, or your own most
+loved line (`hook_lines.for_year`). Nobody else's line or name.
 With a logo in the video-art folder there is a "Logo" switch too (#852), remembered with the
 clip dialog's.
 """
@@ -13,11 +14,13 @@ clip dialog's.
 import base64
 import logging
 from collections.abc import Callable
+from dataclasses import replace
 
 from nicegui import run, ui
 from PIL import Image
 
 from yaptracker import (
+    chat_colours,
     clip_kit,
     config,
     hook_lines,
@@ -30,7 +33,7 @@ from yaptracker import (
 )
 from yaptracker.clip import LOGO_HIGH, LOGO_WIDE, Frames
 from yaptracker.clip_video import VideoUnavailable
-from yaptracker.hook import Hooked
+from yaptracker.hook import YAPPED_NIGHT, Hooked
 from yaptracker.ui import yapped_slides
 from yaptracker.ui.clip_done import done_screen
 from yaptracker.ui.components import button, set_button_label, set_switch, switch
@@ -76,15 +79,21 @@ def clips(y: Yapped, x: Extras, hide: bool = True, parts: bool = False,
             for n, scenes in enumerate(made, 1)]  # fmt: skip
 
 
-def hooked(made: list[YappedClip], y: Yapped, crew_shown: bool, pick: int) -> list[Frames]:
-    """The hook in front of the video, or of part 1. Blocks: it reads the database."""
+def hooked(made: list[YappedClip], y: Yapped, x: Extras, crew_shown: bool,
+           pick: int) -> list[Frames]:  # fmt: skip
+    """The hook in front of the video, or of part 1 (#876): the text, the year's number of
+    chat lines and one big bubble. Blocks: it reads the database."""
+    encore = x.finale.encore if x.finale else yapped_ai.template(y)
     try:
-        lines = hook_lines.for_year(y, crew_shown)
-    except Exception:  # no database here, a busy file: the text alone still says it
-        log.exception("YAPPED's video: no lines for the hook")
-        lines = []
+        count, lines = hook_lines.for_year(y, encore, crew_shown)
+    except Exception:  # no database here, a busy file: the text and my own number still say it
+        log.exception("YAPPED's video: no line for the hook")
+        count, lines = y.my_typed, []
     text = tiktok.hook(tiktok.YAPPED, pick, y.year)
-    first = Hooked(made[0], text, lines, logo=made[0].logo, logo_dark=made[0].logo_dark)
+    colours = chat_colours.current()  # the bubble of an own line: in your chat colours
+    style = replace(YAPPED_NIGHT, **{c: colours[c] for c in ("team", "match", "group")})
+    first = Hooked(made[0], text, lines, style, logo=made[0].logo, logo_dark=made[0].logo_dark,
+                   number=(count, hook_lines.NUMBER) if count else None, big=True)  # fmt: skip
     return [first, *made[1:]]
 
 
@@ -171,7 +180,7 @@ def video_dialog(y: Yapped, x: Extras, export: Callable | None = None) -> None: 
         if not chosen["hook"]:
             return list(made)
         shown = bool(y.crew_typed) and not chosen["hide"]
-        return hooked(made, y, shown, chosen["pick"])
+        return hooked(made, y, x, shown, chosen["pick"])
 
     def choose(key: str, value: bool | int) -> None:
         if state["busy"]:  # the video is being made from the choices as they were

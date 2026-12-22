@@ -8,7 +8,7 @@ from PIL import Image, ImageChops
 
 from yaptracker import video_art, yapped_cards, yapped_clip, yapped_share
 from yaptracker.clip import FPS, HEIGHT, LOGO_HIGH, LOGO_WIDE, SAFE, WIDTH
-from yaptracker.hook import Hooked
+from yaptracker.hook import FRAMES, Hooked
 from yaptracker.ui import yapped_demo, yapped_slides
 from yaptracker.ui.yapped_people import Extras
 from yaptracker.yapped_clip import BEAT, Scene, YappedClip, best_of, plain
@@ -158,8 +158,26 @@ def big(box) -> None:
 
 
 def small(box) -> None:
-    assert box is not None and box[2] - box[0] <= 160 and box[3] - box[1] <= 84
-    assert SAFE[0] <= box[0] <= SAFE[0] + 20 and SAFE[1] <= box[1] < SAFE[1] + 40
+    """In the footer (#876): at the bottom of the safe zone, never near the story bars."""
+    assert box is not None and box[2] - box[0] <= 150 and box[3] - box[1] <= 60
+    assert SAFE[0] <= box[0] and box[3] <= SAFE[3] and box[1] >= SAFE[3] - 70
+
+
+def apart(a, b) -> bool:
+    return a[0] >= b[2] or a[2] <= b[0] or a[1] >= b[3] or a[3] <= b[1]
+
+
+def clear(clip, frames=None) -> None:
+    """Every frame: all in the safe zone, and the logo's box on no other drawn box."""
+    for frame in frames or range(clip.frames):
+        boxes, logos = clip.boxes(frame), clip.logo_boxes(frame)
+        for box in boxes:
+            assert SAFE[0] <= box[0] < box[2] <= SAFE[2], (frame, box)
+            assert SAFE[1] <= box[1] < box[3] <= SAFE[3], (frame, box)
+        for mark in logos:
+            assert boxes.count(mark) == 1
+            for box in boxes:
+                assert box == mark or apart(box, mark), (frame, box, mark)
 
 
 def test_the_logo_is_big_on_the_hook_the_first_cards_and_the_cover():
@@ -169,7 +187,7 @@ def test_the_logo_is_big_on_the_hook_the_first_cards_and_the_cover():
     big(found(Hooked(best, "hello", logo=best.logo).image(0)))
     for clip in (best, *chapters):
         big(found(settled(clip, 0)))
-        small(found(settled(clip, 1)))  # and small from then on
+        small(found(settled(clip, 1)))  # and small from then on, in the footer
     for clip in (best, chapters[-1]):  # logo on top, the share picture under it
         big(found(clip.cover()))
         share = clip._items[-1][0]
@@ -179,22 +197,39 @@ def test_the_logo_is_big_on_the_hook_the_first_cards_and_the_cover():
         assert clip.scenes[-1].picture == yapped_share.render(y, None, yapped_demo._AI.tagline)
 
 
-@pytest.mark.parametrize("size", [(1200, 623), (1200, 200)], ids=["stacked", "wide"])
-def test_with_a_logo_nothing_leaves_the_safe_zone_or_stands_on_it(size):
+def test_the_small_logo_stands_left_of_the_footers_words_centred_together():
+    best = video()
+    clip = YappedClip(best.scenes, best.year, logo=logo())
+    (_, words), (_, mark) = clip._feet[1]
+    assert mark[2] < words[0] and mark[1] < (words[1] + words[3]) / 2 < mark[3]
+    assert abs((mark[0] + words[2]) / 2 - (SAFE[0] + SAFE[2]) / 2) <= 1
+    assert found(settled(clip, 1)) == mark  # drawn where its box says
+    assert len(clip._feet[0]) == 1 and clip._feet[-1] == []  # the big logo's scenes: no small one
+    assert all(len(foot) == 1 for foot in best._feet[:-1])  # no logo: the words alone
+
+
+@pytest.mark.parametrize("size", [(1200, 623), (1200, 200), (300, 900)],
+                         ids=["stacked", "wide", "tall"])  # fmt: skip
+def test_the_logo_stands_on_nothing_on_any_slide(size):
+    """Every slide of the best-of and of the chapters ("Part 2/4" in the footer), with the hook
+    in front: every pop, count-up, rise and shake."""
     best = video()
     for clip in (YappedClip(best.scenes, best.year, logo=logo(size=size)),
                  *parts(logo=logo(size=size))):  # fmt: skip
-        for frame in [*range(0, clip.frames, 3), clip.frames - 1]:
-            mark = clip._marks[clip._where(frame)[0]][1]
-            boxes = clip.boxes(frame)
-            assert boxes.count(mark) == 1
-            for box in boxes:
-                assert SAFE[0] <= box[0] < box[2] <= SAFE[2], (frame, box)
-                assert SAFE[1] <= box[1] < box[3] <= SAFE[3], (frame, box)
-                if box != mark:
-                    apart = (box[0] >= mark[2] or box[2] <= mark[0]
-                             or box[1] >= mark[3] or box[3] <= mark[1])  # fmt: skip
-                    assert apart, (clip.part, frame, box, mark)
+        assert all(clip.logo_boxes(start + 1) for start in clip.starts)  # a logo on every slide
+        clear(clip, [*range(0, clip.frames, 2), clip.frames - 1])
+    hooked = Hooked(clip, "my 2026 in Overwatch chat", number=(9731, "chat lines"),
+                    logo=clip.logo)  # fmt: skip
+    clear_hook(hooked)
+
+
+def clear_hook(hooked: Hooked) -> None:
+    for frame in range(FRAMES):
+        boxes = hooked.boxes(frame)
+        for box in boxes:
+            assert SAFE[0] <= box[0] < box[2] <= SAFE[2], (frame, box)
+            assert SAFE[1] <= box[1] < box[3] <= SAFE[3], (frame, box)
+            assert box == hooked._logo[1] or apart(box, hooked._logo[1]), (frame, box)
 
 
 @pytest.mark.parametrize("words", [9, 16], ids=["tall", "taller"])
@@ -208,34 +243,11 @@ def test_a_tall_slide_makes_way_for_the_logo(words):
         small="and nobody asked for any of it",
     )
     clip = YappedClip([tall, tall], logo=logo())
-    for frame in range(clip.frames):
-        mark = clip._marks[clip._where(frame)[0]][1]
-        for box in clip.boxes(frame):
-            assert SAFE[0] <= box[0] < box[2] <= SAFE[2], (frame, box)
-            assert SAFE[1] <= box[1] < box[3] <= SAFE[3], (frame, box)
-            if box != mark:
-                apart = box[0] >= mark[2] or box[1] >= mark[3] or box[3] <= mark[1]
-                assert apart, (frame, box, mark)
+    clear(clip)
     bare = YappedClip([tall, tall])._items
-    for items, before, (_, mark) in zip(clip._items, bare, clip._marks, strict=True):
-        assert items[0].top >= mark[3] and items[0].top > before[0].top  # it moved down
-
-
-def clear(clip: YappedClip) -> None:
-    """Every frame: all in the safe zone, nothing on the footer or on the logo."""
-    for frame in range(clip.frames):
-        index = clip._where(frame)[0]
-        mark, foot = clip._marks[index], clip._foot[1]
-        for box in clip.boxes(frame):
-            assert SAFE[0] <= box[0] < box[2] <= SAFE[2], (index, frame, box)
-            assert SAFE[1] <= box[1] < box[3] <= SAFE[3], (index, frame, box)
-            if box != foot and clip._has_foot(frame):  # the share picture has none
-                assert box[3] <= foot[1], (index, frame, box)
-            if mark is not None and box != mark[1]:
-                logo_box = mark[1]
-                apart = (box[0] >= logo_box[2] or box[1] >= logo_box[3]
-                         or box[3] <= logo_box[1])  # fmt: skip
-                assert apart, (index, frame, box, logo_box)
+    big(clip._marks[0][1])
+    assert clip._items[0][0].top > bare[0][0].top  # the first card moved down, under the logo
+    assert clip._items[1][-1].top <= bare[1][-1].top  # a later one up, if at all: off the footer
 
 
 # a 30-word line under a long kicker and headline: no room under the big logo
@@ -258,20 +270,22 @@ def card_first(headline: str, **more) -> Scene:
 ], ids=["card", "two-rows", "long-headline", "30-words"])  # fmt: skip
 def test_a_first_card_never_runs_over_whatever_it_says(scene):
     clip = YappedClip([scene], logo=logo())
-    assert clip._marks[0] is not None
+    assert clip.logo_boxes(0)
     clear(clip)
 
 
 def test_a_first_card_with_no_room_under_the_big_logo_takes_the_small_one():
     clip = YappedClip([WORDY], logo=logo())
-    small(clip._marks[0][1])
+    assert clip._marks == [None]
+    small(clip.logo_boxes(0)[0])
 
 
 def test_a_slide_too_tall_for_any_logo_stays_as_it_was():
     scenes = [Scene(big="gg", line=" ".join(["yapping"] * 80))] * 2
     clip = YappedClip(scenes, logo=logo())
-    assert clip._marks == [None, None]
+    assert clip._marks == [None, None] and clip.logo_boxes(0) == clip.logo_boxes(130) == []
     assert clip._items == YappedClip(scenes)._items
+    assert clip._feet == YappedClip(scenes)._feet
 
 
 def test_the_finale_that_opens_on_the_card_has_the_big_logo():
@@ -283,6 +297,47 @@ def test_the_finale_that_opens_on_the_card_has_the_big_logo():
         assert clip.scenes[0].card is not None
         big(clip._marks[0][1])
         clear(clip)
+
+
+def numbered(clip: YappedClip) -> list[int]:
+    return [n for n, s in enumerate(clip.scenes)
+            if s.count is not None and "{n}" in f"{s.kicker}{s.big}{s.line}{s.small}"]  # fmt: skip
+
+
+@pytest.mark.parametrize("own", [{}, {"logo": logo()}], ids=["bare", "logo"])
+def test_every_number_slide_shows_its_number_by_its_mid_point(own):
+    """#876: in the best-of and in every chapter, with the hook in front: the final number
+    stands, all in, and it is in the picture the encoder gets for that frame."""
+    best = video()
+    seen = 0
+    for clip in (YappedClip(best.scenes, best.year, **own), *parts(**own)):
+        hooked = Hooked(clip, "my 2026 in Overwatch chat", number=(9731, "chat lines"), **own)
+        for index in numbered(clip):
+            scene = clip.scenes[index]
+            mid = clip.starts[index] + scene.beats * BEAT // 2
+            final = f"{scene.count:,}"
+            there = [(n, rows) for n, rows, *moving in clip._shown(mid)
+                     if rows and rows[-1] == final and moving == [100, 20, 0, 0]]  # fmt: skip
+            assert len(there) == 1, (clip.part, index, scene.big, scene.line)
+            n, rows = there[0]
+            item = clip._items[index][n]
+            assert final in " ".join(rows[:-1])
+            # the number is in the encoder's picture, in the slide's colour: without it the
+            # same rows are another picture
+            sprite = clip._sprite(index, n, rows)
+            blank = yapped_clip._draw_text(
+                tuple(row.replace(final, "") for row in rows[:-1]), item.family, item.size,
+                item.fill)  # fmt: skip
+            assert sprite.tobytes() != blank.tobytes()
+            left = (SAFE[0] + SAFE[2]) // 2 - sprite.width // 2
+            box = (left, item.top, left + sprite.width, item.top + sprite.height)
+            drawn = hooked.image(FRAMES + mid).crop(box)
+            stage = clip._stage(index).convert("RGB").crop(box)
+            laid = stage.copy()
+            laid.paste(sprite, (0, (item.height - sprite.height) // 2), sprite)
+            assert drawn.tobytes() == laid.tobytes() != stage.tobytes()
+            seen += 1
+    assert seen >= 12
 
 
 def test_a_light_ground_gets_the_dark_logo(monkeypatch):

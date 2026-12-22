@@ -98,6 +98,19 @@ def channel_colour(channel: str, style: Style) -> str:
     return _mix(style.text, style.card, 0.55)
 
 
+CREW, CREW_ON_LIGHT = "#b98cff", "#7c4ddb"  # the crew's colour (#876): YAPPED's purple
+
+
+def line_colour(line: SnapLine, style: Style) -> str:
+    """The colour of this line's outline, label and ring: its channel's, and for a line of
+    the crew the crew's own, so a duo's chat isn't one colour from top to bottom."""
+    if line.role == "crew" and line.channel != "system":
+        red, green, blue = _rgb(style.card)
+        light = (0.2126 * red + 0.7152 * green + 0.0722 * blue) / 255 > 0.5
+        return CREW_ON_LIGHT if light else CREW
+    return channel_colour(line.channel, style)
+
+
 @dataclass(frozen=True)
 class _Item:
     x: float
@@ -419,7 +432,7 @@ def _write(picture: Image.Image, rows: list[_Row], box: Box) -> None:
 
 def bubble(line: SnapLine, style: Style, width: int, punchline: bool = False,
            avatar: Image.Image | None = None, badge: str = "",
-           max_high: int | None = None) -> Bubble:  # fmt: skip
+           max_high: int | None = None, colour: str | None = None) -> Bubble:  # fmt: skip
     """The line as a bubble with its avatar and label, at most `width` wide (avatar, gap and
     bubble together; at least `MIN_WIDTH`). The bubble is as wide as its text needs and grows
     downwards with every row; the avatar's centre is always the bubble's centre.
@@ -428,10 +441,12 @@ def bubble(line: SnapLine, style: Style, width: int, punchline: bool = False,
     the speaker's own picture; without one a circle with `badge` in it ("2", "ME"). The label
     is `line.who` in capitals; "" means no label. `max_high`: the whole picture (label and
     bubble) is at most that high; a line too long for it loses its translation, then the end
-    of its text ("…"). Too little for the label and one row of text: a ValueError."""
+    of its text ("…"). Too little for the label and one row of text: a ValueError. `colour`:
+    for a bubble that is nobody's chat line (YAPPED's play of the year), instead of the
+    line's own (`line_colour`)."""
     if width < MIN_WIDTH:
         raise ValueError(f"a bubble needs at least {MIN_WIDTH} px, not {width}")
-    colour = channel_colour(line.channel, style)
+    colour = colour or line_colour(line, style)
     room = width - AVATAR - GAP  # the widest the bubble may be
     label = _label(line.who, colour, room - LABEL_IN)
     over = max(LABEL_HIGH, label[1] + LABEL_UP) if label else 0  # more for accents: "É"

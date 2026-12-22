@@ -8,10 +8,14 @@ are big bubbles like a clip's (#844), on the same ground: redrawn text, never th
 pictures, which looked like a collage next to our own lettering. The text stands from the
 first frame on: that frame is what a feed shows first.
 
+YAPPED's hook is another one (#876): under the text the year's number of chat lines, counting
+up, and one big bubble, the play of the year. Lines somebody laughed at were filler too often.
+
 `Hooked` puts those frames in front of any video and changes nothing else about it: the
 video's own frames follow as they are, and its cover stays its last frame.
 """
 
+import math
 from collections.abc import Sequence
 from dataclasses import dataclass
 from functools import cached_property
@@ -46,17 +50,22 @@ _MARGIN = 32  # the least room over and under the lines: a pop's peak fits in it
 # a line cut short keeps two rows of text (its bubble is this high); else: one line fewer
 _TWO_ROWS = 2 * bubbles.PAD_Y + 2 * bubbles._PITCH[bubbles.TEXT]
 _FIRST = 10  # the first line's frame: a third of a second after the text
+_COUNT = 24  # frames the number counts up: the first one already shows a good part of it
+_NUMBER, _WORDS = 190, 60  # the number and the words under it ("CHAT LINES"), Barlow Condensed
+_BIG_MARGIN = 48  # as `_MARGIN`, for the one big bubble: its pop goes further
 
 
 @dataclass(frozen=True)
 class HookLine:
     """A chat line of a hook. `avatar`: the user's own hero picture, when the line's hero is
     known and they have one. `badge`: what stands in the avatar without a picture, when that
-    isn't what the name gives ("2" for the player shown as "Mercy"); None: `clip._badge`."""
+    isn't what the name gives ("2" for the player shown as "Mercy"); None: `clip._badge`.
+    `colour`: for a bubble that is nobody's chat line, instead of its channel's."""
 
     line: SnapLine
     avatar: Image.Image | None = None
     badge: str | None = None
+    colour: str | None = None
 
 
 class Hooked(Frames):
@@ -64,7 +73,9 @@ class Hooked(Frames):
     than the room holds: the last ones are left out). `style`: the video's look; its ground
     is the clip's own (`clip._blobs`), so hook and clip are one picture. Without one:
     YAPPED's night. `logo`, `logo_dark`: the user's own logo (#833), at the top of the safe
-    zone on every hook frame; `clip.picked_logo` says which of the two this ground gets."""
+    zone on every hook frame; `clip.picked_logo` says which of the two this ground gets.
+    `number`: (9731, "chat lines"), counting up under the text, the lines under it (#876).
+    `big`: the lines are punchlines, bigger and landing harder; meant for a single one."""
 
     def __init__(
         self,
@@ -75,6 +86,8 @@ class Hooked(Frames):
         bpm: int = 120,
         logo: Image.Image | None = None,
         logo_dark: Image.Image | None = None,
+        number: tuple[int, str] | None = None,
+        big: bool = False,
     ) -> None:
         # no bundled font has emoji: they are left out, never drawn as boxes
         self.video, self.text = video, " ".join(_PICTURES.sub(" ", text).split())
@@ -84,18 +97,32 @@ class Hooked(Frames):
         self._logo = picked_logo(logo, logo_dark, self._ground)  # the user's own (#833)
         # the text moves down under a logo
         self._top = _TOP if self._logo is None else max(_TOP, below_logo(self._logo[1]))
+        self.number, self._big = number, big
         self._title, bottom = self._headline()
+        self._pop, self._grown = (
+            (bubbles.PUNCH, bubbles.punch) if big else (bubbles.POP, bubbles.pop)
+        )
+        self._counted: tuple[int, int, int, int] | None = None  # the number's box
+        if number is not None:
+            wide = max(self._numbered(frame).width for frame in range(_COUNT))
+            left, high = (SAFE[0] + SAFE[2] - wide) // 2, self._numbered(_COUNT).height
+            self._counted = (left, bottom + 8, left + wide, bottom + 8 + high)
+            bottom = self._counted[3]
         self.lines, self._units = self._stacked(list(lines[:MOST]), bottom)
         beat = round(FPS * 60 / bpm)
-        step = min(beat, (FRAMES - FPS - _FIRST) // max(1, len(self._units)))  # all in, then 1 s
-        self._pops = [_FIRST + index * step for index in range(len(self._units))]
+        first = _FIRST if number is None else _COUNT + 4  # the number first, then the line
+        step = min(beat, (FRAMES - FPS - first) // max(1, len(self._units)))  # all in, then 1 s
+        self._pops = [first + index * step for index in range(len(self._units))]
 
     def _headline(self) -> tuple[Image.Image, int]:
         """The text in capitals, centred, with a short bar under it; and where it ends."""
         wide = _INNER[1] - _INNER[0]
         size = _SIZE
         rows = _wrap(self.text.upper(), "display", size, wide)
-        while size > 48 and (len(rows) > 3 or any(_width(r, "display", size) > wide for r in rows)):
+        most = 3 if self.number is None else 2  # the number needs a row's room
+        while size > 48 and (
+            len(rows) > most or any(_width(r, "display", size) > wide for r in rows)
+        ):
             size -= 4
             rows = _wrap(self.text.upper(), "display", size, wide)
         high = round(size * 1.08)
@@ -110,16 +137,42 @@ class Hooked(Frames):
                                 picture.height - 2), 5, _rgba(self.style.accent))  # fmt: skip
         return picture, self._top + picture.height
 
+    def _now(self, frame: int) -> int:
+        """The number in this frame: fast at first, and all of it after `_COUNT` frames."""
+        assert self.number is not None
+        up = min(1.0, (frame + 1) / _COUNT)
+        return round(self.number[0] * (1 - (1 - up) ** 3))
+
+    def _numbered(self, frame: int) -> Image.Image:
+        """The number as it stands in this frame, in the accent colour, and its words under
+        it. As wide as what is written: the caller centres it."""
+        assert self.number is not None
+        said, words = f"{self._now(frame):,}", self.number[1].upper()
+        wide = math.ceil(max(_width(said, "display", _NUMBER), _width(words, "display", _WORDS)))
+        down = round(_NUMBER * 1.02)
+        picture = Image.new("RGBA", (wide + 24, down + round(_WORDS * 1.3)), (0, 0, 0, 0))
+        draw = ImageDraw.Draw(picture)
+        for text, size, top, fill in ((said, _NUMBER, 0, self.style.accent),
+                                      (words, _WORDS, down, self.style.text)):  # fmt: skip
+            x = (picture.width - _width(text, "display", size)) / 2
+            for part, font in _runs(text, "display", size):
+                draw.text((x, top), part, font=font, fill=_rgba(fill))
+                x += font.getlength(part)
+        return picture
+
     def _fitted(self, lines: list[HookLine], room: int) -> list[bubbles.Bubble] | None:
         """The lines as bubbles that are together no taller than `room`. Too tall: the long
         ones are cut short (they end in "…") and share what the short ones leave. None: not
         even so, without cutting one down to a single row."""
         style = self.style
-        made = [bubbled(line.line, style, line.avatar, line.badge) for line in lines]
-        highs = [unit.picture.height for unit in made]
         free = room - _GAP * (len(lines) - 1)
-        if sum(highs) <= free:
-            return made
+        # a big line that would lose its end: the usual size first, whole beats big
+        for big in (True, False) if self._big else (False,):
+            made = [bubbled(line.line, style, line.avatar, line.badge, big, colour=line.colour)
+                    for line in lines]  # fmt: skip
+            highs = [unit.picture.height for unit in made]
+            if sum(highs) <= free:
+                return made
         most = free // len(lines)
         for _ in lines:  # a line under its share leaves the rest to the others
             short = [high for high in highs if high <= most]
@@ -128,7 +181,8 @@ class Hooked(Frames):
         for line, unit in zip(lines, made, strict=True):
             if unit.picture.height > most:
                 try:
-                    unit = bubbled(line.line, style, line.avatar, line.badge, max_high=most)
+                    unit = bubbled(line.line, style, line.avatar, line.badge, False, most,
+                                   line.colour)  # fmt: skip
                 except ValueError:  # no room for even one row
                     return None
                 # measured on the bubble itself: a label with an accent ("LÚCIO") is higher
@@ -145,7 +199,8 @@ class Hooked(Frames):
         the text and the safe zone's bottom. Fewer lines, never smaller text."""
         room = SAFE[3] - top
         made = None
-        while lines and (made := self._fitted(lines, room - 2 * _MARGIN)) is None:
+        margin = _BIG_MARGIN if self._big else _MARGIN
+        while lines and (made := self._fitted(lines, room - 2 * margin)) is None:
             lines = lines[:-1]
         if not lines or made is None:
             return [], []
@@ -159,13 +214,13 @@ class Hooked(Frames):
 
     def _steps(self, frame: int) -> tuple[int, ...]:
         """How far each line's pop is: -1 not there yet, 0 the frame it appears in, up to
-        `bubbles.POP`, where it stands."""
-        return tuple(max(-1, min(bubbles.POP, frame - pop)) for pop in self._pops)
+        `bubbles.POP` (a big one: `PUNCH`), where it stands."""
+        return tuple(max(-1, min(self._pop, frame - pop)) for pop in self._pops)
 
     def _state(self, frame: int) -> tuple:
         if frame >= FRAMES:
             return ("video", self.video._state(frame - FRAMES))
-        return ("hook", self._steps(frame))
+        return ("hook", self._steps(frame), self._now(frame) if self.number else 0)
 
     @cached_property
     def _base(self) -> Image.Image:
@@ -182,7 +237,7 @@ class Hooked(Frames):
         for (unit, x, y), step in zip(self._units, self._steps(frame), strict=True):
             if step < 0:
                 continue
-            picture, dx, dy = popped(unit.picture, bubbles.pop(step), step)
+            picture, dx, dy = popped(unit.picture, self._grown(step), step)
             placed.append((picture, x + dx, y + dy))
         return placed
 
@@ -190,6 +245,10 @@ class Hooked(Frames):
         if frame >= FRAMES:
             return self.video.image(frame - FRAMES)
         picture = self._base.copy()
+        if self._counted is not None:
+            count = self._numbered(frame)
+            left = (self._counted[0] + self._counted[2] - count.width) // 2
+            picture.paste(count, (left, self._counted[1]), count)
         for line, x, y in self._placed(frame):
             picture.paste(line, (x, y), line)
         return picture
@@ -204,6 +263,7 @@ class Hooked(Frames):
         left, top = _INNER[0], self._top
         title = (left, top, left + self._title.width, top + self._title.height)
         logo = [self._logo[1]] if self._logo is not None else []
+        logo += [self._counted] if self._counted is not None else []
         return [title, *logo] + [
             (x, y, x + line.width, y + line.height) for line, x, y in self._placed(frame)
         ]

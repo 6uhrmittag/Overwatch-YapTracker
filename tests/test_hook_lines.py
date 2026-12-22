@@ -12,7 +12,8 @@ from tests.test_line_cover import drawn, hot, reader
 from yaptracker import hook_lines, line_cover, yapped
 from yaptracker.snaps import snap_lines
 from yaptracker.store.repo import Store
-from yaptracker.yapped import Person, Yapped
+from yaptracker.yapped import Yapped
+from yaptracker.yapped_ai import Encore
 
 NOW = time.mktime((2026, 11, 20, 21, 0, 0, 0, 0, -1))
 OWN = frozenset({"marv", "biscuit"})  # me and my crew, as Settings has them
@@ -136,215 +137,100 @@ def year(store, **more) -> Yapped:
     return Yapped(year=2026, **more)
 
 
-def laughed(store, loved=False, who="NoodleBonk", text="who gave the tank a keyboard",
-            player=None, at=0.0, role=None, hero=None):  # fmt: skip
+HOUSE = Encore("roast", (("Award", "for yapping"),), ("a", "b", "c"), "Certified loud.")
+KEPT = Encore("roast", (("Award", "for yapping"),), ("a", "b", "c"),
+              "Nobody answered. You said hello anyway.", by_ai=True)  # fmt: skip
+
+
+def said(store, who="Marv", text="who gave the tank a keyboard", role="me", at=0.0,
+         loved=False, laughs=0, hero=None, channel="match"):  # fmt: skip
+    """A typed line in a match of its own, and how many others laughed right after."""
     session = store.start_session(NOW + at)
     match = store.start_match(session, NOW + at, "heroselect", "push", "esperanca")
-    line = store.add_message(ts=NOW + at + 1, channel="match", text=text, speaker_raw=who,
-                             match_id=match, player_id=player, role=role)  # fmt: skip
-    store.add_message(ts=NOW + at + 4, channel="match", text="LOL", speaker_raw="Laugher",
-                      match_id=match)  # fmt: skip
+    store.add_message(ts=NOW + at + 1, channel=channel, text=text, speaker_raw=who,
+                      match_id=match, role=role)  # fmt: skip
+    for n in range(laughs):
+        store.add_message(ts=NOW + at + 3 + n, channel="match", text="LOL",
+                          speaker_raw=f"Laugher{n}", match_id=match)  # fmt: skip
     if hero:  # their wheel line in this match says who they played
         store.add_message(ts=NOW + at - 20, channel="team", text="Hello!", speaker_raw=who,
-                          match_id=match, hero=hero)  # fmt: skip
+                          match_id=match, hero=hero, role=role)  # fmt: skip
     if loved:
         store.set_loved(match, NOW)
-    return line
 
 
-def test_yapped_picks_lines_somebody_laughed_at_loved_matches_first(db, no_ocr):
+def test_yapped_shows_the_kept_encores_line_and_counts_every_typed_line(db, no_ocr):
     store, path = db
-    laughed(store, at=100)
-    laughed(store, loved=True, who="PixelGoat", text="i am the payload now", at=0)
-    session = store.start_session(NOW + 500)
-    match = store.start_match(session, NOW + 500, "heroselect", "push", "esperanca")
-    store.add_message(ts=NOW + 501, channel="match", text="nobody laughed at this line",
-                      speaker_raw="Quiet", match_id=match)  # fmt: skip
-    lines = hook_lines.for_year(year(store), False, path)
-    assert shown(lines) == [("Player 1", "i am the payload now"),
-                            ("Player 2", "who gave the tank a keyboard")]  # fmt: skip
-    assert [made.badge for made in lines] == ["1", "2"]
-    assert all(made.line.channel == "match" and made.avatar is None for made in lines)
+    said(store, laughs=2)  # 3 typed lines; the wheel's and the system's don't count
+    said(store, "NoodleBonk", "this lobby needs a nap", None, at=100, hero="Mercy")
+    count, lines = hook_lines.for_year(year(store), KEPT, False, path)
+    assert count == 4
+    assert shown(lines) == [("Play of the year", "Nobody answered. You said hello anyway.")]
+    assert lines[0].badge == "26" and lines[0].colour and lines[0].avatar is None
 
 
-def test_yapped_shows_three_lines_at_most(db, no_ocr):
+def test_without_a_kept_encore_it_is_my_most_loved_line(db, no_ocr):
     store, path = db
-    for n in range(5):
-        laughed(store, who=f"Yapper{n}", text=f"funny line number {n}", at=n * 100)
-    lines = hook_lines.for_year(year(store), False, path)
-    assert [who for who, _ in shown(lines)] == ["Player 1", "Player 2", "Player 3"]
+    said(store, text="laughed at by two of them", laughs=2, at=0)
+    said(store, text="from the match with a heart", loved=True, at=100, channel="team")
+    said(store, text="nobody laughed at this one", at=200)
+    said(store, "NoodleBonk", "somebody else was the funniest", None, loved=True, laughs=3, at=300)
+    said(store, "Biscuit", "my crew was funny too honestly", "crew", loved=True, laughs=3, at=400)
+    count, lines = hook_lines.for_year(year(store), HOUSE, False, path)
+    assert shown(lines) == [("Me", "from the match with a heart")]  # never the house line
+    assert (lines[0].line.channel, lines[0].line.role, lines[0].colour) == ("team", "me", None)
+    assert count == 13
 
 
-def test_yapped_never_shows_a_line_of_the_podium_or_a_nope(db, no_ocr):
+def test_without_a_heart_it_is_the_line_most_people_laughed_at(db, no_ocr):
     store, path = db
-    bestie, nope = store.add_player("PixelGoat", NOW), store.add_player("SaltShaker", NOW)
-    store.set_verdict(nope, "avoid")
-    laughed(store, who="PixelGoat", text="bestie said a funny thing", player=bestie, at=0)
-    laughed(store, who="SaltShaker", text="nope said a funny thing", player=nope, at=100)
-    y = year(store, podium=(Person(bestie, "PixelGoat", "friend", 3, 9),))
-    assert hook_lines.for_year(y, False, path) == []
-    listed = store.add_player("GrumpCat", NOW)  # a Nope of the year, verdict since changed
-    laughed(store, who="GrumpCat", text="listed nope said a thing", player=listed, at=200)
-    y = year(store, podium=y.podium, nopes=(Person(listed, "GrumpCat", "avoid", 1, 2),))
-    assert hook_lines.for_year(y, True, path) == []
+    said(store, text="one of them laughed at this", laughs=1, at=0)
+    said(store, text="three laughed at it", laughs=3, at=100)
+    said(store, text="gg", laughs=5, at=200)  # filler is no hook
+    assert shown(hook_lines.for_year(year(store), HOUSE, False, path)[1]) == [
+        ("Me", "three laughed at it")]  # fmt: skip
 
 
-def test_yapped_leaves_out_every_line_with_a_known_name_in_it(db, no_ocr):
+def test_my_name_shows_only_with_hide_names_off_and_only_when_it_is_mine(db, no_ocr):
     store, path = db
-    laughed(store, text="noodlebonk is throwing again", who="PixelGoat", at=0)
-    laughed(store, text="this lobby needs a nap", who="NoodleBonk", at=100)
-    laughed(store, text="pixelgoat carried", who="Biscuit", role="crew", at=200)  # my crew's too
-    laughed(store, text="gg NoodleBonk's team", who="Marv", role="me", at=300)
-    for crew_shown in (False, True):
-        lines = hook_lines.for_year(year(store), crew_shown, path)
-        assert shown(lines) == [("Player 1", "this lobby needs a nap")]
+    said(store, text="i am the payload now", laughs=1)
+    assert shown(hook_lines.for_year(year(store), HOUSE, True, path)[1])[0][0] == "Marv"
+    assert shown(hook_lines.for_year(year(store), HOUSE, False, path)[1])[0][0] == "Me"
+    said(store, "Marvelous", "a fuzzy match is not my name", "me", loved=True, at=100)
+    assert shown(hook_lines.for_year(year(store), HOUSE, True, path)[1]) == [
+        ("Me", "a fuzzy match is not my name")]  # fmt: skip
 
 
-def test_yapped_leaves_out_a_line_with_a_name_only_settings_know(db, no_ocr, monkeypatch):
+def test_no_line_with_a_known_name_and_nobody_elses_line(db, no_ocr, monkeypatch):
     store, path = db
-    monkeypatch.setattr(hook_lines, "own_names", lambda: OWN | {"pudding"})  # never stored
-    laughed(store, text="pudding is cooking tonight", who="NoodleBonk", at=0)
-    laughed(store, text="this lobby needs a nap", who="NoodleBonk", at=100)
-    for crew_shown in (False, True):
-        lines = hook_lines.for_year(year(store), crew_shown, path)
-        assert shown(lines) == [("Player 1", "this lobby needs a nap")]
+    store.add_player("TurboSnail", NOW)
+    said(store, text="turbosnail is throwing again", loved=True, laughs=3)
+    said(store, text="biscuit carried me all night", loved=True, laughs=3, at=100)  # Settings
+    said(store, "NoodleBonk", "this lobby needs a nap", None, loved=True, laughs=3, at=200)
+    y = year(store, my_typed=2)
+    assert hook_lines.for_year(y, HOUSE, True, path) == (12, [])  # the text and the number
+    said(store, text="we are so back tonight", at=300)
+    assert shown(hook_lines.for_year(y, HOUSE, True, path)[1]) == [
+        ("Marv", "we are so back tonight")]  # fmt: skip
 
 
-def test_yapped_bans_the_podium_and_nopes_by_name_too(db, no_ocr):
+def test_my_own_picture_of_the_hero_i_played_is_the_avatar(db, no_ocr, art):
     store, path = db
-    bestie, nope = store.add_player("PixelGoat", NOW), store.add_player("SaltShaker", NOW)
-    store.add_alias(nope, "SaltierShaker")
-    store.set_verdict(nope, "avoid")
-    other = store.add_player("Wobble", NOW)
-    # their lines, stored without their player or under somebody else's row
-    laughed(store, who="SaltShaker", text="nope line without a player", at=0)
-    laughed(store, who="saltiershaker", text="nope line under an alias", at=100)
-    laughed(store, who="SaltShaker", text="nope line on another row", player=other, at=200)
-    laughed(store, who="PixelGoat", text="podium line without a player", at=300)
-    laughed(store, who="Quiet", text="this lobby needs a nap", at=400)
-    y = year(store, podium=(Person(bestie, "PixelGoat", "friend", 3, 9),),
-             nopes=(Person(nope, "SaltShaker", "avoid", 1, 2),))  # fmt: skip
-    assert shown(hook_lines.for_year(y, False, path)) == [("Player 1", "this lobby needs a nap")]
-    plain = year(store)  # the verdict alone bans the Nope, the podium is the year's
-    texts = [text for _, text in shown(hook_lines.for_year(plain, False, path))]
-    assert texts == ["this lobby needs a nap", "podium line without a player"]
+    said(store, text="i am the payload now", hero="Mercy")
+    said(store, text="a line with no hero known", loved=True, at=100)
+    line = hook_lines.for_year(year(store), HOUSE, False, path)[1][0]
+    assert line.line.text == "a line with no hero known" and line.avatar is None
+    store.set_loved(1, NOW)
+    store.set_loved(2, None)
+    line = hook_lines.for_year(year(store), HOUSE, False, path)[1][0]
+    assert line.line.text == "i am the payload now" and line.avatar.getpixel((5, 5))[1] == 255
 
 
-def test_yapped_names_the_hero_and_shows_my_own_picture_of_it(db, no_ocr, art):
-    store, path = db
-    laughed(store, who="NoodleBonk", text="this lobby needs a nap", at=300, hero="Mercy")
-    laughed(store, who="PixelGoat", text="i am the payload now", at=200, hero="Kiriko")
-    laughed(store, who="Quiet", text="who gave the tank a keyboard", at=100)
-    lines = hook_lines.for_year(year(store), False, path)
-    assert [who for who, _ in shown(lines)] == ["Mercy", "Kiriko", "Player 2"]
-    mercy, kiriko, plain = lines
-    assert mercy.avatar is not None and mercy.avatar.height >= 110  # big enough for the circle
-    assert mercy.avatar.getpixel((5, 5))[:3] == (0, 255, 0)
-    # no picture of Kiriko: the player's number, never a face; and no number is skipped
-    assert (kiriko.avatar, kiriko.badge) == (None, "1")
-    assert (plain.avatar, plain.badge) == (None, "2")
-
-
-def test_yapped_never_gives_a_face_to_a_line_whose_hero_it_doesnt_know(db, no_ocr, art):
-    store, path = db
-    laughed(store, who="NoodleBonk", text="this lobby needs a nap", at=100)
-    laughed(store, who="Marv", text="we are so back", role="me", at=0, hero="Mercy")
-    lines = hook_lines.for_year(year(store), False, path)
-    assert shown(lines) == [("Player 1", "this lobby needs a nap"), ("Me", "we are so back")]
-    assert [made.avatar for made in lines] == [None, None]
-
-
-def test_yapped_numbers_only_the_lines_it_shows(db, no_ocr):
-    store, path = db
-    laughed(store, who="Dropped1", text="noodlebonk again", at=300)
-    laughed(store, who="Dropped2", text="noodlebonk and again", at=200)
-    laughed(store, who="NoodleBonk", text="this lobby needs a nap", at=100)
-    laughed(store, who="NoodleBonk", text="and so do i", at=50)  # the same player again
-    lines = hook_lines.for_year(year(store), False, path)
-    assert shown(lines) == [("Player 1", "this lobby needs a nap"), ("Player 1", "and so do i")]
-
-
-def test_yapped_keeps_a_name_only_when_settings_say_it_is_mine_or_my_crews(db, no_ocr):
-    store, path = db
-    session = store.start_session(NOW)
-    match = store.start_match(session, NOW, "heroselect", "push", "esperanca")
-    for at, who in ((1, "OldCrewMate"), (20, "Biscuit")):  # both stored as crew, once
-        store.add_message(ts=NOW + at, channel="match", text=f"line number {at} of them",
-                          speaker_raw=who, match_id=match, role="crew")  # fmt: skip
-        store.add_message(ts=NOW + at + 2, channel="match", text="haha", speaker_raw="Marv",
-                          match_id=match, role="me")  # fmt: skip
-    named = hook_lines.for_year(year(store), True, path)
-    assert sorted(who for who, _ in shown(named)) == ["Biscuit", "Player 1"]
-    hidden = hook_lines.for_year(year(store), False, path)  # Hide names: nobody's name
-    assert sorted(who for who, _ in shown(hidden)) == ["Player 1", "Player 2"]
-
-
-def test_yapped_looks_past_many_lines_it_may_not_show(db, no_ocr):
-    store, path = db
-    bestie = store.add_player("PixelGoat", NOW)
-    for n in range(45):
-        laughed(
-            store, who="PixelGoat", text=f"bestie line number {n}", player=bestie, at=1000 + n * 20
-        )
-    laughed(store, who="NoodleBonk", text="this lobby needs a nap", at=0)
-    y = year(store, podium=(Person(bestie, "PixelGoat", "friend", 3, 9),))
-    assert len(hook_lines.for_year(y, False, path)) == 1
-
-
-def test_nothing_yapped_shows_holds_a_name_of_the_players_table(db, no_ocr, art):
-    """The whole way through `for_year` on a made-up year: no label, badge or text has a name."""
-    store, path = db
-    people = ["NoodleBonk", "PixelGoat", "SaltShaker", "Wobble", "TurboSnail", "Marv", "Biscuit"]
-    ids = {name: store.add_player(name, NOW) for name in people}
-    store.add_alias(ids["Wobble"], "WobbleTwo")
-    store.set_verdict(ids["SaltShaker"], "avoid")
-    said = [
-        ("NoodleBonk", "this lobby needs a nap", None, "Mercy"),
-        ("PixelGoat", "podium people stay out of it", None, None),
-        ("SaltShaker", "nopes stay out of it too", None, None),
-        ("Wobble", "turbosnail is throwing again", None, None),  # a name in the text
-        ("TurboSnail", "blame wobbletwo honestly", None, "Kiriko"),  # an alias in the text
-        ("TurboSnail", "i am the payload now", None, "Kiriko"),
-        ("Wobble", "who gave the tank a keyboard", None, None),
-        ("Marv", "we are so back", "me", None),
-        ("Biscuit", "marv is cooking tonight", "crew", None),  # my own name in my crew's line
-        ("Biscuit", "certified payload enjoyer", "crew", None),
-    ]
-    for n, (who, text, role, hero) in enumerate(said):
-        laughed(store, who=who, text=text, player=ids[who], at=n * 100, role=role, hero=hero)
-    y = year(store, podium=(Person(ids["PixelGoat"], "PixelGoat", "friend", 3, 9),))
-    conn = yapped.open_read_only(path)
-    found = hook_lines._candidates(conn, y)
-    conn.close()
-    assert any("turbosnail" in row[3] for row in found)  # a line with a name was a candidate
-    secret = [name.casefold() for name in (*people, "WobbleTwo", "Laugher")]
-    for crew_shown in (False, True):
-        hook_lines.MOST, most = 99, hook_lines.MOST  # every line that may show, not three
-        try:
-            lines = hook_lines.for_year(y, crew_shown, path)
-        finally:
-            hook_lines.MOST = most
-        allowed = {"marv", "biscuit"} if crew_shown else set()
-        texts = [made.line.text for made in lines]
-        assert sorted(texts) == sorted([
-            "this lobby needs a nap", "i am the payload now", "who gave the tank a keyboard",
-            "we are so back", "certified payload enjoyer",
-        ])  # fmt: skip
-        for made in lines:
-            for said_ in (made.line.who, made.line.text, made.badge or "",
-                          made.line.translation):  # fmt: skip
-                held = [name for name in secret if name in said_.casefold()]
-                assert set(held) <= allowed and (not held or said_ == made.line.who), said_
-        labels = {made.line.text: (made.line.who, made.badge) for made in lines}
-        assert labels["this lobby needs a nap"] == ("Mercy", None)  # my picture of Mercy
-        assert labels["i am the payload now"][0] == "Kiriko"
-        assert labels["who gave the tank a keyboard"][0].startswith("Player ")
-        mine = ("Marv", None) if crew_shown else ("Me", None)
-        assert labels["we are so back"] == mine
-        crew = labels["certified payload enjoyer"]
-        assert crew == ("Biscuit", None) if crew_shown else crew[0].startswith("Player ")
-        numbers = sorted(int(made.badge) for made in lines if made.badge)
-        assert numbers == list(range(1, len(numbers) + 1))  # in the order used, no gaps
+def test_without_a_database_it_is_my_own_number_and_the_kept_line_or_none(tmp_path, no_ocr):
+    y = Yapped(year=2026, my_typed=41)
+    assert hook_lines.for_year(y, HOUSE, False, tmp_path / "none.db") == (41, [])
+    count, lines = hook_lines.for_year(y, KEPT, False, tmp_path / "none.db")
+    assert count == 41 and shown(lines) == [("Play of the year", KEPT.tagline)]
 
 
 # The name cover is not the hook's any more (#844); it stays for the receipt (#845).

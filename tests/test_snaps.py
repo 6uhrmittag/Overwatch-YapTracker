@@ -268,3 +268,13 @@ def test_my_crew_keeps_its_name_when_only_the_games_rows_have_it():
     names = ("voidling", "oldpal", "pudding", "marvling", "moonpebble")
     assert not any(name in hidden.text.casefold() for name in names)
     assert ", Me and Player" in hidden.text
+
+
+def test_a_line_knows_whether_it_is_mine_or_my_crews():
+    """For the videos' bubbles (#876): the crew's lines get their own colour. Also with the
+    names hidden: the colour says "crew", never who."""
+    for hide in (False, True):
+        roles = [made.role for made in snap_lines(CHAT, hide_names=hide)]
+        assert roles == [m.role or "" for m in CHAT] and "crew" in roles and "me" in roles
+    joined = line("system", "MoonPebble", "[MoonPebble] started playing Overwatch.", role="crew")
+    assert snap_lines([joined])[0].role == ""
