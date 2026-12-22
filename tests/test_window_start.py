@@ -24,8 +24,8 @@ class Proc:
 
     def __init__(self, world, pid, loads_at=None, dies_at=None, code=1):
         self.world, self.pid, self.code = world, pid, code
-        self.loads_at, self.dies_at = loads_at, dies_at
-        self.started = self.exitcode = None
+        self.loads_at, self.dies_at, self.late_load = loads_at, dies_at, 0
+        self.started = self.exitcode = self.ended = None
         self.killed = False
 
     def start(self):
@@ -36,19 +36,21 @@ class Proc:
 
     def is_alive(self):
         if self.exitcode is None and self.dies_at is not None and self.age() >= self.dies_at:
-            self.exitcode = self.code
+            self.exitcode, self.ended = self.code, self.started + self.dies_at
         return self.exitcode is None
 
     def kill(self):
-        self.killed, self.exitcode = True, -9
+        self.killed, self.exitcode, self.ended = True, -9, self.world.now
+        self.world.extra_loads += self.late_load  # its page request, arriving as it is ended
 
     def join(self, timeout=None):
         pass
 
     def loaded(self):
-        if self.loads_at is None or self.started is None or self.exitcode not in (None, 0):
+        if self.loads_at is None or self.started is None:
             return False
-        return self.age() >= self.loads_at
+        ended = self.world.now if self.ended is None else self.ended
+        return ended - self.started >= self.loads_at
 
 
 class World:
@@ -58,13 +60,19 @@ class World:
         self.now, self.until, self.memory = 0.0, until, memory
         self.procs = [Proc(self, 100 + n, **script) for n, script in enumerate(scripts)]
         self.made, self.told, self.always_alive = [], [], True
-        self.window = Window(self.make, lambda: any(p.loaded() for p in self.made),
+        self.extra_loads, self.up_at = 0, 0.0
+        self.window = Window(self.make, self.loads, server_up=lambda: self.now >= self.up_at,
                              tell=self.told.append, memory=lambda: self.memory,
                              own_log=lambda: "WebView2 said no", clock=lambda: self.now,
                              wait=self.wait)  # fmt: skip
 
+    def loads(self):
+        return self.extra_loads + sum(p.loaded() for p in self.made)
+
     def make(self):
         self.made.append(self.procs[len(self.made)])
+        if isinstance(self.made[-1].code, Exception):
+            raise self.made[-1].code
         return self.made[-1]
 
     def wait(self, seconds):
@@ -149,6 +157,87 @@ def test_a_window_closed_before_its_page_was_seen_ends_the_app_as_before():
     assert window.state == "closed" and len(world.made) == 1 and world.told == []
 
 
+def test_windows_refusing_to_start_the_process_is_a_failed_try_not_the_end(caplog):
+    world = World({"code": OSError(1455, "the paging file is too small")}, {"loads_at": 2})
+    window = world.run()
+    assert window.state == "open" and window.is_alive() and world.always_alive
+    assert "its process couldn't be started (OSError(1455" in caplog.text
+    never = World({"code": OSError(1455, "no")}, {"code": MemoryError()}, until=300.0)
+    assert never.run().is_alive() and len(never.told) == 1 and never.window.state == "none"
+
+
+def test_memory_that_was_low_during_the_tries_is_said_even_if_it_is_back():
+    world = World({}, {}, memory=LOW)
+    world.window._wait = lambda s: (World.wait(world, s), setattr(world, "memory", PLENTY))
+    world.run()
+    assert "low on memory" in world.told[0]
+
+
+def test_an_earlier_tries_page_load_doesnt_count_for_the_next_one(caplog):
+    world = World({}, {}, until=300.0)
+    world.procs[0].late_load = 1
+    window = world.run()
+    assert window.state == "none" and len(world.told) == 1  # the second try was still watched
+
+
+def test_the_minute_counts_from_when_the_server_is_up(caplog):
+    world = World({"loads_at": 135})  # the app itself took 130 s to start (a migration)
+    world.up_at = 130.0
+    window = world.run()
+    assert window.state == "open" and len(world.made) == 1 and world.told == []
+    slow = World({}, {"loads_at": 1})
+    slow.up_at = 130.0
+    slow.run()
+    assert slow.made[1].started == pytest.approx(190, abs=1)
+
+
+def test_an_empty_window_closed_by_hand_ends_the_app(caplog):
+    caplog.set_level(logging.INFO)
+    world = World({"dies_at": 1, "code": 3}, {"dies_at": 200, "code": 0})
+    window = world.run()
+    assert len(world.told) == 1 and "without ever loading its page" in caplog.text
+    assert window.state == "closed" and not window.is_alive()
+    crashed = World({"dies_at": 1, "code": 3}, {"dies_at": 200, "code": 5}, until=400.0)
+    assert crashed.run().is_alive()  # a crash is no reason to stop recording
+    assert "left to itself, ended with exit code 5" in caplog.text
+
+
+def test_a_window_that_crashes_later_is_an_error_in_the_log(caplog):
+    world = World({"loads_at": 3, "dies_at": 9, "code": 0xC0000017})
+    assert not world.run().is_alive()
+    assert "ended with exit code 3221225495; its own log says: WebView2 said no" in caplog.text
+
+
+def test_the_second_try_gets_fresh_queues(monkeypatch):
+    from nicegui.native import native
+
+    class Real:
+        made = []
+
+        def Queue(self):  # noqa: N802
+            return object()
+
+        def Process(self, **kwargs):  # noqa: N802
+            self.made.append(kwargs["args"])
+            return kwargs
+
+    old = (object(), object())
+    monkeypatch.setattr(native, "method_queue", old[0])
+    monkeypatch.setattr(native, "response_queue", old[1])
+    seen = []
+    context = window_start._Context(Real(), seen.append)
+    context.Process(target=print, args=("http", old[0], old[1], "pipe"), daemon=True)
+    seen[0](), seen[0]()
+    first, second = Real.made
+    assert first == ("http", old[0], old[1], "pipe")
+    assert second == ("http", native.method_queue, native.response_queue, "pipe")
+    assert native.method_queue is not old[0] and native.response_queue is not old[1]
+
+
+def test_the_message_isnt_titled_like_the_app_window():
+    assert not window_start.TITLE.startswith("YapTracker")  # single_instance finds that
+
+
 def test_the_window_on_screen_is_a_step_in_the_log(caplog):
     caplog.set_level(logging.INFO)
     world = World({"loads_at": 5})
@@ -159,7 +248,7 @@ def test_the_window_on_screen_is_a_step_in_the_log(caplog):
 
 def test_a_broken_watch_never_ends_a_running_window(caplog):
     world = World({"loads_at": 3, "dies_at": 50, "code": 0})
-    world.window._loaded = lambda: 1 / 0
+    world.window._on_screen = lambda: 1 / 0
     window = world.run()
     assert "the watch over its start failed" in caplog.text
     assert world.always_alive and world.now >= 50 and not window.is_alive()
@@ -179,7 +268,9 @@ def test_real_processes_a_failed_start_is_tried_again_without_ending_the_app(tmp
         made.append(context.Process(target=target, args=args, daemon=True))
         return made[-1]
 
-    window = Window(make, marker.exists, tell=None, memory=lambda: None, timeout_s=120)
+    window = Window(
+        make, lambda: int(marker.exists()), tell=None, memory=lambda: None, timeout_s=120
+    )
     window.start()
     deadline = time.monotonic() + 120
     while window.is_alive() and time.monotonic() < deadline:
@@ -199,8 +290,8 @@ def test_nicegui_still_starts_its_window_the_way_the_watch_stands_in_for(monkeyp
         assert line in source
     real = native.SPAWN_CONTEXT
     monkeypatch.setattr(native, "SPAWN_CONTEXT", real)
-    window_start.install(lambda: True, tell=None)
-    window_start.install(lambda: True, tell=None)  # twice changes nothing
+    window_start.install(lambda: 1, tell=None)
+    window_start.install(lambda: 1, tell=None)  # twice changes nothing
     process = native.SPAWN_CONTEXT.Process(target=print, args=("hi",), daemon=True)
     assert isinstance(process, Window) and process.is_alive()
     assert native.SPAWN_CONTEXT._real is real and native.SPAWN_CONTEXT.Queue == real.Queue

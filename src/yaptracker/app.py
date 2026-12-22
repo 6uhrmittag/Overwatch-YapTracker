@@ -457,7 +457,7 @@ def _watch_window_start(smoke_test: bool) -> None:
 
         return single_instance.own_window() is not None
 
-    window_start.install(shell.loaded, on_screen=on_screen,
+    window_start.install(shell.loads, server_up=lambda: app.is_started, on_screen=on_screen,
                          tell=None if smoke_test else window_start.say)  # fmt: skip
 
 

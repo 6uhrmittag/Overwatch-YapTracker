@@ -27,6 +27,7 @@ POLL_S = 0.5
 TRIES = 2
 LOW_COMMIT = 3 * 2**30  # 2026-12-22: 1-2 GB left of 93
 _GB = 2**30
+TITLE = "A word from YapTracker"
 NO_WINDOW = "YapTracker is recording, but its window couldn't open."
 LOW_MEMORY = " Your PC is low on memory. Close some apps, then open YapTracker again."
 TRY_AGAIN = " Open YapTracker again to try once more."
@@ -94,7 +95,8 @@ def say(text: str) -> None:
     def show() -> None:
         import ctypes
 
-        ctypes.windll.user32.MessageBoxW(None, text, "YapTracker", 0x30)  # OK, warning sign
+        # Not titled "YapTracker...": the app window is found by that (single_instance).
+        ctypes.windll.user32.MessageBoxW(None, text, TITLE, 0x30)  # OK, warning sign
 
     threading.Thread(target=show, name="window message", daemon=True).start()
 
@@ -111,15 +113,17 @@ def own_log() -> str:
 class Window:
     """The window's process as NiceGUI sees it (`start`, `is_alive`), watched.
 
-    `make` builds a new, unstarted process; `loaded` says whether the page has been asked for
-    (WebView2 works); `on_screen` whether Windows has the window. `wait` and `clock` are
+    `make` builds a new, unstarted process; `loads` counts how often the page was asked for
+    (WebView2 works); `server_up` says when the window can ask at all; `on_screen` whether
+    Windows has the window. `wait` and `clock` are
     seconds, for tests."""
 
     def __init__(
         self,
         make: Callable[[], object],
-        loaded: Callable[[], bool],
+        loads: Callable[[], int],
         *,
+        server_up: Callable[[], bool] = lambda: True,
         on_screen: Callable[[], bool] = lambda: False,
         tell: Callable[[str], None] | None = say,
         memory: Callable[[], Memory | None] = memory,
@@ -128,14 +132,17 @@ class Window:
         clock: Callable[[], float] = time.monotonic,
         wait: Callable[[float], object] | None = None,
     ) -> None:
-        self._make, self._loaded, self._on_screen = make, loaded, on_screen
+        self._make, self._loads, self._on_screen = make, loads, on_screen
+        self._server_up = server_up
         self._tell, self._memory, self._own_log = tell, memory, own_log
         self._timeout_s, self._clock = timeout_s, clock
         self._stop = threading.Event()
         self._wait = wait or self._stop.wait
         self._closed = threading.Event()
-        self._process: object | None = None
+        self._process: object | None = None  # the last one that really started
         self._began = 0.0
+        self._before = 0  # page loads before the try under way: an earlier try's don't count
+        self._low = False  # memory was low at some point of the tries
         self.state = "new"  # new | opening | open | none | closed: for the log and the tests
 
     # --- what NiceGUI uses -----------------------------------------------------------------
@@ -144,8 +151,8 @@ class Window:
         threading.Thread(target=self.run, name="window start", daemon=True).start()
 
     def is_alive(self) -> bool:
-        """False ends the app (NiceGUI: "the window was closed"). So only once a window that
-        opened has gone, never because one didn't come."""
+        """False ends the app (NiceGUI: "the window was closed"). So only once a window has
+        been closed, never because one didn't come."""
         return not self._closed.is_set()
 
     # --- the watching ----------------------------------------------------------------------
@@ -154,55 +161,73 @@ class Window:
         self._stop.set()
 
     def run(self) -> None:
+        found = "stopped"
         try:
             self._began = self._clock()
             found = self._open()
             if found == "none":
                 found = self._late()
             if found == "open":
-                self._until_closed()
+                found = self._until_closed()
         except Exception:  # NiceGUI would wait forever for a window nobody watches
             log.exception("window: the watch over its start failed; it is left to itself")
             process = self._process
             while process is not None and process.is_alive() and not self._stop.is_set():
                 self._wait(POLL_S)
-        if not self._stop.is_set() and self.state != "none":
+            found = "stopped" if process is None else "closed"  # none started: nothing closed
+        if found == "closed" and not self._stop.is_set():
             self.state = "closed"
             self._closed.set()
+
+    def _free(self) -> object:
+        found = self._memory()
+        self._low = self._low or (found is not None and found.low)
+        return found or "unknown"
 
     def _open(self) -> str:
         """Up to TRIES processes. "open", "closed" (closed again before we looked) or "none"."""
         for n in range(1, TRIES + 1):
             self.state = "opening"
-            log.info("window: starting its process (try %d of %d); free: %s",
-                     n, TRIES, self._memory() or "unknown")  # fmt: skip
-            process = self._process = self._make()
-            process.start()
-            started = self._clock()
-            log.info("window: process started (pid %s)", process.pid)
-            found = self._watch(process, started)
+            log.info("window: starting its process (try %d of %d); free: %s", n, TRIES,
+                     self._free())  # fmt: skip
+            self._before = self._loads()
+            process = None
+            try:
+                process = self._make()
+                process.start()
+            except Exception as error:  # Windows had no memory for it, of all things
+                found = f"its process couldn't be started ({error!r})"
+                process = None
+            else:
+                self._process = process
+                log.info("window: process started (pid %s)", process.pid)
+                found = self._watch(process)
             if found in ("open", "closed", "stopped"):
                 return found
             log.error("window: %s; its own log says: %s; free: %s", found,
-                      self._own_log() or "nothing", self._memory() or "unknown")  # fmt: skip
-            if n < TRIES and process.is_alive():
+                      self._own_log() or "nothing", self._free())  # fmt: skip
+            if n < TRIES and process is not None and process.is_alive():
                 process.kill()  # only our own window process
                 process.join(5)
         self.state = "none"
-        free = self._memory()
-        low = free is not None and free.low
         log.error("window: no window after %d tries, recording goes on without it%s", TRIES,
-                  " (low on memory)" if low else "")  # fmt: skip
+                  " (low on memory)" if self._low else "")  # fmt: skip
         if self._tell is not None:
-            self._tell(message(low))
+            self._tell(message(self._low))
         return "none"
 
-    def _watch(self, process, started: float) -> str:
-        """One process until its page loads: "open", "closed", "stopped", or what went wrong."""
-        seen = False
+    def _watch(self, process) -> str:
+        """One process until its page loads: "open", "closed", "stopped", or what went wrong.
+        The minute counts from when the server is up: the window waits for it, and a slow start
+        of the app (a migration, a full disk) isn't the window's fault."""
+        started = up = self._clock()
+        waited_for_server = seen = False
         while not self._stop.is_set():
-            took = self._clock() - started
-            if self._loaded():
+            now = self._clock()
+            took = now - started
+            if not self._server_up():
+                waited_for_server, up = True, now
+            if self._loads() > self._before:
                 self.state = "open"
                 log.info("window: page loaded after %.1f s (pid %s)", took, process.pid)
                 return "open"
@@ -217,31 +242,60 @@ class Window:
             if not seen and self._on_screen():
                 seen = True
                 log.info("window: on screen after %.1f s, page not loaded yet", took)
-            if took >= self._timeout_s:
+            if now - up >= self._timeout_s:
                 where = "on screen" if seen or self._on_screen() else "not on screen"
-                return (f"no page after {took:.0f} s, its process (pid {process.pid}) still "
-                        f"runs, window {where}")  # fmt: skip
+                server = f" ({now - up:.0f} s after the server was up)" if waited_for_server else ""
+                return (f"no page after {took:.0f} s{server}, its process (pid {process.pid}) "
+                        f"still runs, window {where}")  # fmt: skip
             self._wait(POLL_S)
         return "stopped"
 
     def _late(self) -> str:
         """No window, the last process left to itself: it may still come (it did after 6.5
-        minutes on 2026-12-22)."""
+        minutes on 2026-12-22). Closed by the user as an empty window: the app ends, as ever."""
+        process = self._process
         while not self._stop.is_set():
-            if self._loaded():
+            if self._loads() > self._before:
                 self.state = "open"
                 log.warning("window: opened after all, %.0f s after the start",
                             self._clock() - self._began)  # fmt: skip
                 return "open"
+            if process is not None and not process.is_alive():
+                if process.exitcode == 0:
+                    log.info("window: closed (exit code 0) without ever loading its page")
+                    return "closed"
+                log.error("window: its process (pid %s), left to itself, ended with exit code %s",
+                          process.pid, process.exitcode)  # fmt: skip
+                process = None
             self._wait(POLL_S)
         return "stopped"
 
-    def _until_closed(self) -> None:
+    def _until_closed(self) -> str:
         process = self._process
         while process.is_alive() and not self._stop.is_set():
             self._wait(POLL_S)
-        if not self._stop.is_set():
-            log.info("window: closed (exit code %s)", process.exitcode)
+        if self._stop.is_set():
+            return "stopped"
+        if process.exitcode == 0:
+            log.info("window: closed (exit code 0)")
+        else:  # not the user's doing; the app ends with its window all the same
+            log.error("window: its process (pid %s) ended with exit code %s; its own log says: %s",
+                      process.pid, process.exitcode, self._own_log() or "nothing")  # fmt: skip
+        return "closed"
+
+
+def _fresh_queues(real, args: tuple) -> tuple:
+    """For the second try: new queues between app and window. The first process was ended
+    while it read the old ones, and a queue whose reader died holding its lock stays shut."""
+    from nicegui.native import native
+
+    swap = {}
+    for name in ("method_queue", "response_queue"):
+        old = getattr(native, name)
+        if old is not None:
+            setattr(native, name, real.Queue())
+            swap[id(old)] = getattr(native, name)
+    return tuple(swap.get(id(arg), arg) for arg in args)
 
 
 class _Context:
@@ -251,16 +305,24 @@ class _Context:
         self._real, self._window = real, window
 
     def Process(self, *args, **kwargs) -> Window:  # noqa: N802 - multiprocessing's name
-        return self._window(lambda: self._real.Process(*args, **kwargs))
+        made = []
+
+        def make() -> object:
+            if made and "args" in kwargs:
+                kwargs["args"] = _fresh_queues(self._real, kwargs["args"])
+            made.append(True)
+            return self._real.Process(*args, **kwargs)
+
+        return self._window(make)
 
     def __getattr__(self, name: str):
         return getattr(self._real, name)
 
 
-def install(loaded: Callable[[], bool], **options) -> None:
+def install(loads: Callable[[], int], **options) -> None:
     """Before ui.run(native=True): the window process NiceGUI starts is watched."""
     from nicegui.native import native
 
     if not isinstance(native.SPAWN_CONTEXT, _Context):
         native.SPAWN_CONTEXT = _Context(native.SPAWN_CONTEXT,
-                                        lambda make: Window(make, loaded, **options))  # fmt: skip
+                                        lambda make: Window(make, loads, **options))  # fmt: skip

@@ -96,9 +96,9 @@ def _connected(page: Client) -> None:
             other.delete()
 
 
-def loaded() -> bool:
-    """Has the window asked for its page at least once? (#877)"""
-    return _loads["n"] > 0
+def loads() -> int:
+    """How often the window asked for its page since the start (#877)."""
+    return _loads["n"]
 
 
 def root() -> None:
