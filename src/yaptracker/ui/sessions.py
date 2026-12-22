@@ -361,7 +361,7 @@ def _transcript(match, number: int, back, line_id: int | None = None,
         snap_dialog(chosen, f"{_title(match, number)}{mode} \u00b7 {day}", match.started_at)
 
     def open_video(chosen: list) -> None:  # Hide names knows the hidden rows too (#857)
-        clip_dialog(chosen, match.started_at, known=store.messages(match.id))
+        clip_dialog(chosen, match.started_at, known=store.messages(match.id) if store else chosen)
 
     def loved_changed() -> None:  # a video is offered on loved matches (#789)
         picker.allow_video(store is not None and store.loved(match.id))
