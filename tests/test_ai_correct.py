@@ -824,3 +824,39 @@ def test_a_line_typed_twice_whose_second_reading_is_garbled_stays_two_lines(tmp_
     frames = [(0, [(300, LINE)]), (1, [(300, LINE)]), (3, [(300, LINE)]),
               (8, both), (9, both), (11, both)]  # fmt: skip
     assert len(replayed(tmp_path, frames)) == 2
+
+
+def test_the_tidy_up_stores_a_short_line_next_to_a_row_the_ai_hid(tmp_path):
+    """#874: a light match; the fading line read as garbage is hidden (#691), and the "gg" light
+    reading missed was taken for that hidden row, for the long name in both."""
+    store = Store.open(tmp_path / "y.db", tmp_path / "b")
+    tracker, clock = MatchTracker(store, Pause()), [1000.0]
+    tracker.capture_alive(1000.0)
+    tracker.new_match(1000.0, source="heroselect")
+    said, garbled = "[NoodleBonker]: honey is not vegan noooooooo", "[NoodleBonker]: hor noooc"
+    light, best, images = {}, {}, []  # images are kept: id() is the key
+    reader = ChatReader(lambda image: light[id(image)], store, tracker, clock=lambda: clock[0],
+                        min_gap_s=0.0, read_kept=lambda image, mode: best[id(image)])  # fmt: skip
+
+    def rows(*texts):
+        return [OcrLine(text, 0.95, Region(10, 270 + 30 * n, 400, 22))
+                for n, text in enumerate(texts)]  # fmt: skip
+
+    for t, by_light, by_best in ((0, [said], [said]), (2, [said], [said]), (9, [garbled], [said]),
+                                 (9.5, [garbled], [said, "[NoodleBonker]: gg"])):  # fmt: skip
+        images.append(np.zeros((395, 615, 3), np.uint8))
+        light[id(images[-1])], best[id(images[-1])] = rows(*by_light), rows(*by_best)
+        clock[0] = 1000.0 + t
+        reader.read_frame(clock[0], images[-1])
+        reader.keep_for_tidy(images[-1])
+    last = store.messages(tracker.match_id)[-1]
+    assert last.text == "hor noooc"
+    worker(tmp_path, store, said).handle(
+        ai_correct.Waiting(last.id, last.ts, frozenset({"readings disagree"}), 0.0)
+    )
+    assert not store.is_live(last.id)  # hidden by the AI correction
+    while (kept := reader.tidy_frames.pop()) is not None:
+        reader.tidy_frame(kept)
+    assert [m.text for m in store.messages(tracker.match_id)] == ["honey is not vegan noooooooo",
+                                                                  "gg"]  # fmt: skip
+    store.close()

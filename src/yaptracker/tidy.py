@@ -13,12 +13,25 @@ finds is put next to the stored light line:
 from dataclasses import dataclass, field
 
 from rapidfuzz import fuzz
+from rapidfuzz.distance import Levenshtein
 
-from yaptracker.dedup import Dedup, Yap, match_key, text_key
+from yaptracker.dedup import SAME, Dedup, Yap, match_key, text_key
 from yaptracker.store.repo import Message
 
 NEAR_S = 15.0  # a line's light and best readings: first seen at most this far apart
 ALIKE = 70  # fuzzy ratio of the folded "speaker text" keys (light readings are rougher)
+
+
+def _own_line(row: str, read: str, deleted: bool) -> bool:
+    """The texts alone, without the name both have, say the same (#874). A row this tidy-up put
+    in was read by the same reader: as close as dedup asks for. A deleted light row may be
+    rougher: ALIKE, or one letter apart ("og" for "gg" is only 50/100; a lone letter is no
+    reading of another)."""
+    a, b = text_key(None, row), text_key(None, read)
+    if not deleted:
+        return fuzz.ratio(a, b) >= SAME
+    near = min(len(a), len(b)) > 1 and Levenshtein.distance(a, b) <= 1
+    return near or fuzz.ratio(a, b) > ALIKE
 
 
 def _who(message: Message) -> str | None:
@@ -50,9 +63,12 @@ class TidyMatch:
 
     def place(self, yap: Yap, stored: list[tuple[Message, bool]]) -> tuple[Message, bool] | None:
         """The stored light line this best reading is, if any: the most alike one close in time.
-        (message, hands off): deleted or fixed by hand lines are paired but never changed."""
+        (message, hands off): deleted or fixed by hand lines are paired but never changed.
+        A deleted row, or one this tidy-up put in, is this line only when the texts alone are
+        alike too, else the line is a new one (#874): with a long name in both, "gg" was taken for
+        the garbage the AI correction had hidden, or written over the "ty" found just before."""
         key = match_key(yap.best)
-        best, best_score = None, ALIKE
+        best, best_score, gone = None, ALIKE, False
         for message, deleted in stored:
             if message.id in self.taken or abs(message.ts - yap.first_seen) > NEAR_S:
                 continue
@@ -63,7 +79,11 @@ class TidyMatch:
                 and abs(message.ts - yap.first_seen) < abs(best[0].ts - yap.first_seen)
             ):
                 best, best_score = (message, deleted or message.edited_at is not None), score
+                gone = deleted
         if best is not None:
+            put_in = best[0].id in self.links.values()  # (light lines paired are in `taken`)
+            if (gone or put_in) and not _own_line(best[0].text, yap.best.text, gone):
+                return None
             self.taken.add(best[0].id)
             self.light[best[0].id] = shown(best[0])
         return best

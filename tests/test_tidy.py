@@ -235,3 +235,83 @@ def test_match_139_read_light_then_tidied_up_is_the_best_transcript(store):
         reader.tidy_frame(kept)
     tidied = Counter((m.speaker_raw, m.text) for m in store.messages(tracker.match_id))
     assert tidied == best_only
+
+
+# --- a deleted row keeps its own line out, and nothing else (#874) --------------------------
+def tidied_after_delete(store, name, light_text, *frames, hero=None):
+    """A light row deleted 5 s into the match, then the tidy-up of `frames`: (seconds, the best
+    reader's texts, newest last). -> (the texts shown, the lines the tidy-up counts as found)."""
+
+    def said(text):
+        return f"{name} ({hero}): {text}" if hero else f"[{name}]: {text}"
+
+    tracker, clock, best, images = match(store, mode="QUICK PLAY"), [T0], {}, []
+    reader = reader_for(store, tracker, best, clock)
+    row = store.add_message(ts=T0 + 5, channel="team" if hero else "match", speaker_raw=name,
+                            hero=hero, text=light_text, match_id=tracker.match_id)  # fmt: skip
+    store.delete_message(row, T0 + 20)
+    for t, texts in frames:
+        images.append(np.zeros((200, 400, 3), np.uint8))  # kept: id() is the key
+        best[id(images[-1])] = [line(said(text), 10 + 30 * n) for n, text in enumerate(texts)]
+        clock[0] = T0 + t
+        reader.keep_for_tidy(images[-1])
+    while (kept := reader.tidy_frames.pop()) is not None:
+        reader.tidy_frame(kept)
+    return [m.text for m in store.messages(tracker.match_id)], reader.tidied[2]
+
+
+@pytest.mark.parametrize(
+    ("name", "deleted", "found"),
+    [
+        ("NoodleBonker", "hor noooc", "gg"),
+        ("NoodleBonker", "hor nooooooc", "oh no"),
+        ("Pip", "hor noooc", "oh no"),  # short lines alike enough even with a short name
+        ("NoodleBonker", "gg", "gg wp"),  # one starts the other, still two lines
+        ("NoodleBonker", "gg", "ty"),
+        ("NoodleBonker", "?", "k"),  # nothing but marks is no reading of a letter
+    ],
+)
+def test_a_deleted_row_isnt_taken_for_another_line_of_the_same_player(store, name, deleted, found):
+    """The name counted in the likeness: a long one made any two short lines the same line, and
+    the one light reading had missed was never stored."""
+    assert tidied_after_delete(store, name, deleted, (8, [found])) == ([found], 1)
+
+
+@pytest.mark.parametrize(
+    ("name", "hero", "deleted", "read"),
+    [
+        ("Pip", None, "so please no killing", "so please no killing"),
+        ("NoodleBonker", None, "so plcase no kiling", "so please no killing"),
+        ("NoodleBonker", None, "gg", "GG!"),
+        ("NoodleBonker", None, "og", "gg"),  # one letter of two is only 50/100 alike
+        ("Pip", "Ana", "I need heallng!", "I need healing!"),
+    ],
+)
+def test_a_deleted_line_read_a_little_differently_stays_gone(store, name, hero, deleted, read):
+    assert tidied_after_delete(store, name, deleted, (5, [read]), hero=hero) == ([], 0)
+
+
+def test_a_deleted_gg_keeps_one_gg_out_not_the_next_one(store):
+    assert tidied_after_delete(store, "NoodleBonker", "gg", (5, ["gg"]), (11, ["gg", "gg"])) == (
+        ["gg"], 1)  # fmt: skip
+
+
+def test_the_only_gg_the_best_reader_sees_is_the_deleted_one(store):
+    """Up to 15 s later, as before #874: the same words can't be told apart."""
+    assert tidied_after_delete(store, "NoodleBonker", "gg", (12, ["gg"])) == ([], 0)
+
+
+@pytest.mark.parametrize(("one", "two"), [("gg", "ty"), ("now", "no")])
+def test_two_lines_light_missed_are_both_stored(store, one, two):
+    """The second was written over the first, which the tidy-up had just put in (#874)."""
+    assert tidied_after_delete(
+        store, "NoodleBonker", "hor noooc", (8, [one]), (10, [one, two])
+    ) == ([one, two], 2)
+
+
+def test_a_found_line_read_as_new_once_more_stays_one(store):
+    """The best reader's own repeat, past the 10 s a line stays known, goes into the line found
+    before it, as before #874."""
+    assert tidied_after_delete(
+        store, "NoodleBonker", "hor noooc", (8, ["oh no please"]), (20, ["oh no please"])
+    ) == (["oh no please"], 1)
