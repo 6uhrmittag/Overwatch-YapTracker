@@ -25,6 +25,7 @@ from yaptracker.ui.calibrate import calibrate
 from yaptracker.ui.chat_colours import chat_colours_card
 from yaptracker.ui.components import (
     SPICY,
+    VERDICTS,
     button,
     callout_toggle,
     count,
@@ -49,10 +50,10 @@ from yaptracker.ui.line_actions import (
     translate_button,
 )
 from yaptracker.ui.lookup import lookup_card
-from yaptracker.ui.name_marks import FRESH_S, NameMarks, set_kind, system_name
+from yaptracker.ui.name_marks import FRESH_S, NameMarks, system_name, update_mark
 from yaptracker.ui.picker import LinePicker
 from yaptracker.ui.picture_cap import picture_cap
-from yaptracker.ui.quick_verdict import CLICK_NOT_DRAG, clickable_name
+from yaptracker.ui.quick_verdict import CLICK_NOT_DRAG, changes, clickable_name
 from yaptracker.ui.reading import reading_card
 from yaptracker.ui.setup import setup_wizard, startup_card
 from yaptracker.ui.snap_dialog import snap_dialog
@@ -155,6 +156,13 @@ def repeat(row: dict, message_id: int | None = None) -> None:
 PICK_NOT_DRAG = "(e) => { if (window.getSelection().isCollapsed) emit({shiftKey: e.shiftKey}); }"
 
 
+def colour_line(line: ui.element, verdict: str | None) -> None:
+    """A known player's line: the underline and tint in their verdict colour, or neither."""
+    old = " ".join(["yt-line--known", *(f"yt-known--{v}" for v in VERDICTS)])
+    new = f"yt-line--known yt-known--{verdict}" if verdict else ""
+    line.classes(add=new, remove=old)
+
+
 def chat_line(
     message, started_at: float | None, verdict: str | None = None, on_click=None, marks=None
 ) -> dict:
@@ -163,13 +171,13 @@ def chat_line(
     with `marks` (NameMarks), a small verdict mark next to the name, system lines too (#519).
     Comms-wheel callouts are small and dimmed, with the hero (#185)."""
     channel = message.channel if message.channel in _CHANNELS else "chat"
-    known = f" yt-line--known yt-known--{verdict}" if verdict else ""
     callout = " yt-line--callout" if message.hero else ""
     with (
         ui.element("div")
-        .classes(f"yt-line yt-line--{channel}{known}{callout}")
+        .classes(f"yt-line yt-line--{channel}{callout}")
         .mark(f"chat-line line-{message.id}") as line
     ):
+        colour_line(line, verdict)
         seconds = int(message.ts - started_at) if started_at else 0
         before = "-" if seconds < 0 else ""  # chat before the match started (#307)
         seconds = abs(seconds)
@@ -199,8 +207,9 @@ def chat_line(
         line.on("click", lambda: show_picture(message, row), js_handler=CLICK_NOT_DRAG)
     row = {"name": name, "text": text, "shown": None, "line": line, "count": times, "times": 1,
            "ids": [message.id], "edited": edited, "ch": ch, "channel": channel,
-           "mark": mark}  # fmt: skip
-    body = text.parent_slot.parent  # Translate flows after the text: no width off it (#226)
+           "mark": mark, "message": message}  # fmt: skip
+    # Translate flows after the text: no width off it (#226)
+    body = row["body"] = text.parent_slot.parent
     row["translated"] = translate_button(body, message, body)  # Translate chat on (#468, #469)
     edit_button(line, message.id, text, edited)  # a misread line: fixed in place (#227)
     delete_button(line, lambda: row["ids"])  # a doubled or wrong line: gone in one click (#227)
@@ -692,21 +701,26 @@ def _refresh_chat(chat: dict, lines, picker, who, count_callouts, clicked) -> No
 
 
 def _live_marks(chat: dict, match_id: int, messages: list) -> NameMarks:
-    """Who's known in this match's lines (#519): read again at most every FRESH_S, and
-    only when a line arrived; a verdict set meanwhile updates the marks already shown."""
+    """Who's known in this match's lines (#519): read again at most every FRESH_S, when a
+    line arrived, and at once after a quick verdict or its Undo (#758); either way the marks of
+    the lines already shown are updated."""
     marks = chat.get("marks")
     new = any(m.id not in chat["rows"] for m in messages)
+    stuck, chat["stuck"] = chat.get("stuck"), changes()
     fresh = (
         marks
         and marks.match_id == match_id
+        and stuck == chat["stuck"]
         and (not new or time.monotonic() - marks.read_at < FRESH_S)
     )
     if fresh:
         return marks
     marks = chat["marks"] = NameMarks(match_id, messages, before=marks)
+    said = {m.id: m for m in messages}
     for row in {id(r): r for r in chat["rows"].values()}.values():
-        if row.get("mark"):
-            set_kind(row["mark"], marks.kind(row["mark"]["pid"]))
+        # who said it may have changed since it was drawn (AI correction, a better reading)
+        row["message"] = said.get(row["message"].id, row["message"])
+        update_mark(row, marks)
     return marks
 
 

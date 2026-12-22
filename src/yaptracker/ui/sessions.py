@@ -24,8 +24,9 @@ from yaptracker.ui.components import (
     when,
 )
 from yaptracker.ui.heart import Heart
-from yaptracker.ui.name_marks import NameMarks
+from yaptracker.ui.name_marks import NameMarks, update_mark
 from yaptracker.ui.picker import VIDEO_LINES, LinePicker
+from yaptracker.ui.quick_verdict import changes
 from yaptracker.ui.receipt_dialog import HINT as RECEIPT_HINT
 from yaptracker.ui.receipt_dialog import receipt_dialog
 from yaptracker.ui.snap_dialog import snap_dialog
@@ -36,6 +37,7 @@ from yaptracker.ui.views import (
     _WHY,
     AGAIN_HINT,
     chat_line,
+    colour_line,
     fill_line,
     repeat,
     same_callout,
@@ -422,6 +424,22 @@ def _transcript(match, number: int, back, line_id: int | None = None,
 
     follow()
     ui.timer(backlog.FOLLOW_S, follow)
+    stuck = [changes()]
+
+    def restick() -> None:
+        """A quick verdict or its Undo shows on the lines here; nothing is drawn again (#758)."""
+        if stuck[0] == changes() or store is None:
+            return
+        stuck[0] = changes()
+        verdicts = store.verdicts()
+        said = {m.id: m for m in store.messages(match.id)}  # who said it may have changed
+        marks = NameMarks(match.id, list(said.values()))
+        for row in rows.values():
+            row["message"] = said.get(row["message"].id, row["message"])
+            update_mark(row, marks)
+            colour_line(row["line"], verdicts.get(row["message"].player_id))
+
+    ui.timer(1.0, restick)
     if line_id is not None and line_id in rows:
         _point_at(rows[line_id]["line"])
 
