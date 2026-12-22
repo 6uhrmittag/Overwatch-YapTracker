@@ -37,7 +37,6 @@ from yaptracker.dedup import (
     text_key,
 )
 from yaptracker.identity import Identity
-from yaptracker.input_row import without_input
 from yaptracker.later import PER_PICTURE_S, Backlog, Kept, LaterFrames
 from yaptracker.lines import marks_pad, row
 from yaptracker.ocr.engine import OcrLine
@@ -643,8 +642,7 @@ class ChatReader:
         the yaps of the stream it belongs to (#597)."""
         recent = self._dedup.recent if recent is None else recent
         known = {**self._colours(), **self._seen_colours}
-        read = without_input(ocr_lines, image)  # what you type isn't said yet (#254)
-        read = channels.cut_glued(read, image, known)  # "gg 512" -> "gg" (#172)
+        read = channels.cut_glued(ocr_lines, image, known)  # "gg 512" -> "gg" (#172)
         ocr = glyphs.mark(image, read)  # icons OCR can't spell become ◇ (#128)
         parsed = parse(
             ocr,
