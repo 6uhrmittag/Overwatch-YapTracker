@@ -114,9 +114,11 @@ def set_kind(holder: dict, kind: str | None) -> None:
 def update_mark(row: dict, marks: NameMarks) -> None:
     """The mark of a chat line already shown, as `marks` sees its player now (#758): changed,
     hidden, or made for somebody who had none when the line was drawn."""
+    pid = marks.player(row["message"])
     if row["mark"]:
-        set_kind(row["mark"], marks.kind(row["mark"]["pid"]))
-    elif marks.player(row["message"]) is not None:
+        row["mark"]["pid"] = pid or row["mark"]["pid"]
+        set_kind(row["mark"], marks.kind(pid))
+    elif pid is not None:
         with row["body"]:
             row["mark"] = marks.add(row["message"])
         at_end = system_name(row["message"])[1]  # where chat_line puts it

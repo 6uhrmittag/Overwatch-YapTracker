@@ -716,7 +716,10 @@ def _live_marks(chat: dict, match_id: int, messages: list) -> NameMarks:
     if fresh:
         return marks
     marks = chat["marks"] = NameMarks(match_id, messages, before=marks)
+    said = {m.id: m for m in messages}
     for row in {id(r): r for r in chat["rows"].values()}.values():
+        # who said it may have changed since it was drawn (AI correction, a better reading)
+        row["message"] = said.get(row["message"].id, row["message"])
         update_mark(row, marks)
     return marks
 

@@ -187,3 +187,37 @@ async def test_a_sticker_from_the_name_menu_marks_the_lines_shown(
         await until(lambda: coloured(user) == colours)
         user.find(marker="who-menu").elements.pop().delete()  # one menu at a time
     assert set(user.find(marker="chat-line").elements) == shown  # nothing drawn again
+
+
+@pytest.mark.parametrize("where", ["live", "transcript"])
+async def test_a_line_linked_after_it_was_drawn_gets_the_sticker_too(
+    user: User, store, monkeypatch, where
+):
+    """The AI correction or a better reading changes who said a line that is already shown."""
+    config.save_setup_state("done")
+    config.save_identity([], ["Void"])
+    tracker, now, ids = evening(store)
+    nobody = store.add_message(ts=120.0, channel="team", text="me too", match_id=now,
+                               speaker_raw="Kett1e")  # fmt: skip
+    wrong = store.add_message(ts=121.0, channel="team", text="same", match_id=now,
+                              speaker_raw="Kett1e", player_id=ids["Pebble"])  # fmt: skip
+    monkeypatch.setattr(runtime, "store", store)
+    monkeypatch.setattr(runtime, "matches", tracker)
+    await user.open("/")
+    if where == "transcript":
+        await open_transcript(user, now)
+    await user.should_see("me too")
+    assert stickers(user) == BEFORE | {"same": MET}
+    colours = coloured(user)
+    for message_id in (nobody, wrong):
+        store.set_message_player(message_id, ids["Kettle"])
+    user.find(content="Kettle:").click()
+    await user.should_see("Quick note, Enter saves")
+    user.find(marker="quick-fun").click()
+    fun = dict.fromkeys(["who dis", "me too", "same"], "fun")
+    await until(lambda: stickers(user) == BEFORE | fun)
+    if where == "transcript":
+        await until(lambda: coloured(user) == colours | fun)
+    user.find(marker="undo").click()
+    await until(lambda: stickers(user) == BEFORE)
+    await until(lambda: coloured(user) == colours)

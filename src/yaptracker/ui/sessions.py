@@ -388,8 +388,10 @@ def _transcript(match, number: int, back, line_id: int | None = None,
             return
         stuck[0] = changes()
         verdicts = store.verdicts()
-        marks = NameMarks(match.id, [row["message"] for row in rows.values()])
+        said = {m.id: m for m in store.messages(match.id)}  # who said it may have changed
+        marks = NameMarks(match.id, list(said.values()))
         for row in rows.values():
+            row["message"] = said.get(row["message"].id, row["message"])
             update_mark(row, marks)
             colour_line(row["line"], verdicts.get(row["message"].player_id))
 
