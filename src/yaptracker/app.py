@@ -459,6 +459,12 @@ def _watch_window_start(smoke_test: bool) -> None:
 
     window_start.install(shell.loads, server_up=lambda: app.is_started, on_screen=on_screen,
                          tell=None if smoke_test else window_start.say)  # fmt: skip
+    if sys.platform == "win32" and not smoke_test:  # opened again: a window, please (#878)
+        from yaptracker import single_instance
+
+        stop = threading.Event()
+        single_instance.when_asked(window_start.again, stop)
+        app.on_shutdown(stop.set)
 
 
 def native_window_args(background: bool) -> dict:

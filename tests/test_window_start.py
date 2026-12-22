@@ -310,3 +310,56 @@ def test_low_memory_is_about_commit_not_ram():
     assert LOW.low and not PLENTY.low
     assert not Memory(4 * GB, 93 * GB, GB // 10).low
     assert str(Memory(4 * GB, 8 * GB, GB)) == "commit 4.0 of 8.0 GB, RAM 1.0 GB"
+
+
+def test_opened_again_without_a_window_is_one_more_try(caplog):
+    caplog.set_level(logging.INFO)
+    world = World({"dies_at": 1, "code": 3}, {}, {"loads_at": 2}, until=900.0)
+    wait = world.wait
+    world.window._wait = lambda s: (wait(s), world.now == 300.0 and world.window.again())
+    window = world.run()
+    hung, third = world.made[1:]
+    assert hung.killed and third.started == pytest.approx(300, abs=1)
+    assert window.state == "open" and world.always_alive and len(world.told) == 1
+    assert "opened again without a window: one more try" in caplog.text
+    assert "try 1 of 1" in caplog.text
+
+
+def test_opened_again_and_still_no_window_is_said_again():
+    world = World({"dies_at": 1, "code": 3}, {"dies_at": 1, "code": 3}, {}, until=900.0)
+    wait = world.wait
+    world.window._wait = lambda s: (wait(s), world.now == 300.0 and world.window.again())
+    window = world.run()
+    assert window.state == "none" and window.is_alive() and len(world.told) == 2
+
+
+def test_opened_again_with_a_window_or_one_on_its_way_changes_nothing(caplog):
+    caplog.set_level(logging.INFO)
+    world = World({"loads_at": 10}, until=100.0)
+    wait = world.wait
+    world.window._wait = lambda s: (wait(s), world.now in (5.0, 50.0) and world.window.again())
+    world.run()
+    assert len(world.made) == 1 and world.told == []
+    assert "opened again; its window is on its way" in caplog.text
+    assert "opened again; its window is open" in caplog.text
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="a named Windows event")
+def test_a_second_start_reaches_the_running_one():
+    import threading
+
+    from yaptracker import single_instance
+
+    name, stop, asked = (
+        f"Local\\YapTracker.test.{os.getpid()}",
+        threading.Event(),
+        threading.Event(),
+    )
+    assert not single_instance.ask_for_window(name)  # nobody listens yet
+    thread = single_instance.when_asked(asked.set, stop, name)
+    try:
+        assert single_instance.ask_for_window(name)
+        assert asked.wait(30)
+    finally:
+        stop.set()
+        thread.join(10)

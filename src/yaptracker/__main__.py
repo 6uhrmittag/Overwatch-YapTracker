@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import logging
 import multiprocessing
 import multiprocessing.spawn
 import sys
@@ -70,7 +71,13 @@ def main(argv: list[str] | None = None) -> None:
         from yaptracker import single_instance
 
         if not single_instance.acquire():
-            single_instance.bring_running_to_front()
+            front = single_instance.bring_running_to_front()
+            asked = single_instance.ask_for_window()  # it may have no window (#878)
+            logging.getLogger(__name__).info(
+                "second start: YapTracker already runs; its window %s, %s",
+                "came to the front" if front else "wasn't found",
+                "asked it for its window" if asked else "it doesn't listen (an older version)",
+            )
             return
     # Imported here so `--version` stays instant and works without the UI stack.
     from yaptracker import app

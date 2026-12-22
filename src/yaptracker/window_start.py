@@ -139,6 +139,7 @@ class Window:
         self._stop = threading.Event()
         self._wait = wait or self._stop.wait
         self._closed = threading.Event()
+        self._again = threading.Event()  # YapTracker was opened again (#878)
         self._process: object | None = None  # the last one that really started
         self._began = 0.0
         self._before = 0  # page loads before the try under way: an earlier try's don't count
@@ -159,6 +160,15 @@ class Window:
 
     def stop(self) -> None:
         self._stop.set()
+
+    def again(self) -> None:
+        """YapTracker was started again while this one runs (#878). Without a window that
+        means: try to open one once more. With one, or one on its way, nothing."""
+        if self.state == "none":
+            self._again.set()
+        else:
+            log.info("window: YapTracker was opened again; its window is %s",
+                     "open" if self.state == "open" else "on its way")  # fmt: skip
 
     def run(self) -> None:
         found = "stopped"
@@ -184,11 +194,12 @@ class Window:
         self._low = self._low or (found is not None and found.low)
         return found or "unknown"
 
-    def _open(self) -> str:
-        """Up to TRIES processes. "open", "closed" (closed again before we looked) or "none"."""
-        for n in range(1, TRIES + 1):
+    def _open(self, tries: int = TRIES) -> str:
+        """Up to `tries` processes. "open", "closed" (closed again before we looked) or "none"."""
+        self._low = False
+        for n in range(1, tries + 1):
             self.state = "opening"
-            log.info("window: starting its process (try %d of %d); free: %s", n, TRIES,
+            log.info("window: starting its process (try %d of %d); free: %s", n, tries,
                      self._free())  # fmt: skip
             self._before = self._loads()
             process = None
@@ -206,15 +217,21 @@ class Window:
                 return found
             log.error("window: %s; its own log says: %s; free: %s", found,
                       self._own_log() or "nothing", self._free())  # fmt: skip
-            if n < TRIES and process is not None and process.is_alive():
-                process.kill()  # only our own window process
-                process.join(5)
+            if n < tries:
+                self._end(process)
         self.state = "none"
-        log.error("window: no window after %d tries, recording goes on without it%s", TRIES,
+        log.error("window: no window after %d %s, recording goes on without it%s", tries,
+                  "tries" if tries > 1 else "more try",
                   " (low on memory)" if self._low else "")  # fmt: skip
         if self._tell is not None:
             self._tell(message(self._low))
         return "none"
+
+    @staticmethod
+    def _end(process) -> None:
+        if process is not None and process.is_alive():
+            process.kill()  # only our own window process
+            process.join(5)
 
     def _watch(self, process) -> str:
         """One process until its page loads: "open", "closed", "stopped", or what went wrong.
@@ -267,6 +284,14 @@ class Window:
                 log.error("window: its process (pid %s), left to itself, ended with exit code %s",
                           process.pid, process.exitcode)  # fmt: skip
                 process = None
+            if self._again.is_set():  # opened again (#878): one more try, the old one ends
+                self._again.clear()
+                log.info("window: YapTracker was opened again without a window: one more try")
+                self._end(process)
+                found = self._open(tries=1)
+                if found != "none":
+                    return found
+                process = self._process
             self._wait(POLL_S)
         return "stopped"
 
@@ -319,10 +344,22 @@ class _Context:
         return getattr(self._real, name)
 
 
+_windows: list[Window] = []  # the one NiceGUI started
+
+
+def again() -> None:
+    """A second start of YapTracker asked for the window (#878)."""
+    for window in _windows[-1:]:
+        window.again()
+
+
 def install(loads: Callable[[], int], **options) -> None:
     """Before ui.run(native=True): the window process NiceGUI starts is watched."""
     from nicegui.native import native
 
+    def window(make: Callable[[], object]) -> Window:
+        _windows.append(Window(make, loads, **options))
+        return _windows[-1]
+
     if not isinstance(native.SPAWN_CONTEXT, _Context):
-        native.SPAWN_CONTEXT = _Context(native.SPAWN_CONTEXT,
-                                        lambda make: Window(make, loads, **options))  # fmt: skip
+        native.SPAWN_CONTEXT = _Context(native.SPAWN_CONTEXT, window)
