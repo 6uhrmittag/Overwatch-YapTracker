@@ -373,6 +373,32 @@ def test_the_names_come_from_the_database(db, monkeypatch):
     conn.close()
 
 
+def test_a_receipt_of_picked_lines_covers_a_group_leaders_name(db, monkeypatch):
+    """#858: only the game's group row holds the name, and it isn't one of the lines."""
+    store, path = db
+    said = "gg LeaderGuy you carried"
+    message = store.message(
+        store.add_message(ts=NOW, channel="match", text=said, speaker_raw="NoodleBonk")
+    )
+    row = [("[", False), ("NoodleBonk", True), ("]: gg ", False), ("LeaderGuy", True)]
+    picture, found = drawn([[*row, (" you carried", False)]])
+    pictures = type("P", (), {"path": lambda self, message_id, ts: path})()
+    monkeypatch.setattr(hook_lines.runtime, "pictures", pictures)
+    monkeypatch.setattr(hook_lines.runtime, "matches", None)
+    monkeypatch.setattr(hook_lines.images, "read", lambda where: picture)
+
+    def receipt(still: str):  # the names read anew; `still`: what the covered picture reads
+        monkeypatch.setattr(line_cover, "reader", lambda name: reader(found, still))
+        return hook_lines.receipt([message], True, False, NOW, hook_lines.sources(path), {})
+
+    before = receipt("gg LeaderGuy you carried")  # the control: nobody knows it yet, it shows
+    assert before is not None and hot(before) > 100
+    store.add_message(ts=NOW - 60, channel="system",
+                      text="LeaderGuy's group wants to stay as a team")  # fmt: skip
+    after = receipt("gg you carried")
+    assert after is not None and hot(after) == 0
+
+
 LINE = (7, NOW, "NoodleBonk", "gg ez")
 
 

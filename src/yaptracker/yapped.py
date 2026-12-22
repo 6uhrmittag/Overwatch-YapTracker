@@ -12,9 +12,12 @@ from collections import Counter, defaultdict
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
+from typing import NamedTuple
 from urllib.parse import quote
 
 from yaptracker import days, game_lists, hero_switches
+from yaptracker.glyphs import unnamed
+from yaptracker.parser import UNREADABLE
 
 TYPED = "hero IS NULL AND channel != 'system'"  # chat somebody wrote (repo.player_messages)
 WHEEL = "hero IS NOT NULL"  # a comms-wheel line ("Hello!")
@@ -259,21 +262,50 @@ def top_words(texts: list[str], limit: int = 5) -> tuple[tuple[str, int], ...]:
 
 
 _NAMED = re.compile(r"\[([^\]]+)\]|You endorsed (.+?)!|\bto ([^\s:(]+) \(")
+# the game's rows with a name but no brackets; the "!" may be lost
+_GAME_ROW = re.compile(r"You endorsed (.+?)[!.\s]*$|(\S+)['\u2019]s group wants to stay as a team")
+
+
+def row_names(message) -> list[str]:
+    """The names a stored row has besides who typed it (#817): in every kind of row the game
+    writes (`parser._NAMED_SYSTEM`, `_NAMELESS_SYSTEM`), whom a wheel line is to, and a hero
+    switch, which old lines have glued onto the end of a yap. The one reader of them: Hide
+    names in a snap or clip and `names` below both ask here (#858)."""
+    said, system = unnamed(message.text), message.channel == "system"  # an icon's tag is no name
+    found = [message.speaker_raw or ""] if system else []
+    if switch := hero_switches.find(said):
+        found.append(switch.name)
+    if system or getattr(message, "hero", None):
+        said = said.replace(" switched to ", " ")  # "to Ashe (was Sierra)": a hero, nobody
+        found += [name for names in _NAMED.findall(said) for name in names]
+    if system and (row := _GAME_ROW.match(said)):
+        found += [name or "" for name in row.groups()]
+    names = (name.strip() for name in found)
+    return [name for name in names if name and name.casefold() not in ("you", UNREADABLE)]
+
+
+class _Row(NamedTuple):
+    """What `row_names` reads of a stored row."""
+
+    channel: str
+    speaker_raw: str | None
+    hero: str | None
+    text: str
 
 
 def names(conn: sqlite3.Connection) -> set[str]:
     """Every name anybody has here, casefolded: a speaker of any year, a player, an alias, and
-    names only the game's own rows hold ("You endorsed Name!", "[Name] started playing")."""
+    names only the game's own rows hold (`row_names`)."""
     known = {name.casefold() for (name,) in conn.execute(
         "SELECT speaker_raw FROM chat_messages WHERE speaker_raw IS NOT NULL "
         "UNION SELECT display_name FROM players UNION SELECT alias FROM player_aliases"
     ) if name}  # fmt: skip
-    for (text,) in conn.execute(
-        "SELECT text FROM chat_messages WHERE channel = 'system' OR hero IS NOT NULL"
+    # the game's rows, the wheel's, and yaps an old hero switch may be glued onto
+    for row in conn.execute(
+        "SELECT channel, speaker_raw, hero, text FROM chat_messages "
+        "WHERE channel = 'system' OR hero IS NOT NULL OR text LIKE '% switched to %'"
     ):
-        for found in _NAMED.findall(text or ""):
-            known.update(part.strip().casefold() for part in found if part.strip())
-    known.discard("you")  # "… to you: …" on the wheel
+        known.update(name.casefold() for name in row_names(_Row(*row)))
     return known
 
 
