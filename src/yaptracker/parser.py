@@ -179,8 +179,8 @@ def _without_icon_word(line: OcrLine) -> OcrLine:
 
 def _misread_prompt(text: str) -> bool:
     """The chat field's prompt read badly: "[Mateh] hi", "Match] hi" (#254). The frame check
-    (input_row) is the main guard; this catches a misread prompt it missed (a player card open
-    over the field, #759). Never a system line like "[Teams] started playing Overwatch."."""
+    (input_row) is the main guard; this catches a misread prompt it missed. Never a system
+    line like "[Teams] started playing Overwatch."."""
     from rapidfuzz import fuzz
 
     m = _PROMPT.match(text)
@@ -277,14 +277,11 @@ def parse(
     ocr_lines: list[OcrLine],
     has_icon: Callable[[Region], bool] = lambda box: False,
     clipped: Callable[[Region, list[Region]], bool] = lambda box, below: False,
-    in_field: Callable[[Region], bool] = lambda box: False,
 ) -> list[ChatLine]:
     """Every OCR line ends up in exactly one ChatLine; nothing is silently dropped.
     `has_icon(box)`: the row has its own channel icon, so it's never a wrap (#329).
     `clipped(box, below)`: the picture shows the top row cut off, judged against the boxes of
-    the rows below it (top_row.clipped, #632).
-    `in_field(box)`: the row stands in the open chat's input field (input_row, #759), so it's an
-    input row whatever it says: not dropped, as Dedup and channels.learn go by it."""
+    the rows below it (top_row.clipped, #632)."""
     if not ocr_lines:
         return []
     ocr_lines = [_without_icon_word(line) for line in ocr_lines]
@@ -320,7 +317,6 @@ def parse(
                 and abs(line.box.x - previous.box.x) <= WRAP_ALIGNED * height
                 and height <= TALL_FRAME * min(line.box.height, previous.box.height))  # fmt: skip
         if (previous and not _starts_line(line.text) and low <= gap < WRAP_TO * height
-                and not in_field(line.box)
                 and (sure or (gap >= doubt and not has_icon(line.box)))
                 and not hero_switches.line(previous.text)):  # one row, never wraps  # fmt: skip
             groups[-1].append(line)
@@ -334,11 +330,7 @@ def parse(
         box = group[0].box
         for line in group[1:]:
             box = _union(box, line.box)
-        head = group[0].box
-        if in_field(head):  # nobody's line yet, also when what's typed looks like one
-            result.append(ChatLine("input", "unknown", text, confidence, box, head=head))
-            continue
-        parsed = replace(_classify(text, confidence, box), head=head)
+        parsed = replace(_classify(text, confidence, box), head=group[0].box)
         # The prompt read with a colon (#755): a typed ":3" ("[Match]  :3"), or the border of a
         # player card opened over the field. A player called Match, at a line's distance under
         # the chat or with no chat above to tell (scenery far above), still speaks.

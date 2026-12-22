@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 
 from yaptracker.capture.source import Region
-from yaptracker.input_row import in_field, input_band
+from yaptracker.input_row import input_band, without_input
 from yaptracker.matches import MatchTracker
 from yaptracker.ocr.engine import OcrLine
 from yaptracker.parser import parse
@@ -41,68 +41,15 @@ def test_two_edges_of_a_bright_scene_behind_closed_chat_are_not_a_field():
     assert input_band(scene) is None
 
 
-TALL = (1375, 1180)  # a chat box calibrated generously at 4K: the field is 5 % of its height
-FIELD_TOPS = [492, 1132]  # ...and stands at 37 % in a match, at 83 % on other screens (#759)
+def test_a_frame_high_in_the_box_is_not_the_field():
+    high = np.full((H, W, 3), 20, np.uint8)
+    high[150:153, 140:600] = high[195:198, 140:600] = FRAME
+    assert input_band(high) is None
 
 
-def frame(image, top, bottom, left, right):
-    """A light 4 px frame, as the field has it and a chat line under the mouse."""
-    image[top : top + 4, left:right] = image[bottom - 4 : bottom, left:right] = FRAME
-    image[top:bottom, left : left + 4] = image[top:bottom, right - 4 : right] = FRAME
-
-
-def tall_chat(top: int) -> np.ndarray:
-    """The open chat over a bright scene: black panels, the framed field in the lower one."""
-    image = np.full((*TALL, 3), 235, np.uint8)
-    image[max(0, top - 480) : top - 20, 85:980] = 0
-    image[top - 8 : top + 80, 85:980] = 0
-    frame(image, top, top + 72, 290, 964)
-    return image
-
-
-def tall_line(text, y):
-    return OcrLine(text, 0.99, Region(163, y, 500, 42))
-
-
-@pytest.mark.parametrize("top", FIELD_TOPS)
-def test_the_field_is_found_wherever_it_stands_in_a_tall_box(top):
-    assert input_band(tall_chat(top)) == (top, top + 71)
-
-
-def test_two_lines_without_sides_are_not_the_field():
-    """Hero select's long thin lines, or a filled button."""
-    image = np.full((*TALL, 3), 20, np.uint8)
-    image[492:496, 290:964] = image[560:564, 290:964] = FRAME
-    image[1274:1360, 35:705] = FRAME
-    assert input_band(image) is None
-
-
-@pytest.mark.parametrize("right", [610, 700, 860])
-def test_the_frame_around_a_line_under_the_mouse_is_not_the_field(right):
-    """The game frames a chat line the mouse is over: that line was said, it stays."""
-    image = np.full((*TALL, 3), 20, np.uint8)
-    frame(image, 380, 432, 172, right)
-    said = [tall_line("[Pickle]: hi all of you", 385), tall_line("[Dill]: hey", 444)]
-    assert not any(in_field(image, said)(line.box) for line in said)
-
-
-@pytest.mark.parametrize("top", FIELD_TOPS)
-@pytest.mark.parametrize("typed", ["[Match]: hi there", "Matsh: hi there", "hi: there"])
-def test_what_is_typed_is_the_input_row_and_the_chat_above_stays(top, typed):
-    """Kept as an input row, not dropped: Dedup knows by it that the chat is open."""
-    image = tall_chat(top)
-    lines = [tall_line("[Dill]: hey", top - 120), tall_line("[Pickle]: hi", top - 60),
-             tall_line(typed, top + 15)]  # fmt: skip
-    parsed = parse(lines, in_field=in_field(image, lines))
-    assert [(line.kind, line.speaker) for line in parsed] == [
-        ("message", "Dill"), ("message", "Pickle"), ("input", None)]  # fmt: skip
-
-
-def test_the_typed_line_and_its_prompt_are_input_the_chat_above_is_kept():
+def test_the_typed_line_and_its_prompt_are_dropped_the_chat_above_kept():
     lines = [line("[Pickle]: hi", 290), line("[Mateh] hi: there", 350)]
-    parsed = parse(lines, in_field=in_field(open_chat(), lines))
-    assert [(kept.kind, kept.text) for kept in parsed] == [
-        ("message", "hi"), ("input", "[Mateh] hi: there")]  # fmt: skip
+    assert [kept.text for kept in without_input(lines, open_chat())] == ["[Pickle]: hi"]
 
 
 @pytest.mark.parametrize("text", ["[Mateh] hi there", "Match] hi: there", "[Gruop] ok"])
