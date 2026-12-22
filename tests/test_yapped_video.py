@@ -211,7 +211,8 @@ def test_pictures_are_let_go_and_a_counting_number_is_never_kept():
         yapped_clip.forget()
         clip = yapped_clip.YappedClip([yapped_clip.Scene(big="You yapped {n} times.", count=3337)])
         list(clip.runs())
-        if yapped_clip._text.cache_info().currsize <= 2:
+        texts, grounds = yapped_clip._text.cache_info(), yapped_clip._ground.cache_info()
+        if texts.currsize <= 2 and grounds.currsize == 1:  # the ground too (#870)
             break
         time.sleep(0.5)
     assert yapped_clip._text.cache_info().currsize <= 2  # the standing text, not its 14 steps
