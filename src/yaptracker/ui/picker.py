@@ -1,8 +1,8 @@
 """Picking chat lines for a yap snap (#64, #155): in a match transcript and in search results.
 
 Click a line to add it or take it out again; shift-click takes every line between it and the
-one clicked before, up to the 20 a snap can hold. For a video (#790) up to 80, or all of them
-with one click: what doesn't fit one video becomes parts.
+one clicked before, up to the 20 a snap can hold. For a video (#790) up to 80, or with one
+click all the chat the transcript shows (#857): what doesn't fit one video becomes parts.
 """
 
 from collections.abc import Callable
@@ -19,6 +19,7 @@ class LinePicker:
     def __init__(self, on_make: Callable[[list], None]) -> None:
         self._on_make = on_make
         self._on_video: Callable[[list], None] | None = None
+        self._shown: Callable[[list], list] | None = None  # what "All lines" takes of the rows
         self._video = False  # picking for a video (#789), not a snap
         self._video_start: ui.element | None = None
         self._video_ok = True
@@ -32,9 +33,12 @@ class LinePicker:
         self._start = button("Make a yap snap", lambda: self.pick(True), "quiet").mark("snap-start")
         return self._start
 
-    def video_button(self, on_video: Callable[[list], None]) -> ui.element:
-        """ "Make a video" (#789): the same picking, and the lines go to the clip dialog."""
-        self._on_video = on_video
+    def video_button(
+        self, on_video: Callable[[list], None], shown: Callable[[list], list]
+    ) -> ui.element:
+        """ "Make a video" (#789): the same picking, and the lines go to the clip dialog.
+        `shown`: of the messages listed, those "All lines" takes (#857)."""
+        self._on_video, self._shown = on_video, shown
         self._video_start = button("Make a video", lambda: self.pick(True, video=True), "quiet")
         return self._video_start.mark("video-start")
 
@@ -53,7 +57,9 @@ class LinePicker:
         with ui.element("div").classes("yt-snap-bar yt-hidden").mark("snap-bar") as self._bar:
             self._text = ui.label().classes("yt-grow")
             self._all = button("All lines", lambda: self.take_all(), "quiet").mark("snap-all")
-            self._all.props('title="Pick the whole chat. More than fits one video becomes parts."')
+            self._all.props(
+                'title="Pick all the chat you see. More than fits one video becomes parts."'
+            )
             button("Cancel", lambda: self.pick(False), "quiet").mark("snap-cancel")
             self._make = button("Make the snap", lambda: self.make(), "primary").mark("snap-make")
         return self._bar
@@ -103,8 +109,12 @@ class LinePicker:
         return VIDEO_LINES if self._video else MAX_LINES
 
     def take_all(self) -> None:
-        """Every line shown, from the top, as many as a video takes."""
-        for mid in self._rows:
+        """Every line shown, from the top, as many as a video takes. A hidden row (#857) is
+        still listed here, so `shown` is asked now: the Callouts switch redraws nothing."""
+        messages = [message for message, _ in self._rows.values()]
+        if self._shown is not None:
+            messages = self._shown(messages)
+        for mid in [message.id for message in messages]:
             if len(self.picked) < self.limit:
                 self._take(mid)
         self._show_count()
