@@ -4,6 +4,9 @@ What changed in YapTracker, newest first, in plain words. Every merge is a pre-r
 
 ## v1.4: on the way to v1.4.0
 
+### 2026-12-23 · The window-place keeper follows a new window: tested on Windows (#882)
+- Behind the scenes: a test on a real window for a window start that was tried again.
+
 ### 2026-12-23 · Opening YapTracker again brings its window (#878)
 - If YapTracker runs without a window (it couldn't open one), starting it again now makes it try once more. Before, nothing happened.
 
