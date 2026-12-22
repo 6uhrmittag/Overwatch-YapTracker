@@ -17,7 +17,6 @@ from urllib.parse import quote
 
 from yaptracker import days, game_lists, hero_switches
 from yaptracker.glyphs import unnamed
-from yaptracker.parser import UNREADABLE
 
 TYPED = "hero IS NULL AND channel != 'system'"  # chat somebody wrote (repo.player_messages)
 WHEEL = "hero IS NOT NULL"  # a comms-wheel line ("Hello!")
@@ -261,9 +260,13 @@ def top_words(texts: list[str], limit: int = 5) -> tuple[tuple[str, int], ...]:
     return tuple((min(spelling[k], key=lambda w: (-spelling[k][w], w)), count[k]) for k in top)
 
 
-_NAMED = re.compile(r"\[([^\]]+)\]|You endorsed (.+?)!|\bto ([^\s:(]+) \(")
-# the game's rows with a name but no brackets; the "!" may be lost
-_GAME_ROW = re.compile(r"You endorsed (.+?)[!.\s]*$|(\S+)['\u2019]s group wants to stay as a team")
+_NAMED = re.compile(r"\[([^\]]+)\]|\bto ([^\s:(]+) \(")
+# The game's rows with a name but no brackets. A mark or icon may stand in front; the "!" may
+# be lost, with a speck read in its place. Names have no spaces.
+_GAME_ROW = re.compile(
+    r"You endorsed\s+(?:[^\w\s]+\s+)*(\S+)|(\S+)['\u2019]s group wants to stay as a team"
+)
+_MARKS = re.compile(r"^\W+|\W+$")
 
 
 def row_names(message) -> list[str]:
@@ -278,11 +281,11 @@ def row_names(message) -> list[str]:
     if system or getattr(message, "hero", None):
         said = said.replace(" switched to ", " ")  # "to Ashe (was Sierra)": a hero, nobody
         found += [name for names in _NAMED.findall(said) for name in names]
-    if system and (row := _GAME_ROW.match(said)):
-        # "X! 0": the "!" is there and junk was read after it; `_NAMED` has the name already
-        found += [name for name in row.groups() if name and "!" not in name]
+    if system and (row := _GAME_ROW.search(said)):
+        found += [_MARKS.sub("", name) for name in row.groups() if name]
     names = (name.strip() for name in found)
-    return [name for name in names if name and name.casefold() not in ("you", UNREADABLE)]
+    return [name for name in names
+            if any(c.isalnum() for c in name) and name.casefold() != "you"]  # fmt: skip
 
 
 class _Row(NamedTuple):
@@ -296,15 +299,15 @@ class _Row(NamedTuple):
 
 def names(conn: sqlite3.Connection) -> set[str]:
     """Every name anybody has here, casefolded: a speaker of any year, a player, an alias, and
-    names only the game's own rows hold (`row_names`)."""
+    names only the game's own rows hold (`row_names`). Typed yaps aren't read: "i switched to
+    Ana (was Mercy)" would make "i" a name everywhere."""
     known = {name.casefold() for (name,) in conn.execute(
         "SELECT speaker_raw FROM chat_messages WHERE speaker_raw IS NOT NULL "
         "UNION SELECT display_name FROM players UNION SELECT alias FROM player_aliases"
     ) if name}  # fmt: skip
-    # the game's rows, the wheel's, and yaps an old hero switch may be glued onto
     for row in conn.execute(
         "SELECT channel, speaker_raw, hero, text FROM chat_messages "
-        "WHERE channel = 'system' OR hero IS NOT NULL OR text LIKE '% switched to %'"
+        "WHERE channel = 'system' OR hero IS NOT NULL"
     ):
         channel, speaker, hero, text = row
         known.update(n.casefold() for n in row_names(_Row(channel, speaker, hero, text or "")))
