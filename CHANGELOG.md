@@ -4,6 +4,14 @@ What changed in YapTracker, newest first, in plain words. Every merge is a pre-r
 
 ## v1.4: on the way to v1.4.0
 
+### 2026-12-22 · The real line before the punchline (#845)
+- Yap clips: a new "Show the real line" switch under More (off at first) flashes the real chat line before the last bubble. Names stay covered; if that isn't sure, the clip stays as it was.
+- Covered line pictures no longer show a leftover ":", a game badge under the line, or half a letter beside a covered name.
+
+### 2026-12-22 · The hook shows big bubbles too (#844)
+- The first 2.5 seconds of a yap clip, its parts and the YAPPED video show their chat lines as the same big bubbles as the clip, on the same ground, standing in the middle of the room under the hook text. No more cut-out line pictures.
+- YAPPED's hook still names nobody else: other players are "Player 1", "Player 2" or the hero they played, and a line with a known name in it is left out.
+
 ### 2026-12-22 · The hook shows big bubbles too (#844)
 - The first 2.5 seconds of a yap clip, its parts and the YAPPED video show their chat lines as the same big bubbles as the clip, on the same ground, standing in the middle of the room under the hook text. No more cut-out line pictures.
 - YAPPED's hook still names nobody else: other players are "Player 1", "Player 2" or the hero they played, and a line with a known name in it is left out.
