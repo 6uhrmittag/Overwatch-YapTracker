@@ -520,7 +520,7 @@ def shown_of_the_name(words, name, shift, kept) -> int | None:
         return None
     real = line_cover._letters
     with pytest.MonkeyPatch.context() as patch:  # where the letters are: as with the name
-        patch.setattr(line_cover, "_letters", lambda _, band, own: real(picture, band, own))
+        patch.setattr(line_cover, "_letters", lambda _, *rest: real(picture, *rest))
         made.append(line_cover.cover(bare, speaker, text, {name}, label, reader(found, again)))
     assert made[1] is not None and made[0].size == made[1].size
     return int((np.asarray(made[0]) != np.asarray(made[1])).any(axis=2).sum())
@@ -578,3 +578,31 @@ def test_a_wrapped_row_never_brings_the_speakers_pixels_along(apart):
     if apart >= ROW - 8:
         assert out is not None
     assert out is None or hot(out) == 0
+
+
+@pytest.mark.parametrize(
+    "again,shown",
+    [
+        ("[Marvin_the_Second]: gg all", True),  # "marvin" is only a piece of my own name
+        ("[Marvin_the_Second]:gg all", True),
+        ("[Marvin_the_Second]: gg marvin", False),  # ... but behind it, it is a name
+        ("marvin: gg all", False),  # not my name in its brackets
+    ],
+)
+def test_a_known_name_inside_the_kept_speakers_own_is_no_hidden_name(again, shown):
+    picture, found = drawn([[("[Marvin_the_Second]: gg all", False)]])
+    out = line_cover.cover(picture, "Marvin_the_Second", "gg all", {"marvin", "second"}, None,
+                           reader(found, again))  # fmt: skip
+    assert (out is not None) == shown
+
+
+def test_a_white_stroke_is_not_cut_where_the_letters_edges_are_tinted():
+    picture = np.full((40, 200, 3), (120, 165, 220), np.uint8)  # a light orange ground (BGR)
+    own = []
+    for x in (40, 60, 80, 100):  # mostly tinted edge, little white fill
+        picture[8:32, x : x + 7] = (255, 170, 255)
+        picture[8:32, x + 3] = (255, 255, 255)
+        own.append(Region(x, 6, 12, 28))
+    picture[8:32, 112:115] = (255, 255, 255)  # the last letter's right leg: white only
+    end = line_cover._row_end(picture, (0, 40, 30, 130), own, 15)
+    assert end is not None and end >= 115

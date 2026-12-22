@@ -66,9 +66,15 @@ def _named(name: str) -> re.Pattern[str]:
     return re.compile(rf"(?<!\w){re.escape(name)}(?!\w)", re.IGNORECASE)
 
 
-def _reads(found: list[CharLine], names: Collection[str]) -> bool:
-    """Does a hidden name still stand in this reading?"""
-    spaced = " ".join(line.text for line in found)
+def _reads(found: list[CharLine], names: Collection[str], kept: str = "") -> bool:
+    """Does a hidden name still stand in this reading? `kept`: the speaker whose "[Name]"
+    starts the line and may show; a known name that is only a piece of it is no hidden
+    name there (behind it every name counts)."""
+    spaced = " ".join(line.text for line in _flat(found))
+    if kept:
+        spaced = re.sub(
+            rf"^[^\[]{{0,3}}\[?\s*{re.escape(kept)}\s*\]", "", spaced, flags=re.IGNORECASE
+        )
     joined = _SPACES.sub("", spaced).casefold()
     return any(
         _named(name).search(spaced) or (len(name) >= 4 and name.casefold() in joined)
@@ -94,10 +100,11 @@ def _spans(filled: np.ndarray) -> list[tuple[int, int]]:
     return [(int(a), int(b)) for a, b in zip(edges[::2], edges[1::2], strict=True)]
 
 
-def _letters(picture: np.ndarray, band: tuple, own: list[Region]) -> np.ndarray:
+def _letters(picture: np.ndarray, band: tuple, own: list[Region], part: float = 70) -> np.ndarray:
     """The band (the whole width of the picture) with True where a pixel has the letters'
     colour. Measured by their colour, not against the ground: the chat is see-through, and
-    the game behind it is as far from the ground as any letter."""
+    the game behind it is as far from the ground as any letter. `part`: the letters' colour
+    is taken from what is lighter than this many percent of what stands out."""
     top, bottom, left, right = band
     row = picture[top:bottom].astype(float)
     ground, _ = _ground(row[:, left:right])
@@ -111,7 +118,7 @@ def _letters(picture: np.ndarray, band: tuple, own: list[Region]) -> np.ndarray:
     # The letters are the light part of what stands out: their outline is dark, and on a
     # light ground it stands out further than they do.
     light = lit.sum(axis=1)
-    colour = np.median(lit[light >= np.percentile(light, 70)], axis=0)
+    colour = np.median(lit[light >= np.percentile(light, part)], axis=0)
     near = max(45.0, min(90.0, 0.35 * float(np.linalg.norm(colour - ground))))
     return _off(row, colour) < near
 
@@ -213,7 +220,10 @@ def _row_end(picture: np.ndarray, band: tuple, own: list[Region], wide: int) -> 
     from the last letter: no clean cut."""
     top, bottom, _, _ = band
     last = max(own, key=lambda r: r.x + r.width)
-    ink = _letters(picture, band, sorted(own, key=lambda r: r.x)[-4:])
+    tail = sorted(own, key=lambda r: r.x)[-4:]
+    # also by the lightest pixels alone: on a light ground the first colour can be the
+    # letters' tinted edge, and then a thin stroke's white fill is missed and cut off
+    ink = _letters(picture, band, tail) | _letters(picture, band, tail, 90)
     columns = np.flatnonzero(ink.sum(axis=0) >= 2)
     near = columns[(columns >= last.x - wide) & (columns < last.x + last.width)]
     if not len(near):
@@ -424,7 +434,11 @@ def cover(  # noqa: C901, PLR0912, PLR0915 - one pass, top to bottom
     # Read it once more. No hidden name may stand in it, and what is left of the line must
     # be read again: a reading that finds nothing can't say that a name is gone.
     again = read(np.ascontiguousarray(np.asarray(out)[:, :, ::-1]))
-    if _reads(again, hidden | ({speaker.casefold()} if said is not None else set())):
+    if said is None:
+        shows = _reads(again, hidden, speaker)
+    else:
+        shows = _reads(again, hidden | {speaker.casefold()})
+    if shows:
         return None
     left_over = "".join(c for index, (c, _, _) in enumerate(chars) if index not in gone)
     seen = _SPACES.sub("", "".join(line.text for line in _flat(again)))
