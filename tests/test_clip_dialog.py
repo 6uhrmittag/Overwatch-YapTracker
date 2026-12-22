@@ -407,6 +407,7 @@ def fake_receipts(monkeypatch, tmp_path, sure=True) -> dict:
 
     def cover(picture, speaker, text, names, label, read, badge=None):
         asked["covered"].append((text, label))
+        asked["names"] = set(names)
         asked["pictures"].append(Image.new("RGB", (400, 40), (0, 255, 0)) if sure else None)
         return asked["pictures"][-1]
 
@@ -505,3 +506,198 @@ async def test_the_receipt_the_preview_showed_is_in_the_video(
     asked["match"] = True
     assert (await made_clip(user, made)).receipt is asked["pictures"][0]
     assert asked["sources"] == 1  # the video didn't ask again
+
+
+# A whole day's loved matches (#817).
+
+
+def add_day(store, *matches):
+    """One day's matches: (map, outcome, loved, lines), an hour after each other."""
+    start = time.mktime((2026, 10, 1, 12, 0, 0, 0, 0, -1))
+    session = store.start_session(start)
+    made = []
+    for n, (place, outcome, loved, count) in enumerate(matches):
+        at = start + n * 3600
+        match = store.start_match(session, at, "heroselect", "push", place)
+        for i in range(count):
+            store.add_message(ts=at + 60 + i * 5, channel="match", text=f"m{n + 1} yap {i}",
+                              speaker_raw=("NoodleBonk", "gremlin.exe", "zappy")[(n + i) % 3],
+                              match_id=match)  # fmt: skip
+        store.end_match(match, at + 1800, outcome)
+        if loved:
+            store.set_loved(match, at + 1800)
+        made.append(match)
+    return made
+
+
+async def open_day(user):
+    await user.open("/")
+    user.find(marker="nav-sessions").click()
+    user.find(marker="day").click()
+    await user.should_see(marker="print-receipt")
+
+
+async def exported(user, monkeypatch) -> list:
+    """The videos the open dialog would write, part 1 with its hook."""
+    videos: list = []
+
+    def keep(clips, *args, **kwargs):
+        videos.extend(clips if isinstance(clips, list) else [clips])
+        raise VideoUnavailable("kept.")
+
+    monkeypatch.setattr(clip_dialog.clip_kit, "export_parts", keep)
+    monkeypatch.setattr(clip_dialog.clip_kit, "export", keep)
+    user.find(marker="clip-make").click()
+    await wait_for(lambda: videos, "the export")
+    await user.should_see("kept.", retries=300)
+    return videos
+
+
+async def test_a_day_without_a_loved_match_offers_no_video(user: User, store):
+    add_day(store, ("esperanca", "victory", False, 3), ("hanaoka", None, True, 0))
+    await open_day(user)
+    await user.should_not_see(marker="day-video")
+
+
+async def test_a_days_loved_matches_become_parts_with_match_cards(
+    user: User, store, monkeypatch, tmp_path
+):
+    matches = add_day(store, ("KING'S ROW", "victory", True, 1), ("hanaoka", "defeat", False, 4),
+                      ("esperanca", None, True, 24), (None, "draw", True, 9))  # fmt: skip
+    store.add_message(ts=time.mktime((2026, 10, 1, 12, 2, 0, 0, 0, -1)), channel="system",
+                      text="[zappy] left the game.", match_id=matches[0])  # fmt: skip
+    config.save_clip_choices({"receipt": True})
+    asked = fake_receipts(monkeypatch, tmp_path)
+    await open_day(user)
+    (day_button,) = user.find(marker="day-video").elements
+    assert "in parts" in day_button.props["title"]
+    user.find(marker="day-video").click()
+    await user.should_see("This is part 1.", retries=300)
+    await user.should_not_see(marker="clip-note")
+    hooked, *rest = await exported(user, monkeypatch)
+    clips = [hooked.video, *rest]
+    said = [line.text for clip in clips for line in clip.lines]
+    assert said == [f"m{m} yap {i}" for m, n in ((1, 1), (3, 24), (4, 9)) for i in range(n)]
+    names = {"m1": "Match 1 \u00b7 King's Row \u00b7 Victory", "m3": "Match 3 \u00b7 Esperanca",
+             "m4": "Match 4 \u00b7 Draw"}  # fmt: skip
+    for clip in clips:  # a card first, and wherever the match changes; nowhere else
+        texts = [line.text[:2] for line in clip.lines]
+        starts = [i for i, m in enumerate(texts) if i == 0 or m != texts[i - 1]]
+        assert clip._cards == {i: names[texts[i]] for i in starts}
+    assert sum(len(clip._cards) > 1 for clip in clips) >= 1 and len(clips) >= 2
+    assert [line.line.text for line in hooked.lines] == ["m1 yap 0"]  # no second match in it
+    who = {"NoodleBonk": "Player 1", "zappy": "Player 2", "gremlin.exe": "Player 3"}
+    speakers = [who[("NoodleBonk", "gremlin.exe", "zappy")[(m + i) % 3]]
+                for m, n in ((0, 1), (2, 24), (3, 9)) for i in range(n)]  # fmt: skip
+    assert [line.who for clip in clips for line in clip.lines] == speakers  # one numbering
+    assert [text for text, _ in asked["covered"]] == [clip.lines[-1].text for clip in clips]
+    assert all(clip.receipt is not None for clip in clips)
+
+
+async def test_two_short_matches_are_one_video_with_both_cards(user: User, store, monkeypatch):
+    add_day(store, ("hanaoka", None, True, 2), ("esperanca", None, True, 2))
+    await open_day(user)
+    user.find(marker="day-video").click()
+    (hooked,) = await exported(user, monkeypatch)
+    assert hooked.video.part is None and list(hooked.video._cards) == [0, 2]
+
+
+@pytest.mark.parametrize("count", [5, 90])
+async def test_one_loved_match_in_a_day_is_all_its_lines(user: User, store, monkeypatch, count):
+    _, match = add_day(store, ("hanaoka", None, False, 3), ("esperanca", None, True, count))
+    await open_day(user)
+    user.find(marker="day-video").click()
+    if count > 80:
+        await user.should_see("90 lines on this day. The first 80 are in.")
+    day = await exported(user, monkeypatch)
+    await open_day(user)
+    user.find(marker=f"match-{match}").click()
+    user.find(marker="video-start").click()
+    user.find(marker="snap-all").click()
+    user.find(marker="snap-make").click()
+    alone = await exported(user, monkeypatch)
+    assert len(day) == len(alone)
+    assert [v.text for v in (day[0], alone[0])] == [day[0].text] * 2
+    for one, other in zip([day[0].video, *day[1:]], [alone[0].video, *alone[1:]], strict=True):
+        assert (one.lines, one.part, one.pops, one.frames) == (
+            other.lines, other.part, other.pops, other.frames)  # fmt: skip
+        assert one._cards == other._cards == {}
+        assert one.cover().tobytes() == other.cover().tobytes()
+
+
+async def test_a_very_long_day_says_what_is_in(user: User, store, monkeypatch):
+    add_day(store, *[("hanaoka", None, True, 75)] * 3)
+    await open_day(user)
+    user.find(marker="day-video").click()
+    await user.should_see("225 lines on this day. The first 200 are in.")
+    hooked, *rest = await exported(user, monkeypatch)
+    assert sum(len(clip.lines) for clip in (hooked.video, *rest)) == 200
+
+
+async def test_hide_names_knows_who_isnt_in_a_days_video(user: User, store, monkeypatch, tmp_path):
+    """A name only a left-out row or a line past the cap has isn't readable in a text."""
+    match, *_ = add_day(store, *[("hanaoka", None, True, 75)] * 3)
+    start = time.mktime((2026, 10, 1, 12, 0, 0, 0, 0, -1))
+
+    def add(at, channel, who, text, **more):
+        store.add_message(ts=start + at, channel=channel, text=text, speaker_raw=who,
+                          match_id=match, **more)  # fmt: skip
+
+    add(30, "system", "PixelPanda", "[PixelPanda] started playing Overwatch.")
+    add(31, "system", None, "You endorsed MoonPebble!")
+    add(33, "system", None, "LeaderGuy's group wants to stay as a team")
+    add(32, "system", "tortillaTank", "[tortillaTank] started playing Overwatch.")
+    add(40, "match", "NoodleBonk", "gg PixelPanda and lateLlama, hi moonpebble")
+    add(41, "team", "tortillaTank", "tortillaTank here", role="me")
+    store.add_message(ts=start + 7200 + 900, channel="match", text="last", speaker_raw="lateLlama",
+                      match_id=match + 2)  # fmt: skip
+    config.save_clip_choices({"receipt": True})
+    asked = fake_receipts(monkeypatch, tmp_path)
+    await open_day(user)
+    user.find(marker="day-video").click()
+    await user.should_see("The first 200 are in.")
+    await user.should_see("This is part 1.", retries=600)
+    hooked, *rest = await exported(user, monkeypatch)
+    clips = [hooked.video, *rest]
+    lines = [line for clip in clips for line in clip.lines]
+    first, mine = lines[:2]
+    assert first.who == "Player 1" and mine.who == "tortillaTank"  # kept: my own name
+    assert first.text == "gg Player 5 and Player 4, hi Player 6"  # after the three who are shown
+    assert mine.text == "tortillaTank here"
+    assert {line.who for line in lines} == {"Player 1", "Player 2", "Player 3", "tortillaTank"}
+    drawn = " ".join(line.text for line in lines + [h.line for h in hooked.lines]).casefold()
+    assert not any(name in drawn for name in ("pixelpanda", "latellama", "moonpebble"))
+    assert "leaderguy" in asked["names"]  # hidden in the real picture too
+    assert [h.line for h in hooked.lines] == lines[:3]  # the hook says the same
+    assert [label for _, label in asked["covered"]] == [clip.lines[-1].who for clip in clips]
+
+
+@pytest.mark.parametrize("callouts", [False, True])
+async def test_a_days_video_has_callouts_only_when_the_chat_shows_them(
+    user: User, store, monkeypatch, callouts
+):
+    config.save_show_callouts(callouts)
+    match, wheel_only = add_day(store, ("hanaoka", None, True, 2), ("esperanca", None, True, 0))
+    start = time.mktime((2026, 10, 1, 12, 0, 0, 0, 0, -1))
+    for at, which, who, text in ((10, match, "lateLlama", "Hello!"),
+                                 (90, match, "NoodleBonk", "typed: hi lateLlama"),
+                                 (3700, wheel_only, "zappy", "Thanks!")):  # fmt: skip
+        hero = None if text.startswith("typed") else "Ana"
+        store.add_message(ts=start + at, channel="team", text=text, speaker_raw=who,
+                          match_id=which, hero=hero)  # fmt: skip
+    await open_day(user)
+    user.find(marker="day-video").click()
+    (hooked,) = await exported(user, monkeypatch)
+    said = [line.text for line in hooked.video.lines]
+    assert ("Hello!" in said) == ("Thanks!" in said) == callouts
+    assert len(hooked.video._cards) == (2 if callouts else 0)  # a match without chat: no card
+    (typed,) = [text for text in said if text.startswith("typed")]
+    assert "lateLlama" not in typed and "Player" in typed  # known all the same
+
+
+async def test_loved_matches_with_only_hidden_callouts_offer_no_video(user: User, store):
+    (match,) = add_day(store, ("hanaoka", None, True, 0))
+    store.add_message(ts=time.mktime((2026, 10, 1, 12, 1, 0, 0, 0, -1)), channel="team",
+                      text="Hello!", speaker_raw="zappy", match_id=match, hero="Ana")  # fmt: skip
+    await open_day(user)
+    await user.should_not_see(marker="day-video")

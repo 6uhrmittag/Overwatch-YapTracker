@@ -25,7 +25,7 @@ from yaptracker.ui.components import (
 )
 from yaptracker.ui.heart import Heart
 from yaptracker.ui.name_marks import NameMarks, update_mark
-from yaptracker.ui.picker import LinePicker
+from yaptracker.ui.picker import VIDEO_LINES, LinePicker
 from yaptracker.ui.quick_verdict import changes
 from yaptracker.ui.receipt_dialog import HINT as RECEIPT_HINT
 from yaptracker.ui.receipt_dialog import receipt_dialog
@@ -33,6 +33,7 @@ from yaptracker.ui.snap_dialog import snap_dialog
 from yaptracker.ui.theory_line import TheoryLine
 from yaptracker.ui.views import (
     _OUTCOMES,
+    _RESULTS,
     _WHY,
     AGAIN_HINT,
     chat_line,
@@ -50,6 +51,8 @@ _GAP_WHY = {
     "app_not_running": "YapTracker wasn't running",
     "deferred_lost": "kept to read after the match, lost when YapTracker closed",
 }
+DAY_LINES = 200  # a day's video takes this many lines: ten full parts (#817)
+_VIDEO_HINT = "The loved matches of this day as a vertical video, in parts."
 _SHOW = {False: "Every match", True: "Loved only"}  # (#286); "All matches" is the way back
 
 
@@ -190,6 +193,10 @@ def _match_list(key: str, back, open_match, state: dict, redraw) -> None:
         ui.label(days.title(key)).classes("yt-h1")
         if any(m.yaps for _, block in blocks for m in block):  # something to print (#750)
             ui.element("div").classes("yt-grow")
+            loved = (m for _, block in blocks for m in block if m.loved_at)
+            if any(_video_lines(store.messages(m.id)) for m in loved):  # (#817)
+                video = button("Make a video", lambda: _day_video(key, redraw), "quiet")
+                video.mark("day-video").props(f'title="{_VIDEO_HINT}"')
             printer = button("Print the receipt", lambda: receipt_dialog(
                 key, store.played_matches(key, _reading())), "quiet")  # fmt: skip
             printer.mark("print-receipt").props(f'title="{RECEIPT_HINT}"')
@@ -222,6 +229,43 @@ def _match_list(key: str, back, open_match, state: dict, redraw) -> None:
                         continue
                     badges[match.id] = _match_row(match, number, open_match)
     backlog.follow(badges, backlog.badge)
+
+
+def _video_lines(messages: list) -> list:
+    """What a day's video takes of a match: the chat its transcript shows. No rows of the
+    game's, and comms-wheel callouts only with the Callouts switch on (#289)."""
+    callouts = config.show_callouts()
+    return [m for m in messages if m.channel != "system" and (callouts or not m.hero)]
+
+
+def _day_video(key: str, redraw) -> None:
+    """The day's loved matches as a video (#817): their chat in order, a card per match."""
+    store = runtime.store
+    loved, chat, names, everything = [], [], [], []
+    for number, match in enumerate(store.played_matches(key, _reading()), start=1):
+        if not match.loved_at:
+            continue
+        said = store.messages(match.id)
+        everything += said  # Hide names knows them all, also who isn't in the video
+        if lines := _video_lines(said):
+            loved.append(match)
+            chat += lines
+            names += [_card_name(match, number)] * len(lines)
+    if not chat:  # un-hearted or emptied elsewhere since the page was drawn
+        redraw()
+        return
+    one = len(loved) == 1  # as "All lines" in the match itself, no cards
+    most = VIDEO_LINES if one else DAY_LINES
+    note = f"{len(chat)} lines on this day. The first {most} are in." if len(chat) > most else ""
+    clip_dialog(chat[:most], loved[0].started_at if one else None,
+                matches=() if one else names[:most], note=note, known=everything)  # fmt: skip
+
+
+def _card_name(match, number: int) -> str:
+    """What a video's match card says: "Match 3 · King's Row · Victory"."""
+    place = place_name(match.map) if match.map else None
+    parts = (f"Match {number}", place, _RESULTS.get(match.outcome))
+    return " \u00b7 ".join(part for part in parts if part)
 
 
 def _match_row(match, number: int, open_match) -> ui.label:

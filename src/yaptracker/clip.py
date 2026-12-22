@@ -12,7 +12,7 @@ the file).
 import io
 import math
 import re
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from functools import cached_property, lru_cache
 
@@ -237,7 +237,7 @@ class Frames:
 class _Unit:
     picture: Image.Image  # RGBA, at most _UNIT_W wide
     top: int  # in the stack
-    made: bubbles.Bubble | None = None  # where its bubble and avatar are; None: the part card
+    made: bubbles.Bubble | None = None  # where its bubble and avatar are; None: a card
 
 
 class Clip(Frames):
@@ -254,12 +254,14 @@ class Clip(Frames):
         art: Sequence[Image.Image | None] | None = None,
         logo_dark: Image.Image | None = None,
         receipt: Image.Image | None = None,
+        cards: Mapping[int, str] | None = None,
     ) -> None:
         """`logo`, `logo_dark`, `art`: the user's own pictures (#833): the logo on the last
         picture (`picked_logo` says which), a hero's picture as its line's avatar (one entry
         per line; a line without one gets a number or initials, never a face). `receipt`: the
         punchline's real picture, names covered (`hook_lines.receipt`), flashed just before
-        its bubble pops."""
+        its bubble pops. `cards`: the match cards of a day (#817), {index of the line it
+        stands before: its text}; each pops in on a beat of its own, as a line does."""
         if not lines:
             raise ValueError("a clip needs at least one line")
         # More than fit: the last line stays, it is the punchline.
@@ -268,6 +270,7 @@ class Clip(Frames):
             keep = [*keep[: MAX_LINES - 1], keep[-1]]
         self.lines = [lines[i] for i in keep]
         self._art = [art[i] if art and i < len(art) else None for i in keep]
+        self._cards = {at: cards[i] for at, i in enumerate(keep) if cards and i in cards}
         self.style = style or Style()
         self._logo = None  # the ground is only drawn here when a logo asks what it stands on
         if logo is not None or logo_dark is not None:
@@ -276,14 +279,16 @@ class Clip(Frames):
         self._area = (_AREA[0], top, _AREA[2], _AREA[3])
         self.part = part  # (2, 3): the second of three videos (#811)
         self.more = part is not None and part[0] < part[1]  # it ends on "Part 3 ->"
-        self.pops, self.frames = plan(len(self.lines) + self.more, bpm, seconds, fast=not part)
+        # the punchline among all that pops in; only a part card comes after it
+        self._last = len(self.lines) + len(self._cards) - 1
+        self.pops, self.frames = plan(self._last + 1 + self.more, bpm, seconds, fast=not part)
         if self.more and len(self.lines) > 0:
             # the card comes once the punchline has landed, and gets its own moment
             pops = list(self.pops)
             pops[-1] = max(pops[-1], pops[-2] + _PUNCH)
             self.pops = tuple(pops)
             self.frames = max(self.frames, pops[-1] + _POP + _HOLD)
-        last = len(self.lines) - 1  # the punchline; a part card comes after it
+        last = self._last
         gap = self.pops[last] - (self.pops[last - 1] if last else 0)
         flash = min(_RECEIPT, gap)
         self.receipt = receipt if flash >= _RECEIPT_MIN else None
@@ -295,13 +300,19 @@ class Clip(Frames):
 
     @cached_property
     def _units(self) -> list[_Unit]:
-        """Every line as a bubble with its avatar and label, stacked; then the part card."""
-        units, top, last = [], 0, len(self.lines) - 1
+        """Every line as a bubble with its avatar and label, stacked, each match card before
+        its match's first line; then the part card."""
+        units: list[_Unit] = []
+        top, last = 0, len(self.lines) - 1  # which line, not which unit
         # One line alone, at the punchline's biggest and shaken, still fits the room whole
         # (under the tallest logo that leaves 881 px); a longer one ends with an ellipsis.
         room = self._area[3] - self._area[1]
         most = int((room - 2 * (_EDGE + _SHAKE)) / bubbles.PEAK)
         for i, line in enumerate(self.lines):
+            if i in self._cards:
+                top += _GAP if units else 0  # more room over a new match
+                units.append(_Unit(_match_card(self._cards[i], self.style), top))
+                top += units[-1].picture.height + _GAP
             made = bubbled(line, self.style, self._art[i], punchline=i == last, max_high=most)
             units.append(_Unit(made.picture, top, made))
             top += made.picture.height + _GAP
@@ -315,7 +326,7 @@ class Clip(Frames):
         middle of the room; once they are taller than it the newest one stands at its bottom,
         with room for its pop, and the oldest leave at the top."""
         room = self._area[3] - self._area[1]
-        scrolls, last = [], len(self.lines) - 1
+        scrolls, last = [], self._last
         for i, unit in enumerate(self._units):
             high = unit.picture.height
             peak = bubbles.PEAK if i == last else bubbles.POP_PEAK
@@ -333,7 +344,7 @@ class Clip(Frames):
         if not shown:
             return (0, 0) + extra
         newest = shown - 1
-        steps = max(_PUNCH if newest == len(self.lines) - 1 else _POP, _EASE - 1)
+        steps = max(_PUNCH if newest == self._last else _POP, _EASE - 1)
         return (shown, min(frame - self.pops[newest], steps)) + extra
 
     def _logo_on(self, frame: int) -> tuple[()] | tuple[bool]:
@@ -365,7 +376,7 @@ class Clip(Frames):
         will stand, so the bubble lands where the receipt was."""
         assert self.receipt is not None
         picture = self.receipt.convert("RGBA")
-        pad, area, last = _RECEIPT_PAD, self._area, len(self.lines) - 1
+        pad, area, last = _RECEIPT_PAD, self._area, self._last
         scale = min(_RECEIPT_GROW, (_UNIT_W - 2 * pad) / picture.width,
                     _RECEIPT_HIGH / picture.height)  # fmt: skip
         size = (max(1, int(picture.width * scale)), max(1, int(picture.height * scale)))
@@ -383,7 +394,7 @@ class Clip(Frames):
     def _scroll(self, shown: int, step: int) -> float:
         """How far up the stack is, `step` frames after the newest of `shown` lines came."""
         newest = shown - 1
-        if self.receipt is not None and newest == len(self.lines) - 1:
+        if self.receipt is not None and newest == self._last:
             return self._scrolls[newest]  # the stack made room while the receipt showed
         before = self._scrolls[newest - 1] if newest else self._scrolls[0]
         slide = min(1.0, (step + 1) / _EASE)  # it moves from the first frame on
@@ -396,7 +407,7 @@ class Clip(Frames):
         shown, step = self._state(frame)[:2]
         if not shown:
             return []
-        newest, last = shown - 1, len(self.lines) - 1
+        newest, last = shown - 1, self._last
         scroll = self._scroll(shown, step)
         phase = self._receipt_phase(frame)
         if phase is not None:  # the lines move up first: the receipt's place is free
@@ -518,4 +529,21 @@ def _next_card(number: int, style: Style) -> Image.Image:
         draw.polygon([(left, mid - arrow / 2), (left + arrow * 0.5, mid), (left, mid + arrow / 2),
                       (left + arrow * 0.35, mid + arrow / 2), (left + arrow * 0.85, mid),
                       (left + arrow * 0.35, mid - arrow / 2)], fill=ink)  # fmt: skip
+    return picture
+
+
+def _match_card(said: str, style: Style) -> Image.Image:
+    """Which match the lines under it are from (#817): as wide as the part card, but low and in
+    the card's colour with the accent as its outline, so "PART 2" stays the loudest."""
+    high, room, px = 80, _UNIT_W - 60, bubbles.LABEL
+    text = said = said.upper()
+    while (ink := bubbles._inked(text, px, style.text))[0].width > room:
+        said = said[:-1].rstrip(" \u00b7")
+        text = said + bubbles.ELLIPSIS
+    picture = bubbles.shape((_UNIT_W, high), high // 2 if style.rounded else 0, style.card,
+                            style.accent)  # fmt: skip
+    letters, base = ink
+    capital = bubbles._inked("H", px, style.text)[0].height  # centred by its capitals (#729)
+    picture.alpha_composite(letters, ((_UNIT_W - letters.width) // 2,
+                                      (high + capital) // 2 - base))  # fmt: skip
     return picture

@@ -3,7 +3,7 @@
 import pytest
 
 from yaptracker import clip
-from yaptracker.clip_parts import MAX_LINES, REPLY_S, TARGETS, split
+from yaptracker.clip_parts import MAX_LINES, REPLY_S, TARGETS, split, split_day
 
 
 def _secs(n: int, bpm: int = 120) -> float:
@@ -106,3 +106,41 @@ def test_an_overlong_block_is_cut_at_its_largest_gap():
 def test_what_fits_one_video_is_one_part_with_no_card_to_make_room_for():
     times = [i * 5.0 for i in range(13)]  # 13 lines: 14.5 s alone, over 15 s with a card more
     assert split(times, 15) == [range(13)]
+
+
+def _day(*counts: int) -> tuple[list[float], list[int]]:
+    """Matches of so many lines, 5 s apart, 10 minutes between two matches."""
+    times = [600.0 * m + 5.0 * i for m, n in enumerate(counts) for i in range(n)]
+    return times, [m for m, n in enumerate(counts) for _ in range(n)]
+
+
+@pytest.mark.parametrize("counts,parts", [
+    ((18, 18), [(0, 18), (18, 36)]),  # not 20 and 16: the match boundary is near
+    ((4, 5, 6, 9), [(0, 15), (15, 24)]),  # small matches share a part
+    ((25, 10), [(0, 20), (20, 35)]),  # the end of one and the next one too
+])  # fmt: skip
+def test_a_days_parts_end_where_a_match_ends(counts, parts):
+    assert [(p.start, p.stop) for p in split_day(*_day(*counts))] == parts
+
+
+@pytest.mark.parametrize("target", [15, 30])
+@pytest.mark.parametrize("bpm", [100, 120, 140])
+@pytest.mark.parametrize("counts", [(18, 18), (20, 20), (14, 14), (1,) * 30, (45, 3, 22, 1),
+                                    (70, 60, 70)])  # fmt: skip
+def test_a_days_parts_have_every_line_once_and_hold_their_cards(counts, bpm, target):
+    times, matches = _day(*counts)
+    parts = split_day(times, matches, target, bpm)
+    assert [i for p in parts for i in p] == list(range(len(times)))
+    for p in parts:
+        cards = len({matches[i] for i in p})
+        assert len(p) <= MAX_LINES
+        # as it plays: at a part's pace, with its match cards and the "Part 2" card
+        frames = clip.plan(len(p) + cards + 1, bpm, fast=False)[1]
+        assert frames / clip.FPS <= 1.25 * target
+
+
+@pytest.mark.parametrize("times", SAMPLES)
+@pytest.mark.parametrize("target", [15, 30])
+def test_a_match_of_a_day_is_cut_with_its_card_counted(times, target):
+    for p in split_day(times, ["a"] * len(times), target):
+        assert clip.plan(len(p) + 2, fast=False)[1] / clip.FPS <= 1.25 * target

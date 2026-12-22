@@ -168,14 +168,16 @@ def for_clip(
     crew: bool,
     started_at: float | None,
     art: Sequence[Image.Image | None] | None = None,
+    known: Sequence = (),
 ) -> list[HookLine]:
     """A yap clip's hook: the clip's first lines, exactly as its own bubbles show them.
     `hide`, `crew`: the dialog's switches, as the clip got them. `art`: the user's hero
-    picture for each message, as the clip got it."""
+    picture for each message, `known`: whose names to hide too, both as the clip got them."""
     picks = [i for i, m in enumerate(messages) if m.channel != "system"][:MOST]
     if not picks:
         return []
-    shown = snap_lines(messages, hide, crew, started_at)  # all of them: the clip's numbering
+    # all of them: the clip's numbering
+    shown = snap_lines(messages, hide, crew, started_at, known)
     return [HookLine(shown[i], art[i] if art and i < len(art) else None) for i in picks]
 
 

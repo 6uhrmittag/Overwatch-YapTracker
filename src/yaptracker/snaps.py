@@ -7,15 +7,18 @@ order they first speak, in their lines and wherever their name shows up in the t
 
 import re
 import time
+from collections.abc import Sequence
 from dataclasses import asdict, dataclass, fields, replace
 from functools import cache
 from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
 
-from yaptracker.glyphs import GLYPH, shown
+from yaptracker import config, hero_switches
+from yaptracker.glyphs import GLYPH, shown, unnamed
 from yaptracker.parser import UNREADABLE
 from yaptracker.translate import PLAIN_NAMES, language
+from yaptracker.yapped import _NAMED
 
 MAX_LINES = 20
 SCALE = 2  # the PNG is drawn at twice the size, so it stays crisp on phones
@@ -23,6 +26,8 @@ WIDTH = 720
 _FONTS = Path(__file__).parent / "ui" / "static" / "fonts"
 _CHANNELS = ("team", "match", "group", "system")
 _BRACKETED = re.compile(r"\[([^\]]+)\]")
+# the game's rows with a name but no brackets; the "!" may be lost
+_GAME_ROW = re.compile(r"You endorsed (.+?)[!.\s]*$|(\S+)['\u2019]s group wants to stay as a team")
 
 
 @dataclass(frozen=True)
@@ -129,8 +134,11 @@ def snap_lines(
     hide_names: bool = False,
     keep_crew: bool = False,
     started_at: float | None = 0.0,
+    known: Sequence = (),
 ) -> list[SnapLine]:
-    """Chat messages as they appear on the snap. `keep_crew`: me and my crew keep their names."""
+    """Chat messages as they appear on the snap. `keep_crew`: me and my crew keep their names.
+    `known`: more messages, not shown, whose names are hidden in the texts too (#817). They
+    get the numbers after everybody shown."""
     fake: dict[str, str] = {}  # hidden name (casefolded) -> what the snap shows
     numbered = 0
 
@@ -156,6 +164,14 @@ def snap_lines(
         who = "" if channel == "system" else alias(m.speaker_raw or "?", m.role)
         rows.append((channel, who, m.text, _when(getattr(m, "ts", None), started_at),
                      _translation(m)))  # fmt: skip
+    if known and hide_names:
+        # Stored roles first, then who Settings says I and my crew are: a name inside a text has
+        # no role of its own. `alias` leaves alone who keeps their name.
+        roles = {m.speaker_raw.casefold(): m.role for m in known if m.speaker_raw and m.role}
+        own = config.identity()
+        typed = [m.speaker_raw for m in known if m.channel != "system" and m.speaker_raw]
+        for name in typed + [name for m in known for name in row_names(m)]:
+            alias(name, roles.get(name.casefold()) or own.role(name))
     lines = []
     for channel, who, text, when, translated in rows:
         for name in sorted(fake, key=len, reverse=True):  # "gg NoodleBonk" too, translated too
@@ -164,6 +180,23 @@ def snap_lines(
                                 flags=re.I)  # fmt: skip
         lines.append(SnapLine(channel, who, text, when, translated))
     return lines
+
+
+def row_names(message) -> list[str]:
+    """The names a stored row has besides who typed it (#817): in every kind of row the game
+    writes (`parser._NAMED_SYSTEM`, `_NAMELESS_SYSTEM`), whom a wheel line is to, and a hero
+    switch, which old lines have glued onto the end of a yap."""
+    said, system = unnamed(message.text), message.channel == "system"  # an icon's tag is no name
+    found = [message.speaker_raw or ""] if system else []
+    if switch := hero_switches.find(said):
+        found.append(switch.name)
+    if system or getattr(message, "hero", None):
+        said = said.replace(" switched to ", " ")  # "to Ashe (was Sierra)": a hero, nobody
+        found += [name for names in _NAMED.findall(said) for name in names]
+    if system and (row := _GAME_ROW.match(said)):
+        found += [name or "" for name in row.groups()]
+    names = (name.strip() for name in found)
+    return [name for name in names if name and name.casefold() not in ("you", UNREADABLE)]
 
 
 def _translation(message) -> str:
