@@ -4,6 +4,9 @@ What changed in YapTracker, newest first, in plain words. Every merge is a pre-r
 
 ## v1.4: on the way to v1.4.0
 
+### 2026-12-22 · "All lines" leaves out what the chat hides (#857)
+- "Make a video" then "All lines" takes the chat you see in the match: no game messages, and callouts only when the Callouts switch is on.
+
 ### 2026-12-22 · The private-names check knows a callout word (#861)
 - Behind the scenes: the check that keeps real player names out of the code no longer trips over a comms-wheel word that was once misread as a name.
 
