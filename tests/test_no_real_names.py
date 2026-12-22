@@ -20,6 +20,7 @@ WORDS = {"Match", "Team", "Group", "System", "Report", "Zero"}  # read as names,
 WORDS |= {"Copy", "final"}  # players named like words: in our code they're the words (#369)
 WORDS |= {"Dark"}  # "dark ground", "Dark Mode": the word, not the player (#511)
 WORDS |= {"Something"}  # in our templates and phrases: the word, not the player (#549)
+WORDS |= {"respawn!"}  # a wheel callout read as a speaker in a sample: the game's word (#861)
 # Marv's and Void's GitHub handles, public on purpose (release notes sign-offs since v1.0):
 # allowed only as "@handle"; the bare name stays a player name (Marv, 2026-11-30, #679).
 # Written with their "@" here too, so this file passes its own check.
