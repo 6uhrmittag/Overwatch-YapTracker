@@ -10,7 +10,7 @@ from nicegui.testing import User, user_simulation
 from PIL import Image
 
 from tests.test_clip_video import FakeWriter
-from yaptracker import clip_kit, config, hook_lines, line_cover, paths, tiktok
+from yaptracker import chat_colours, clip_kit, config, hook_lines, line_cover, paths, tiktok
 from yaptracker.clip import SAFE
 from yaptracker.clip_video import VideoUnavailable
 from yaptracker.store.repo import Store
@@ -72,13 +72,16 @@ async def wait_for(check, what: str, seconds: float = 60.0) -> None:
 
 @pytest.fixture
 def laughed_at(tmp_path, monkeypatch):
-    """A database with one line of the year that somebody laughed at, and no OCR."""
+    """A database with a line of mine from a match with a heart, and no OCR."""
     store = Store.open(tmp_path / "yaptracker.db", tmp_path / "backups")
     now = time.mktime((YEAR.year, 11, 20, 21, 0, 0, 0, 0, -1))
     session = store.start_session(now)
     match = store.start_match(session, now, "heroselect", "push", "esperanca")
-    for at, who, text in ((1, "NoodleBonk", "who gave the tank a keyboard"), (4, "Wobble", "LOL")):
-        store.add_message(ts=now + at, channel="match", text=text, speaker_raw=who, match_id=match)
+    for at, who, text, role in ((1, "Marv", "who gave the tank a keyboard", "me"),
+                                (4, "Wobble", "LOL", None)):  # fmt: skip
+        store.add_message(ts=now + at, channel="team", text=text, speaker_raw=who,
+                          match_id=match, role=role)  # fmt: skip
+    store.set_loved(match, now)  # one "lol" alone makes no favourite (#876)
     store.close()
     read: list = []
     monkeypatch.setattr(hook_lines, "database", lambda: tmp_path / "yaptracker.db")
@@ -110,9 +113,12 @@ async def test_make_a_video_from_the_share_slide(videos, monkeypatch, laughed_at
         await user.should_see("Your clip is ready", retries=600)
         hooked, mood = made[0]
         assert "Overwatch" in hooked.text  # it starts with the hook (#826)
-        # a line of the year as a bubble, under a number, read from the database only (#844)
+        # the year's chat lines, counted, and one big bubble: no kept encore here, so my own
+        # most loved line, in its channel's colour; read from the database only (#876)
         (line,) = hooked.lines
-        assert (line.line.who, line.line.text) == ("Player 1", "who gave the tank a keyboard")
+        assert (line.line.who, line.line.text) == ("Me", "who gave the tank a keyboard")
+        assert hooked.number == (2, "chat lines") and hooked._big
+        assert hooked.style.team == chat_colours.current()["team"]
         assert len(hooked._units) == 1 and laughed_at == []
         clip = hooked.video
         assert mood == tiktok.YAPPED and yapped_demo.CREW not in said(clip)

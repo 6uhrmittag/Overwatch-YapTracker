@@ -11,7 +11,8 @@ that is nobody's name, as on the share picture. The encore is the kept one (the 
 house version, #705's rule); nothing is asked here. No NiceGUI in this file.
 
 The user's own logo (#852, `video_art.py`) stands big on top of a video's first card and of
-the share picture, and small in the top left corner of every slide between.
+the share picture, and small in the footer of every slide between, left of "made with
+YAPTRACKER" (#876: in the top corner it ran into the story bars).
 """
 
 import math
@@ -56,9 +57,11 @@ _MIDDLE = 850  # where a slide's stack is centred
 _GAP = 34
 _BARS = (SAFE[0] + 20, SAFE[1] + 8, SAFE[2] - 20, SAFE[1] + 16)  # one bar a slide, like a story
 _FOOT_Y = SAFE[3] - 50
-_MARK_TOP = _BARS[3] + 12  # the user's logo, big or small: under the story bars
-_MARK_LEFT = _BARS[0]  # the small one's: in line with the story bars
-_SMALL_HIGH, _SMALL_WIDE = 84, 160  # the box the small one is fitted into
+_MARK_TOP = _BARS[3] + 12  # the user's big logo: under the story bars
+_SMALL_HIGH, _SMALL_WIDE = 60, 150  # the box the small one, in the footer, is fitted into
+_FOOT_GAP = 16  # between the footer's logo and its text
+_FOOT_UNDER = 6  # under the footer's logo, to the safe zone's bottom
+_SMALL_TOP = SAFE[3] - _FOOT_UNDER - _SMALL_HIGH  # where the footer starts with a logo in it
 _UNDER = 16  # between a logo and what stands under it
 _COUNT_FRAMES = 14  # a number counts up this long: longer and no frame could be reused
 _ENTER = 8  # frames a text takes to come in
@@ -369,18 +372,17 @@ class YappedClip(Frames):
         index = max(n for n, start in enumerate(self.starts) if start <= frame)
         return index, frame - self.starts[index]
 
-    def _mark(self, scene: Scene, big: bool) -> _Mark | None:
-        """The logo as it would stand on this scene, and its box: big and centred, or small
-        in the top left corner. None without a logo."""
-        if self.logo is None and self.logo_dark is None:
+    def _mark(self, scene: Scene) -> _Mark | None:
+        """The big logo as it would stand on this scene, and its box: centred under the story
+        bars. None without a logo."""
+        if not self._has_logo:
             return None
-        high, wide = (LOGO_HIGH, LOGO_WIDE) if big else (_SMALL_HIGH, _SMALL_WIDE)
-        left = _CX - wide // 2 if big else _MARK_LEFT
-        behind = (left, _MARK_TOP, left + wide, _MARK_TOP + high)
+        left = _CX - LOGO_WIDE // 2
+        behind = (left, _MARK_TOP, left + LOGO_WIDE, _MARK_TOP + LOGO_HIGH)
         chosen = logo_for(self.logo, self.logo_dark, _ground(scene.mood), behind)
         assert chosen is not None
-        drawn = video_art.fitted(chosen.convert("RGBA"), high, wide, grow=big)
-        x = _CX - drawn.width // 2 if big else _MARK_LEFT
+        drawn = video_art.fitted(chosen.convert("RGBA"), LOGO_HIGH, LOGO_WIDE, grow=True)
+        x = _CX - drawn.width // 2
         return drawn, (x, _MARK_TOP, x + drawn.width, _MARK_TOP + drawn.height)
 
     @cached_property
@@ -396,13 +398,15 @@ class YappedClip(Frames):
         return [items for _, items in self._layout]
 
     def _laid_out(self, index: int) -> tuple[_Mark | None, list[_Item]]:
-        """The scene's logo and its stack, top to bottom, centred on the middle of the safe
-        zone and clear of the logo. The first card and the share picture get the big logo. A
-        first card with no room under it takes the small one; a scene with no room for that
-        either stays as without a logo, and has one only if the corner is free."""
+        """The scene's big logo and its stack, top to bottom, centred on the middle of the
+        safe zone. Only the first card and the share picture get the big logo, and the stack
+        stands clear of it; a first card with no room under it is laid out as the slides
+        between are: no logo on top, the small one in the footer (`_feet`), the stack clear
+        of it, with a smaller headline if it must. No room for that either: as without a
+        logo, and none in the footer."""
         scene = self.scenes[index]
         if scene.picture is not None:  # as wide as the zone, or as the room under the logo
-            mark = self._mark(scene, big=True)
+            mark = self._mark(scene)
             room = SAFE[1] if mark is None else mark[1][3] + _UNDER
             wide = min(SAFE[2] - SAFE[0],
                        (SAFE[3] - room) * scene.picture.width // scene.picture.height)  # fmt: skip
@@ -415,10 +419,8 @@ class YappedClip(Frames):
             fitted.putalpha(corners)
             top = (room + SAFE[3] - fitted.height) // 2
             return mark, [_Item(0, "pop", top, fitted.height, picture=fitted)]
-        for big in (True, False) if index == 0 else (False,):
-            mark = self._mark(scene, big)
-            if mark is None:
-                break
+        mark = self._mark(scene) if index == 0 else None
+        if mark is not None:
             under = mark[1][3] + _UNDER
             most = 150  # the headline's size; smaller only where the logo leaves too little room
             while True:
@@ -430,14 +432,21 @@ class YappedClip(Frames):
                     break
                 most -= 8
             if total <= limit - under:
-                top = (under + _FOOT_Y - total) // 2 if big else _MIDDLE - total // 2
+                top = (under + _FOOT_Y - total) // 2
                 return mark, _stacked(found, max(under, min(top, limit - total)))
+        most = 150
+        while self._has_logo:  # the footer starts higher with a logo in it
+            found = self._stack(scene, most)
+            total = _total(found)
+            limit = _SMALL_TOP - (0 if "picture" in found[-1][2] else _RISE)
+            if total <= limit - _MARK_TOP:  # a tall stack moves up, clear of it
+                top = _MIDDLE - total // 2
+                return None, _stacked(found, max(_MARK_TOP, min(top, limit - total)))
+            if most <= 64:  # no room for a logo anywhere: as without one (`_feet`)
+                break
+            most -= 8  # a smaller headline, as under the big logo
         found = self._stack(scene, 150)
-        top = _MIDDLE - _total(found) // 2
-        corner = self._mark(scene, big=False)
-        if corner is not None and top < corner[1][3] + _UNDER:
-            corner = None
-        return corner, _stacked(found, top)
+        return None, _stacked(found, _MIDDLE - _total(found) // 2)
 
     def _stack(self, scene: Scene, most: int) -> list[tuple[int, str, dict]]:
         """What a scene of texts or the card shows: (height, how it comes, the rest)."""
@@ -530,25 +539,63 @@ class YappedClip(Frames):
         return placed
 
     def boxes(self, frame: int) -> list[tuple[int, int, int, int]]:
-        """Every box drawn in this frame (for the safe-zone test)."""
+        """Every box drawn in this frame (for the safe-zone test); `logo_boxes` are among
+        them."""
+        index = self._where(frame)[0]
         found = [(left, top, left + sprite.width, top + sprite.height)
                  for sprite, left, top, _ in self._placed(frame)]  # fmt: skip
-        mark = self._marks[self._where(frame)[0]]
-        if mark is not None:
-            found.append(mark[1])
-        return [*found, _BARS, *([self._foot[1]] if self._has_foot(frame) else [])]
+        return [*found, _BARS, *self.logo_boxes(frame), *(box for _, box in self._feet[index][:1])]
 
-    def _has_foot(self, frame: int) -> bool:
-        return self.scenes[self._where(frame)[0]].picture is None  # the share picture has its own
+    def logo_boxes(self, frame: int) -> list[tuple[int, int, int, int]]:
+        """Where the user's logo stands in this frame: big on top, or small in the footer."""
+        index = self._where(frame)[0]
+        mark = self._marks[index]
+        return [*([mark[1]] if mark else []), *(box for _, box in self._feet[index][1:])]
+
+    @property
+    def _has_logo(self) -> bool:
+        return self.logo is not None or self.logo_dark is not None
 
     @cached_property
-    def _foot(self) -> tuple[Image.Image, tuple[int, int, int, int]]:
+    def _said(self) -> Image.Image:
+        """The footer's words, cut to what is written: its box is no wider than its letters."""
         said = f"YAPPED {self.year} \u00b7 " if self.year else ""
         said += f"Part {self.part[0]}/{self.part[1]} \u00b7 " if self.part else ""
         said += "made with YAPTRACKER"
         picture = _text((said,), "display", 30, "#8a93a8")
-        left = _CX - _W // 2
-        return picture, (left, _FOOT_Y, left + _W, _FOOT_Y + picture.height)
+        return picture.crop(picture.getbbox())
+
+    @cached_property
+    def _feet(self) -> list[list[_Mark]]:
+        """Every scene's footer: its words and, on a scene without the big logo, the small
+        logo left of them (#876), the two centred together; each with its box. The share
+        picture has a footer of its own: none here."""
+        feet: list[list[_Mark]] = []
+        for scene, (mark, items) in zip(self.scenes, self._layout, strict=True):
+            if scene.picture is not None:
+                feet.append([])
+                continue
+            said = self._said
+            low = max(item.top + item.height + (_RISE if item.picture is None else 0)
+                      for item in items)  # fmt: skip
+            # no small logo next to the big one, and none under a slide too tall for it
+            if mark is not None or not self._has_logo or low > _SMALL_TOP:
+                left = _CX - said.width // 2
+                feet.append([(said, (left, _FOOT_Y, left + said.width, _FOOT_Y + said.height))])
+                continue
+            bottom = SAFE[3] - _FOOT_UNDER
+            # which of the two logos: by the ground about where it will stand
+            about = (_CX - (_SMALL_WIDE + _FOOT_GAP + said.width) // 2, bottom - _SMALL_HIGH,
+                     _CX - (_FOOT_GAP + said.width - _SMALL_WIDE) // 2, bottom)  # fmt: skip
+            chosen = logo_for(self.logo, self.logo_dark, _ground(scene.mood), about)
+            assert chosen is not None
+            small = video_art.fitted(chosen.convert("RGBA"), _SMALL_HIGH, _SMALL_WIDE, grow=False)
+            left = _CX - (small.width + _FOOT_GAP + said.width) // 2
+            top = bottom - _SMALL_HIGH + (_SMALL_HIGH - small.height) // 2
+            x, y = left + small.width + _FOOT_GAP, bottom - (_SMALL_HIGH + said.height) // 2
+            feet.append([(said, (x, y, x + said.width, y + said.height)),
+                         (small, (left, top, left + small.width, top + small.height))])  # fmt: skip
+        return feet
 
     @lru_cache(maxsize=4)  # noqa: B019 - a clip lives as long as its dialog
     def _stage(self, index: int) -> Image.Image:
@@ -562,11 +609,9 @@ class YappedClip(Frames):
             x = left + n * (wide + gap)
             draw.rounded_rectangle((x, top, x + wide, bottom), 4,
                                    fill=_rgba("#ffffff", 0.9 if n <= index else 0.25))  # fmt: skip
-        if self.scenes[index].picture is None:
-            stage.alpha_composite(self._foot[0], self._foot[1][:2])
         mark = self._marks[index]
-        if mark is not None:
-            stage.alpha_composite(mark[0], mark[1][:2])
+        for picture, box in (*self._feet[index], *([mark] if mark else [])):
+            stage.alpha_composite(picture, box[:2])
         return stage
 
     def image(self, frame: int) -> Image.Image:
