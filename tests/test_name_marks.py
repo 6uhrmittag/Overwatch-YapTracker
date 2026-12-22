@@ -3,6 +3,7 @@ not for strangers, me or my crew. A click opens the familiar-face card (#518).""
 
 import asyncio
 import time
+from pathlib import Path
 
 import pytest
 from nicegui.testing import User, user_simulation
@@ -221,3 +222,89 @@ async def test_a_line_linked_after_it_was_drawn_gets_the_sticker_too(
     user.find(marker="undo").click()
     await until(lambda: stickers(user) == BEFORE)
     await until(lambda: coloured(user) == colours)
+
+
+NOPED = {"hello": "avoid", ENDORSED: "avoid"}  # Pebble's lines, once they're a Nope
+
+
+@pytest.mark.parametrize("where", ["live", "transcript"])
+async def test_a_sticker_from_the_card_marks_the_lines_shown(user: User, store, monkeypatch, where):
+    """ "Set verdict: Nope?" on the familiar-face card (#854)."""
+    config.save_setup_state("done")
+    config.save_identity([], ["Void"])
+    tracker, now, ids = evening(store)
+    spicy = store.player_messages(ids["Pebble"])[-1].id  # their line of the earlier match
+    store.set_flag(spicy, "manual")
+    monkeypatch.setattr(runtime, "store", store)
+    monkeypatch.setattr(runtime, "matches", tracker)
+    await user.open("/")
+    if where == "transcript":
+        await open_transcript(user, now)
+    await user.should_see("who dis")
+    assert stickers(user) == BEFORE
+    colours = coloured(user)
+    hello = next(m.id for m in store.messages(now) if m.text == "hello")
+    user.find(marker=f"name-mark-{hello}").click()
+    await user.should_see("Set verdict: Nope?")
+    user.find(marker="face-nope").click()
+    await until(lambda: stickers(user) == BEFORE | NOPED)
+    if where == "transcript":  # the underline and tint too
+        await until(lambda: coloured(user) == colours | {"hello": "avoid"})
+
+
+@pytest.mark.parametrize("where", ["live", "transcript"])
+async def test_a_sticker_from_the_profile_marks_the_lines_shown(
+    user: User, store, monkeypatch, where
+):
+    """The profile is open in a second window: in one window it would replace the lines (#854)."""
+    config.save_setup_state("done")
+    config.save_identity([], ["Void"])
+    tracker, now, _ = evening(store)
+    monkeypatch.setattr(runtime, "store", store)
+    monkeypatch.setattr(runtime, "matches", tracker)
+    await user.open("/")
+    if where == "transcript":
+        await open_transcript(user, now)
+    await user.should_see("who dis")
+    assert stickers(user) == BEFORE
+    other = User(user.http_client)
+    await other.open("/")
+    other.find(content="Pebble:").click()
+    await other.should_see("Quick note, Enter saves")
+    other.find(marker="who-profile").click()
+    await other.should_see("Your verdict")
+    other.find(marker="verdict-avoid").click()
+    await until(lambda: stickers(user) == BEFORE | NOPED)
+    other.find(marker="verdict-avoid").click()  # taken back
+    await until(lambda: stickers(user) == BEFORE)
+
+
+async def test_a_merge_marks_the_lines_shown(user: User, store, monkeypatch):
+    """Merged in a second window: the lines shown are the kept player's now (#854)."""
+    config.save_setup_state("done")
+    config.save_identity([], ["Void"])
+    tracker, now, _ = evening(store)
+    monkeypatch.setattr(runtime, "store", store)
+    monkeypatch.setattr(runtime, "matches", tracker)
+    await user.open("/")
+    await user.should_see("who dis")
+    assert stickers(user) == BEFORE
+    other = User(user.http_client)
+    await other.open("/")
+    other.find(content="Pebble:").click()
+    await other.should_see("Quick note, Enter saves")
+    other.find(marker="who-profile").click()
+    await other.should_see("Your verdict")
+    other.find(marker="merge").click()
+    other.find(marker="merge-search").type("NoodleBonk")
+    other.find(marker="merge-pick").click()
+    other.find(marker="merge-ok").click()
+    await until(lambda: stickers(user) == BEFORE | {"hello": "friend", ENDORSED: "friend"})
+
+
+def test_the_ui_gives_stickers_in_one_place():
+    """A store.set_verdict of its own leaves the lines shown as they were (#854)."""
+    ui = Path(shell.__file__).parent
+    calls = [f.name for f in ui.glob("*.py") for line in f.read_text(encoding="utf-8").splitlines()
+             if "store.set_verdict(" in line and not line.startswith("#")]  # fmt: skip
+    assert calls == ["quick_verdict.py"]

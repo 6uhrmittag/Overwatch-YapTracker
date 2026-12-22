@@ -15,11 +15,22 @@ UNDO_S = 5.0
 OWN_CLICK = "(e) => { e.stopPropagation(); emit(); }"
 # A click that ends a text selection isn't a click on the name (#221).
 CLICK_NOT_DRAG = "(e) => { e.stopPropagation(); if (window.getSelection().isCollapsed) emit(); }"
-_changes = [0]  # quick verdicts given or undone: the who-wrote strip shows them (#752)
+# Stickers given or taken anywhere in the UI, and merges: the lines shown (#758, #854) and the
+# who-wrote strip (#752) look at this. Never call store.set_verdict from the UI: keep_verdict.
+_changes = [0]
 
 
 def changes() -> int:
     return _changes[0]
+
+
+def changed() -> None:
+    _changes[0] += 1
+
+
+def keep_verdict(store, player_id: int, verdict: str | None) -> None:
+    store.set_verdict(player_id, verdict)
+    changed()
 
 
 class UndoBar:
@@ -75,13 +86,11 @@ def set_verdict(player_id: int, value: str, after: Callable[[], None]) -> None:
     player = store.player(player_id)
     old = player.verdict
     new = None if value == old else value
-    store.set_verdict(player_id, new)
-    _changes[0] += 1
+    keep_verdict(store, player_id, new)
     after()
 
     def undo() -> None:
-        store.set_verdict(player_id, old)
-        _changes[0] += 1
+        keep_verdict(store, player_id, old)
         after()
 
     if bar is not None:  # after a Nope: "Anyway…", only when there is a line to show (#747)
