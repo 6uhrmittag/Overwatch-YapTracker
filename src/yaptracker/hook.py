@@ -46,7 +46,7 @@ _SIZE = 92  # the text, Barlow Condensed
 _INNER = (SAFE[0] + 30, SAFE[2] - 30)  # left and right edge of the text
 _TOP = SAFE[1] + 70
 _GAP = 24  # between two lines, as in a clip
-_MARGIN = 32  # the least room over and under the lines: a pop's peak fits in it
+_MARGIN = 32  # the least room over and under the lines: a pop's peak fits in it, a punch's too
 # a line cut short keeps two rows of text (its bubble is this high); else: one line fewer
 _TWO_ROWS = 2 * bubbles.PAD_Y + 2 * bubbles._PITCH[bubbles.TEXT]
 _FIRST = 10  # the first line's frame: a third of a second after the text
@@ -54,7 +54,6 @@ _COUNT = 24  # frames the number counts up: the first one already shows a good p
 # the number and the words under it ("CHAT LINES"), Barlow Condensed; the second pair: when
 # the line under them would else lose its end
 _NUMBERS = ((190, 60), (130, 46))
-_BIG_MARGIN = 48  # as `_MARGIN`, for the one big bubble: its pop goes further
 
 
 @dataclass(frozen=True)
@@ -106,15 +105,20 @@ class Hooked(Frames):
         )
         self._counted: tuple[int, int, int, int] | None = None  # the number's box
         wanted, under = list(lines[:MOST]), bottom
-        for self._sizes in _NUMBERS if number is not None else _NUMBERS[:1]:
+        # Big beats a big number, whole beats big: punchline size under the big number, under
+        # the smaller one, then the usual size under each; only then a line loses its end.
+        sizes = _NUMBERS if number is not None else _NUMBERS[:1]
+        tries = [(px, large) for large in ((True, False) if big else (False,)) for px in sizes]
+        for self._sizes, self._large in tries:
+            self._tight = False
             if number is not None:
                 wide = max(self._numbered(frame).width for frame in range(_COUNT))
                 left, high = (SAFE[0] + SAFE[2] - wide) // 2, self._numbered(_COUNT).height
                 self._counted = (left, bottom + 8, left + wide, bottom + 8 + high)
                 under = self._counted[3]
             self.lines, self._units = self._stacked(wanted, under)
-            if len(self.lines) == len(wanted) and not any(unit.cut for unit, _, _ in self._units):
-                break  # every line whole: else once more under a smaller number
+            if not self._tight:
+                break  # every line whole, at the size tried
         beat = round(FPS * 60 / bpm)
         first = _FIRST if number is None else _COUNT + 4  # the number first, then the line
         step = min(beat, (FRAMES - FPS - first) // max(1, len(self._units)))  # all in, then 1 s
@@ -173,13 +177,12 @@ class Hooked(Frames):
         even so, without cutting one down to a single row."""
         style = self.style
         free = room - _GAP * (len(lines) - 1)
-        # a big line that would lose its end: the usual size first, whole beats big
-        for big in (True, False) if self._big else (False,):
-            made = [bubbled(line.line, style, line.avatar, line.badge, big, colour=line.colour)
-                    for line in lines]  # fmt: skip
-            highs = [unit.picture.height for unit in made]
-            if sum(highs) <= free:
-                return made
+        made = [bubbled(line.line, style, line.avatar, line.badge, self._large,
+                        colour=line.colour) for line in lines]  # fmt: skip
+        highs = [unit.picture.height for unit in made]
+        if sum(highs) <= free:
+            return made
+        self._tight = True  # not as asked for: smaller text, a cut or a line fewer
         most = free // len(lines)
         for _ in lines:  # a line under its share leaves the rest to the others
             short = [high for high in highs if high <= most]
@@ -206,8 +209,7 @@ class Hooked(Frames):
         the text and the safe zone's bottom. Fewer lines, never smaller text."""
         room = SAFE[3] - top
         made = None
-        margin = _BIG_MARGIN if self._big else _MARGIN
-        while lines and (made := self._fitted(lines, room - 2 * margin)) is None:
+        while lines and (made := self._fitted(lines, room - 2 * _MARGIN)) is None:
             lines = lines[:-1]
         if not lines or made is None:
             return [], []

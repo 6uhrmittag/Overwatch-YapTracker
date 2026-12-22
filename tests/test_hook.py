@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from yaptracker import bubbles
+from yaptracker import bubbles, hook
 from yaptracker.clip import FPS, HEIGHT, SAFE, WIDTH, Clip, bubbled
 from yaptracker.hook import FRAMES, YAPPED_NIGHT, Hooked, HookLine
 from yaptracker.snaps import PRESETS, SnapLine, Style
@@ -354,41 +354,41 @@ def test_the_one_big_bubble_lands_like_a_punchline_under_the_number():
         assert outside_is_ground(hooked, hooked.image(frame))
 
 
-@pytest.mark.parametrize("logo_size", [None, (1200, 623)], ids=["bare", "logo"])
-def test_a_long_play_of_the_year_keeps_its_end(logo_size):
-    """Whole beats big: with room it is punchline size; under a logo the bubble's text gets
-    as small as any line's before it loses words."""
+STACKED = (1200, 623)  # a logo as high as a logo may be
+
+
+@pytest.mark.parametrize("logo_size", [None, STACKED], ids=["bare", "logo"])
+def test_the_play_of_the_year_is_punchline_size_also_under_a_logo(logo_size):
+    """Big beats a big number: under a stacked logo the number gets smaller, not the line."""
     logo = Image.new("RGBA", logo_size, MAGENTA) if logo_size else None
-    hooked = yapped_hook(logo=logo)
-    (unit, _, _), whole = (
-        hooked._units[0],
-        bubbled(PLAY.line, YAPPED_NIGHT, badge="26", punchline=logo is None, colour=PLAY.colour),
-    )
-    assert unit.picture.tobytes() == whole.picture.tobytes()
+    line = HookLine(SnapLine("chat", "Play of the year", "You came for the wins, stayed to yap"),
+                    badge="26", colour="#ff8fc7")  # fmt: skip
+    hooked = yapped_hook([line], logo=logo)
+    big = bubbled(line.line, YAPPED_NIGHT, badge="26", punchline=True, colour=line.colour)
+    unit = hooked._units[0][0]
+    assert unit.picture.tobytes() == big.picture.tobytes() and not unit.cut
+    assert hooked._sizes == hook._NUMBERS[1 if logo else 0]
     left, top, right, bottom = unit.bubble
     assert unit.picture.getpixel((left + 2, (top + bottom) // 2)) == (255, 143, 199, 255)
     for frame in range(FRAMES):
         assert all(inside(box) for box in hooked.boxes(frame)), frame
 
 
-def test_under_a_logo_the_number_gets_smaller_before_a_long_line_loses_its_end():
-    """A kept tagline may have 70 letters: the number makes room; only then a line is cut."""
-    logo = Image.new("RGBA", (1200, 623), MAGENTA)
+def test_a_long_line_gets_the_usual_size_before_it_loses_its_end():
+    """Whole beats big. A kept tagline may have 70 letters."""
     said = "You typed more than you healed and the lobby still loved every word"
     assert 60 < len(said) <= 70
     long = HookLine(SnapLine("chat", "Play of the year", said), badge="26", colour="#ff8fc7")
-    tight, roomy = yapped_hook([long], logo=logo), yapped_hook(logo=logo)
-    small, usual = (h._counted[3] - h._counted[1] for h in (tight, roomy))
-    assert small < usual  # the short line left the number as big as it is
-    assert roomy._units[0][0].cut is False
-    bare = yapped_hook([long])
-    assert bare._units[0][0].cut is False  # without a logo there is room anyway
-    for hooked in (tight, bare):
-        assert len(hooked._units) == 1
+    usual = bubbled(long.line, YAPPED_NIGHT, badge="26", colour=long.colour)
+    for logo in (None, Image.new("RGBA", STACKED, MAGENTA)):
+        hooked = yapped_hook([long], logo=logo)
+        ((unit, _, _),) = hooked._units
+        assert not unit.cut
+        if logo is not None:
+            assert unit.picture.tobytes() == usual.picture.tobytes()
         for frame in range(FRAMES):
             assert all(inside(box) for box in hooked.boxes(frame)), frame
         assert sum(count for _, count in hooked.runs()) == hooked.frames
-    assert tight._units[0][0].cut is False
 
 
 def test_a_hook_without_a_line_is_the_text_and_the_number():
