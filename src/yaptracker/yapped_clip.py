@@ -9,6 +9,9 @@ A video is public, the show is not. So `best_of` leaves out what the show may sa
 may not: no other player's name, no note, nobody's chat line. The word of the year is the one
 that is nobody's name, as on the share picture. The encore is the kept one (the AI's or the
 house version, #705's rule); nothing is asked here. No NiceGUI in this file.
+
+The user's own logo (#852, `video_art.py`) stands big on top of a video's first card and of
+the share picture, and small in the top left corner of every slide between.
 """
 
 import math
@@ -20,8 +23,18 @@ from typing import Protocol
 
 from PIL import Image, ImageDraw
 
-from yaptracker import snaps, yapped_ai, yapped_cards, yapped_share
-from yaptracker.clip import FPS, HEIGHT, SAFE, WIDTH, Frames, _back
+from yaptracker import snaps, video_art, yapped_ai, yapped_cards, yapped_share
+from yaptracker.clip import (
+    FPS,
+    HEIGHT,
+    LOGO_HIGH,
+    LOGO_WIDE,
+    SAFE,
+    WIDTH,
+    Frames,
+    _back,
+    logo_for,
+)
 from yaptracker.yapped import Yapped
 from yaptracker.yapped_ai import Encore
 from yaptracker.yapped_share import NIGHT, SOFT, TEXT, _rgba, _runs, _width, _wrap
@@ -43,6 +56,10 @@ _MIDDLE = 850  # where a slide's stack is centred
 _GAP = 34
 _BARS = (SAFE[0] + 20, SAFE[1] + 8, SAFE[2] - 20, SAFE[1] + 16)  # one bar a slide, like a story
 _FOOT_Y = SAFE[3] - 50
+_MARK_TOP = _BARS[3] + 12  # the user's logo, big or small: under the story bars
+_MARK_LEFT = _BARS[0]  # the small one's: in line with the story bars
+_SMALL_HIGH, _SMALL_WIDE = 84, 160  # the box the small one is fitted into
+_UNDER = 16  # between a logo and what stands under it
 _COUNT_FRAMES = 14  # a number counts up this long: longer and no frame could be reused
 _ENTER = 8  # frames a text takes to come in
 _PICTURES = re.compile("[\u2190-\u2bff\ufe0f\U0001f000-\U0001faff]")  # emoji: no font here has them
@@ -315,13 +332,17 @@ class _Item:
 
 
 class YappedClip(Frames):
-    """`YappedClip(best_of(...))`: the scenes one after the other."""
+    """`YappedClip(best_of(...))`: the scenes one after the other. `logo`, `logo_dark`: the
+    user's own (#852), as `video_art.boxed` loads them; `clip.logo_for` says which of the two
+    a scene's ground gets."""
 
     def __init__(self, scenes: list[Scene], year: int = 0,
-                 part: tuple[int, int] | None = None) -> None:  # fmt: skip
+                 part: tuple[int, int] | None = None, logo: Image.Image | None = None,
+                 logo_dark: Image.Image | None = None) -> None:  # fmt: skip
         if not scenes:
             raise ValueError("a video needs at least one scene")
         self.scenes, self.year, self.part = scenes, year, part
+        self.logo, self.logo_dark = logo, logo_dark
         self.starts = [sum(s.beats for s in scenes[:n]) * BEAT for n in range(len(scenes))]
         self.frames = sum(s.beats for s in scenes) * BEAT
 
@@ -332,14 +353,38 @@ class YappedClip(Frames):
         return index, frame - self.starts[index]
 
     @cached_property
-    def _items(self) -> list[list[_Item]]:
-        return [self._laid_out(scene) for scene in self.scenes]
+    def _marks(self) -> list[tuple[Image.Image, tuple[int, int, int, int]] | None]:
+        """Each scene's logo as drawn, and its box. Big and centred on the first card and on
+        the share picture, small in the top left corner on the others. None without a logo."""
+        marks: list[tuple[Image.Image, tuple[int, int, int, int]] | None] = []
+        for index, scene in enumerate(self.scenes):
+            if self.logo is None and self.logo_dark is None:
+                marks.append(None)
+                continue
+            big = index == 0 or scene.picture is not None
+            high, wide = (LOGO_HIGH, LOGO_WIDE) if big else (_SMALL_HIGH, _SMALL_WIDE)
+            left = _CX - wide // 2 if big else _MARK_LEFT
+            behind = (left, _MARK_TOP, left + wide, _MARK_TOP + high)
+            chosen = logo_for(self.logo, self.logo_dark, _ground(scene.mood), behind)
+            assert chosen is not None
+            drawn = video_art.fitted(chosen.convert("RGBA"), high, wide, grow=big)
+            x = _CX - drawn.width // 2 if big else _MARK_LEFT
+            marks.append((drawn, (x, _MARK_TOP, x + drawn.width, _MARK_TOP + drawn.height)))
+        return marks
 
-    def _laid_out(self, scene: Scene) -> list[_Item]:
-        """The scene's stack, top to bottom, centred on the middle of the safe zone."""
-        accent = MOODS.get(scene.mood, MOODS["orange"])[0]
-        if scene.picture is not None:
-            wide = SAFE[2] - SAFE[0]
+    @cached_property
+    def _items(self) -> list[list[_Item]]:
+        return [self._laid_out(index) for index in range(len(self.scenes))]
+
+    def _laid_out(self, index: int) -> list[_Item]:
+        """The scene's stack, top to bottom, centred on the middle of the safe zone. With a
+        logo, what stands there keeps clear of it."""
+        scene, mark = self.scenes[index], self._marks[index]
+        under = None if mark is None else mark[1][3] + _UNDER
+        if scene.picture is not None:  # as wide as the zone, or as the room under the logo
+            room = SAFE[1] if under is None else under
+            wide = min(SAFE[2] - SAFE[0],
+                       (SAFE[3] - room) * scene.picture.width // scene.picture.height)  # fmt: skip
             fitted = scene.picture.convert("RGBA").resize(
                 (wide, round(scene.picture.height * wide / scene.picture.width)),
                 Image.Resampling.LANCZOS,
@@ -347,8 +392,27 @@ class YappedClip(Frames):
             corners = Image.new("L", fitted.size, 0)
             ImageDraw.Draw(corners).rounded_rectangle((0, 0, *fitted.size), 40, fill=255)
             fitted.putalpha(corners)
-            top = (SAFE[1] + SAFE[3] - fitted.height) // 2
+            top = (room + SAFE[3] - fitted.height) // 2
             return [_Item(0, "pop", top, fitted.height, picture=fitted)]
+        most = 150  # the headline's size; smaller only where a logo leaves too little room
+        while True:
+            found = self._stack(scene, most)
+            total = sum(h for h, _, _ in found) + _GAP * (len(found) - 1)
+            if under is None or total <= _FOOT_Y - under or most <= 64:
+                break
+            most -= 8
+        top = _MIDDLE - total // 2
+        if under is not None:  # the first card: in the middle of what the big logo leaves
+            top = max(under, (under + _FOOT_Y - total) // 2 if index == 0 else top)
+        items = []
+        for height, how, more in found:
+            items.append(_Item(how=how, top=top, height=height, **more))
+            top += height + _GAP
+        return items
+
+    def _stack(self, scene: Scene, most: int) -> list[tuple[int, str, dict]]:
+        """What a scene of texts or the card shows: (height, how it comes, the rest)."""
+        accent = MOODS.get(scene.mood, MOODS["orange"])[0]
         found: list[tuple[int, str, dict]] = []
 
         def text(at: int, how: str, said: str, family: str, size: int, fill: str) -> None:
@@ -367,7 +431,7 @@ class YappedClip(Frames):
             final = big.replace(COUNT, f"{scene.count:,}") if scene.count is not None else big
             rows = 2 if scene.card else 4
             text(BEAT if scene.kicker else 4, "pop", big, "display",
-                 _size(final, "display", 150, rows, 64), TEXT)  # fmt: skip
+                 _size(final, "display", most, rows, 64), TEXT)  # fmt: skip
         if scene.card is not None:
             found.append((620, "pop", {"at": 4 * BEAT, "picture": _card(scene.card, scene.line)}))
         else:
@@ -375,12 +439,7 @@ class YappedClip(Frames):
                 text(3 * BEAT, "rise", scene.line, "bold", 52, SOFT)
             if scene.small:
                 text(3 * BEAT + 6, "rise", scene.small, "body", 36, "#8a93a8")
-        top = _MIDDLE - (sum(h for h, _, _ in found) + _GAP * (len(found) - 1)) // 2
-        items = []
-        for height, how, more in found:
-            items.append(_Item(how=how, top=top, height=height, **more))
-            top += height + _GAP
-        return items
+        return found
 
     def _shown(self, frame: int) -> list[tuple]:
         """Every item in this frame: (item, its rows now, scale in 1/100, see-through in 1/20,
@@ -445,6 +504,9 @@ class YappedClip(Frames):
         """Every box drawn in this frame (for the safe-zone test)."""
         found = [(left, top, left + sprite.width, top + sprite.height)
                  for sprite, left, top, _ in self._placed(frame)]  # fmt: skip
+        mark = self._marks[self._where(frame)[0]]
+        if mark is not None:
+            found.append(mark[1])
         return [*found, _BARS, *([self._foot[1]] if self._has_foot(frame) else [])]
 
     def _has_foot(self, frame: int) -> bool:
@@ -461,7 +523,7 @@ class YappedClip(Frames):
 
     @lru_cache(maxsize=4)  # noqa: B019 - a clip lives as long as its dialog
     def _stage(self, index: int) -> Image.Image:
-        """The scene's ground with what never moves: the story bars and the footer."""
+        """The scene's ground with what never moves: the story bars, the footer, the logo."""
         stage = _ground(self.scenes[index].mood).copy()
         draw = ImageDraw.Draw(stage, "RGBA")
         left, top, right, bottom = _BARS
@@ -473,6 +535,9 @@ class YappedClip(Frames):
                                    fill=_rgba("#ffffff", 0.9 if n <= index else 0.25))  # fmt: skip
         if self.scenes[index].picture is None:
             stage.alpha_composite(self._foot[0], self._foot[1][:2])
+        mark = self._marks[index]
+        if mark is not None:
+            stage.alpha_composite(mark[0], mark[1][:2])
         return stage
 
     def image(self, frame: int) -> Image.Image:

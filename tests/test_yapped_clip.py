@@ -1,12 +1,14 @@
 """YAPPED as a video (#806): the frames. A made-up year only."""
 
 from dataclasses import replace
+from functools import lru_cache
 
 import pytest
-from PIL import ImageChops
+from PIL import Image, ImageChops
 
-from yaptracker import yapped_clip
-from yaptracker.clip import FPS, HEIGHT, SAFE, WIDTH
+from yaptracker import video_art, yapped_clip, yapped_share
+from yaptracker.clip import FPS, HEIGHT, LOGO_HIGH, LOGO_WIDE, SAFE, WIDTH
+from yaptracker.hook import Hooked
 from yaptracker.ui import yapped_demo, yapped_slides
 from yaptracker.ui.yapped_people import Extras
 from yaptracker.yapped_clip import BEAT, Scene, YappedClip, best_of, plain
@@ -123,3 +125,121 @@ def test_the_first_number_says_what_it_counts():
     kickers = {s.kicker: s for s in video().scenes}
     scene = kickers["Chat lines I typed in Overwatch in 2026"]
     assert "yapped" in scene.big.casefold()
+
+
+MAGENTA, GREEN = (255, 0, 255, 255), (0, 255, 0, 255)
+
+
+def logo(colour=MAGENTA, size=(1200, 623)) -> Image.Image:
+    """A coloured rectangle as `video_art.boxed` hands a logo over."""
+    return video_art.fitted(Image.new("RGBA", size, colour), LOGO_HIGH, LOGO_WIDE, grow=True)
+
+
+def found(picture: Image.Image, colour=MAGENTA) -> tuple[int, int, int, int] | None:
+    """Where the picture has exactly this colour."""
+    wanted = Image.new("RGB", picture.size, colour[:3])
+    off = ImageChops.difference(picture, wanted).convert("L")
+    return off.point(lambda v: 255 if v == 0 else 0).getbbox()
+
+
+def parts(**own) -> list[YappedClip]:
+    y = yapped_demo.year()
+    made = yapped_clip.chapters(yapped_slides.build(y, Extras()), y, yapped_demo._AI)
+    return [YappedClip(s, y.year, (n, len(made)), **own) for n, s in enumerate(made, 1)]
+
+
+def settled(clip: YappedClip, index: int) -> Image.Image:
+    return clip.image(clip.starts[index] + clip.scenes[index].beats * BEAT - 1)
+
+
+def big(box) -> None:
+    assert box is not None and box[2] - box[0] >= 400 and box[1] >= SAFE[1]
+    assert abs((box[0] + box[2]) / 2 - (SAFE[0] + SAFE[2]) / 2) <= 1
+
+
+def small(box) -> None:
+    assert box is not None and box[2] - box[0] <= 160 and box[3] - box[1] <= 84
+    assert SAFE[0] <= box[0] <= SAFE[0] + 20 and SAFE[1] <= box[1] < SAFE[1] + 40
+
+
+def test_the_logo_is_big_on_the_hook_the_first_cards_and_the_cover():
+    best, chapters = video(), parts(logo=logo())
+    best = YappedClip(best.scenes, best.year, logo=logo())
+    assert len(chapters) == 4
+    big(found(Hooked(best, "hello", logo=best.logo).image(0)))
+    for clip in (best, *chapters):
+        big(found(settled(clip, 0)))
+        small(found(settled(clip, 1)))  # and small from then on
+    for clip in (best, chapters[-1]):  # logo on top, the share picture under it
+        big(found(clip.cover()))
+        share = clip._items[-1][0]
+        assert share.top > clip._marks[-1][1][3] and share.top + share.height <= SAFE[3]
+        assert share.picture.width > 800
+        y = yapped_demo.year()  # the picture that is also the PNG has no logo in it
+        assert clip.scenes[-1].picture == yapped_share.render(y, None, yapped_demo._AI.tagline)
+
+
+@pytest.mark.parametrize("size", [(1200, 623), (1200, 200)], ids=["stacked", "wide"])
+def test_with_a_logo_nothing_leaves_the_safe_zone_or_stands_on_it(size):
+    best = video()
+    for clip in (YappedClip(best.scenes, best.year, logo=logo(size=size)),
+                 *parts(logo=logo(size=size))):  # fmt: skip
+        for frame in [*range(0, clip.frames, 3), clip.frames - 1]:
+            mark = clip._marks[clip._where(frame)[0]][1]
+            boxes = clip.boxes(frame)
+            assert boxes.count(mark) == 1
+            for box in boxes:
+                assert SAFE[0] <= box[0] < box[2] <= SAFE[2], (frame, box)
+                assert SAFE[1] <= box[1] < box[3] <= SAFE[3], (frame, box)
+                if box != mark:
+                    apart = (box[0] >= mark[2] or box[2] <= mark[0]
+                             or box[1] >= mark[3] or box[3] <= mark[1])  # fmt: skip
+                    assert apart, (clip.part, frame, box, mark)
+
+
+@pytest.mark.parametrize("words", [9, 16], ids=["tall", "taller"])
+def test_a_tall_slide_makes_way_for_the_logo(words):
+    """No slide of the made-up year is this tall: as a first card and as a later one."""
+    tall = Scene(
+        kicker="Chat lines I typed in Overwatch in 2026 and more of them",
+        big="You yapped {n} times and then some more of it all",
+        count=3337,
+        line=" ".join(["yapping"] * words),
+        small="and nobody asked for any of it",
+    )
+    clip = YappedClip([tall, tall], logo=logo())
+    for frame in range(clip.frames):
+        mark = clip._marks[clip._where(frame)[0]][1]
+        for box in clip.boxes(frame):
+            assert SAFE[0] <= box[0] < box[2] <= SAFE[2], (frame, box)
+            assert SAFE[1] <= box[1] < box[3] <= SAFE[3], (frame, box)
+            if box != mark:
+                apart = box[0] >= mark[2] or box[1] >= mark[3] or box[3] <= mark[1]
+                assert apart, (frame, box, mark)
+    bare = YappedClip([tall, tall])._items
+    for items, before, (_, mark) in zip(clip._items, bare, clip._marks, strict=True):
+        assert items[0].top >= mark[3] and items[0].top > before[0].top  # it moved down
+
+
+def test_a_light_ground_gets_the_dark_logo(monkeypatch):
+    """No mood of today is that light: the ground is made up."""
+    both = {"logo": logo(), "logo_dark": logo(GREEN)}
+    scenes = video().scenes
+    night = YappedClip(scenes, **both)
+    assert found(night.cover()) and not found(night.cover(), GREEN)
+    white = lru_cache(maxsize=1)(lambda mood: Image.new("RGBA", (WIDTH, HEIGHT), "white"))
+    monkeypatch.setattr(yapped_clip, "_ground", white)
+    day = YappedClip(scenes, **both)
+    for index in (0, 1, len(scenes) - 1):  # big, small, over the share picture
+        picture = settled(day, index)
+        assert found(picture, GREEN) and not found(picture)
+
+
+def test_without_a_logo_the_video_is_as_it_was():
+    clip = video()
+    assert clip._marks == [None] * len(clip.scenes)
+    assert (clip._items[0][0].top, clip._items[-1][0].top) == (572, 325)
+    assert clip._items[-1][0].picture.size == (880, 1100)
+    before = settled(clip, 1)
+    assert found(settled(YappedClip(clip.scenes, clip.year, logo=logo()), 1))  # no shared cache
+    assert settled(YappedClip(clip.scenes, clip.year), 1) == before

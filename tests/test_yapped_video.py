@@ -7,13 +7,14 @@ from dataclasses import replace
 
 import pytest
 from nicegui.testing import User, user_simulation
+from PIL import Image
 
 from tests.test_clip_video import FakeWriter
-from yaptracker import clip_kit, hook_lines, line_cover, paths, tiktok
+from yaptracker import clip_kit, config, hook_lines, line_cover, paths, tiktok
 from yaptracker.clip import SAFE
 from yaptracker.clip_video import VideoUnavailable
 from yaptracker.store.repo import Store
-from yaptracker.ui import yapped_demo, yapped_show, yapped_slides, yapped_video
+from yaptracker.ui import clip_dialog, yapped_demo, yapped_show, yapped_slides, yapped_video
 
 YEAR = yapped_demo.year()
 EXTRAS = yapped_demo.extras()
@@ -255,3 +256,48 @@ async def test_the_hook_can_be_switched_off(videos, monkeypatch):
         user.find(marker="yapped-video-make").click()
         await user.should_see("Your clip is ready", retries=600)
         assert isinstance(made[0][0], yapped_video.YappedClip)
+
+
+def put_logo(name: str = "logo.png") -> None:
+    folder = paths.data_dir() / "video-art"
+    folder.mkdir(parents=True, exist_ok=True)
+    Image.new("RGBA", (1200, 623), (255, 0, 255, 255)).save(folder / name)
+
+
+async def test_the_logo_switch_shows_with_a_file_and_is_remembered(videos, monkeypatch):
+    put_logo()
+    made: list = []
+
+    def export(clip, mood, **more):
+        made.append(clip)
+        return REAL_EXPORT(clip, mood, opener=FakeWriter, **more)
+
+    monkeypatch.setattr(yapped_video.clip_kit, "export", export)
+    async with user_simulation(root=page()) as user:
+        for on in (True, False):
+            await user.open("/")
+            user.find(marker="yapped-share-video").click()
+            (switch,) = user.find(marker="yapped-video-logo").elements
+            assert switch.props["aria-checked"] == "true"  # on once a file exists
+            if not on:
+                user.find(marker="yapped-video-logo").click()
+                assert config.clip_choices()["logo"] is False
+            user.find(marker="yapped-video-make").click()
+            await user.should_see("Your clip is ready", retries=600)
+            hooked = made.pop()
+            assert (hooked.video.logo is not None) is on and (hooked._logo is not None) is on
+        assert clip_dialog._choices()["logo"] is False  # the clip dialog's choice too
+        await user.open("/")
+        user.find(marker="yapped-share-video").click()
+        (switch,) = user.find(marker="yapped-video-logo").elements
+        assert switch.props["aria-checked"] == "false"
+
+
+async def test_a_logo_put_into_the_folder_brings_the_switch(videos):
+    async with user_simulation(root=page()) as user:
+        await user.open("/")
+        user.find(marker="yapped-share-video").click()
+        await user.should_see(marker="yapped-video-hook")
+        await user.should_not_see(marker="yapped-video-logo")
+        put_logo("logo-dark.png")  # the one for light grounds alone is a logo too
+        await user.should_see(marker="yapped-video-logo", retries=300)
