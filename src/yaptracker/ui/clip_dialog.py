@@ -33,7 +33,15 @@ from yaptracker import (
 from yaptracker.clip import BEATS, LOGO_HIGH, LOGO_WIDE, Clip, Frames
 from yaptracker.clip_video import VideoUnavailable
 from yaptracker.hook import Hooked
-from yaptracker.snaps import MAX_LINES, PRESETS, preset_of, remembered, snap_lines, with_preset
+from yaptracker.snaps import (
+    MAX_LINES,
+    PRESETS,
+    preset_of,
+    remembered,
+    row_names,
+    snap_lines,
+    with_preset,
+)
 from yaptracker.ui.clip_done import done_screen
 from yaptracker.ui.components import (
     allow_switch,
@@ -190,6 +198,9 @@ def clip_dialog(messages: list, started_at: float | None = 0.0,  # noqa: C901 - 
             return [None] * len(stops)
         try:
             src = hook_lines.sources()  # asked every time: none while a match runs
+            if src is not None and known:  # the picture hides whom the bubbles hide
+                more = {name.casefold() for m in known for name in row_names(m)}
+                src = replace(src, names=src.names | more)
         except Exception:
             log.exception("yap clip: no receipt")
             src = None

@@ -407,6 +407,7 @@ def fake_receipts(monkeypatch, tmp_path, sure=True) -> dict:
 
     def cover(picture, speaker, text, names, label, read, badge=None):
         asked["covered"].append((text, label))
+        asked["names"] = set(names)
         asked["pictures"].append(Image.new("RGB", (400, 40), (0, 255, 0)) if sure else None)
         return asked["pictures"][-1]
 
@@ -644,6 +645,7 @@ async def test_hide_names_knows_who_isnt_in_a_days_video(user: User, store, monk
 
     add(30, "system", "PixelPanda", "[PixelPanda] started playing Overwatch.")
     add(31, "system", None, "You endorsed MoonPebble!")
+    add(33, "system", None, "LeaderGuy's group wants to stay as a team")
     add(32, "system", "tortillaTank", "[tortillaTank] started playing Overwatch.")
     add(40, "match", "NoodleBonk", "gg PixelPanda and lateLlama, hi moonpebble")
     add(41, "team", "tortillaTank", "tortillaTank here", role="me")
@@ -665,6 +667,7 @@ async def test_hide_names_knows_who_isnt_in_a_days_video(user: User, store, monk
     assert {line.who for line in lines} == {"Player 1", "Player 2", "Player 3", "tortillaTank"}
     drawn = " ".join(line.text for line in lines + [h.line for h in hooked.lines]).casefold()
     assert not any(name in drawn for name in ("pixelpanda", "latellama", "moonpebble"))
+    assert "leaderguy" in asked["names"]  # hidden in the real picture too
     assert [h.line for h in hooked.lines] == lines[:3]  # the hook says the same
     assert [label for _, label in asked["covered"]] == [clip.lines[-1].who for clip in clips]
 

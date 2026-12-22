@@ -217,3 +217,54 @@ def test_names_of_messages_not_shown_are_hidden_but_heroes_and_icons_stay():
     assert said.text == "nice ashe Player 3, gg [icon:heart] ana Player 4"
     assert snap_lines(chat, True)[0].text == chat[0].text  # without it: as ever
     assert snap_lines(chat, known=[switch, wheel])[0].text == chat[0].text  # names shown
+
+
+@pytest.mark.parametrize("channel,who,row", [
+    ("system", "LeaderGuy", "[LeaderGuy] started playing Overwatch."),
+    ("system", None, "[LeaderGuy] stopped playing Overwatch."),
+    ("system", None, "[LeaderGuy] started spectating."),
+    ("system", None, "[LeaderGuy] joined the game."),
+    ("system", None, "[LeaderGuy] has joined the group."),
+    ("system", None, "[LeaderGuy] eft the game."),
+    ("system", None, "[LeaderGuy] is now the group leader."),
+    ("system", None, "[LeaderGuy] invited you to a group."),
+    ("system", None, "[LeaderGuy] was invited to the group."),
+    ("system", None, "[LeaderGuy] accepted your invite."),
+    ("system", None, "You endorsed LeaderGuy!"),
+    ("system", None, "You endorsed LeaderGuy"),
+    ("system", None, "LeaderGuy's group wants to stay as a team"),
+    ("system", None, "LeaderGuy\u2019s group wants to stay as a team."),
+    ("system", None, "LeaderGuy switched to Ashe (was Sierra)."),
+    ("match", "zappy", "gg wp LeaderGuy switched to Ashe (was Sierra)."),  # glued, as once stored
+    ("team", "LeaderGuy", "wants to stop the robot!"),
+])  # fmt: skip
+def test_every_kind_of_row_gives_its_name_away_to_hide_names(channel, who, row):
+    chat = [line("match", "NoodleBonk", "hi LeaderGuy, nice ashe")]
+    (said,) = snap_lines(chat, True, known=[*chat, line(channel, who, row)])
+    assert "LeaderGuy" not in said.text and said.text.endswith("nice ashe")
+
+
+@pytest.mark.parametrize("text", ["You have joined a group!", "You left the group.",
+                                  "1 friend playing Overwatch.", "Endorsement Received",
+                                  "Your report was successfully received.",
+                                  "[] started playing Overwatch."])  # fmt: skip
+def test_a_row_without_a_name_hides_nothing(text):
+    assert snaps.row_names(line("system", None, text)) == []
+
+
+def test_my_crew_keeps_its_name_when_only_the_games_rows_have_it():
+    config.save_identity(["Marvling"], ["Voidling", "Pudding"])
+    chat = [line("match", "NoodleBonk", "gg voidling, OldPal, pudding, marvling and MoonPebble")]
+    rows = [
+        line("system", "Voidling", "Voidling switched to Ana (was Mercy).", role="crew"),
+        line("system", "OldPal", "[OldPal] started playing Overwatch.", role="crew"),  # then
+        line("system", None, "You endorsed Pudding!"),
+        line("system", None, "[Marvling] joined the group."),
+        line("system", None, "You endorsed MoonPebble!"),
+    ]
+    (kept,) = snap_lines(chat, True, True, known=[*chat, *rows])
+    assert kept.text == "gg voidling, OldPal, pudding, marvling and Player 2"
+    (hidden,) = snap_lines(chat, True, False, known=[*chat, *rows])
+    names = ("voidling", "oldpal", "pudding", "marvling", "moonpebble")
+    assert not any(name in hidden.text.casefold() for name in names)
+    assert ", Me and Player" in hidden.text
