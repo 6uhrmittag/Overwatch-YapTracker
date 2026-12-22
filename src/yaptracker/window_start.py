@@ -113,7 +113,7 @@ def own_log() -> str:
 class Window:
     """The window's process as NiceGUI sees it (`start`, `is_alive`), watched.
 
-    `make` builds a new, unstarted process; `loads` counts how often the page was asked for
+    `make(asked)` builds a new, unstarted process; `loads` counts how often the page was asked for
     (WebView2 works); `server_up` says when the window can ask at all; `on_screen` whether
     Windows has the window. `wait` and `clock` are
     seconds, for tests."""
@@ -126,6 +126,7 @@ class Window:
         server_up: Callable[[], bool] = lambda: True,
         on_screen: Callable[[], bool] = lambda: False,
         tell: Callable[[str], None] | None = say,
+        to_front: Callable[[], object] | None = None,
         memory: Callable[[], Memory | None] = memory,
         own_log: Callable[[], str] = own_log,
         timeout_s: float = TIMEOUT_S,
@@ -135,6 +136,8 @@ class Window:
         self._make, self._loads, self._on_screen = make, loads, on_screen
         self._server_up = server_up
         self._tell, self._memory, self._own_log = tell, memory, own_log
+        self._to_front = to_front
+        self.asked = False  # the try under way was asked for by opening YapTracker again
         self._timeout_s, self._clock = timeout_s, clock
         self._stop = threading.Event()
         self._wait = wait or self._stop.wait
@@ -184,7 +187,9 @@ class Window:
             process = self._process
             while process is not None and process.is_alive() and not self._stop.is_set():
                 self._wait(POLL_S)
-            found = "stopped" if process is None else "closed"  # none started: nothing closed
+            # Only a window that was closed ends the app: none started, or one that was ended
+            # or crashed, and recording goes on.
+            found = "closed" if process is not None and process.exitcode == 0 else "stopped"
         if found == "closed" and not self._stop.is_set():
             self.state = "closed"
             self._closed.set()
@@ -204,7 +209,7 @@ class Window:
             self._before = self._loads()
             process = None
             try:
-                process = self._make()
+                process = self._make(self.asked)
                 process.start()
             except Exception as error:  # Windows had no memory for it, of all things
                 found = f"its process couldn't be started ({error!r})"
@@ -224,7 +229,10 @@ class Window:
                   "tries" if tries > 1 else "more try",
                   " (low on memory)" if self._low else "")  # fmt: skip
         if self._tell is not None:
-            self._tell(message(self._low))
+            try:
+                self._tell(message(self._low))
+            except Exception:  # low on memory, even a message box can fail
+                log.exception("window: couldn't say so in a message")
         return "none"
 
     @staticmethod
@@ -288,7 +296,13 @@ class Window:
                 self._again.clear()
                 log.info("window: YapTracker was opened again without a window: one more try")
                 self._end(process)
+                self.asked = True  # shown, even after a start with Windows (minimised)
                 found = self._open(tries=1)
+                if found == "open" and self._to_front is not None:
+                    try:  # the second start looked for it before it was there (#505)
+                        self._to_front()
+                    except Exception:
+                        log.exception("window: couldn't bring the new window to the front")
                 if found != "none":
                     return found
                 process = self._process
@@ -332,9 +346,13 @@ class _Context:
     def Process(self, *args, **kwargs) -> Window:  # noqa: N802 - multiprocessing's name
         made = []
 
-        def make() -> object:
+        def make(asked: bool = False) -> object:
             if made and "args" in kwargs:
                 kwargs["args"] = _fresh_queues(self._real, kwargs["args"])
+            if asked and "args" in kwargs:  # opened again (#878): not minimised this time
+                kwargs["args"] = tuple(
+                    {**arg, "minimized": False} if isinstance(arg, dict) and "minimized" in arg
+                    else arg for arg in kwargs["args"])  # fmt: skip
             made.append(True)
             return self._real.Process(*args, **kwargs)
 
@@ -351,6 +369,11 @@ def again() -> None:
     """A second start of YapTracker asked for the window (#878)."""
     for window in _windows[-1:]:
         window.again()
+
+
+def asked() -> bool:
+    """Is the window (to be) there because YapTracker was opened again?"""
+    return any(window.asked for window in _windows[-1:])
 
 
 def install(loads: Callable[[], int], **options) -> None:

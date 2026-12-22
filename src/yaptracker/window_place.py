@@ -418,9 +418,20 @@ def birth_args() -> dict:
     return dict(args)
 
 
-def keep(find: Callable[[], int | None], minimized: bool, stop: threading.Event) -> None:
+def keep(find: Callable[[], int | None], minimized: Callable[[], bool] | bool,
+         stop: threading.Event) -> None:  # fmt: skip
     """The app's window thread: restore the saved place once the window exists, then save
-    changes. Stops with `stop`; any Windows hiccup only costs the place, never the app."""
+    changes. Stops with `stop`; any Windows hiccup only costs the place, never the app. A
+    window that is gone while the app runs on (its start was tried again, #877) is looked for
+    anew."""
+    while not stop.is_set() and _keep(find, minimized, stop):
+        log.info("window: the one whose place was kept is gone, looking for the new one")
+        _kept.clear()
+
+
+def _keep(find: Callable[[], int | None], minimized: Callable[[], bool] | bool,
+          stop: threading.Event) -> bool:  # fmt: skip
+    """`keep` for one window. True when that window is gone and the app isn't stopping."""
     from yaptracker import config
 
     try:
@@ -434,7 +445,9 @@ def keep(find: Callable[[], int | None], minimized: bool, stop: threading.Event)
             if hwnd or stop.wait(0.5 if tries < 120 else 5.0):
                 break
         if not hwnd:
-            return
+            return False
+        if callable(minimized):  # asked now: a window opened on request is shown (#878)
+            minimized = minimized()
         found = monitors()
         log.info("window: screens %s", "; ".join(  # so the next report explains itself (#299)
             f"{m.rect} work {m.work} at {round(100 * m.dpi / 96)} %" for m in found))  # fmt: skip
@@ -459,9 +472,12 @@ def keep(find: Callable[[], int | None], minimized: bool, stop: threading.Event)
         keeper = Keeper(lambda: read(hwnd), save, saved, fit=lambda p: fit(p, works, dpis))
         _kept.update(hwnd=hwnd, keeper=keeper)
         while not stop.wait(POLL_S):
+            if not _win32()[2].IsWindow(hwnd):
+                return not stop.wait(2.0)  # closed by the user: the app stops in a moment
             keeper.check()
     except Exception:
         log.exception("window: couldn't keep its place")
+    return False
 
 
 _kept: dict = {}  # the window and its keeper, once found

@@ -440,7 +440,13 @@ def _keep_window_place(background: bool) -> None:
     from yaptracker import single_instance, window_place
 
     stop = threading.Event()
-    threading.Thread(target=window_place.keep, args=(single_instance.own_window, background, stop),
+
+    def minimized() -> bool:  # not the window that opening YapTracker again asked for (#878)
+        from yaptracker import window_start
+
+        return background and not window_start.asked()
+
+    threading.Thread(target=window_place.keep, args=(single_instance.own_window, minimized, stop),
                      name="window place", daemon=True).start()  # fmt: skip
     app.on_shutdown(stop.set)
 
@@ -457,7 +463,16 @@ def _watch_window_start(smoke_test: bool) -> None:
 
         return single_instance.own_window() is not None
 
+    def to_front() -> None:  # the window a second start asked for (#878, #505)
+        from yaptracker import single_instance, window_place
+
+        hwnd = single_instance.own_window()
+        if hwnd:
+            window_place.bring_to_mouse(hwnd)
+            single_instance.focus_own_window()
+
     window_start.install(shell.loads, server_up=lambda: app.is_started, on_screen=on_screen,
+                         to_front=to_front,
                          tell=None if smoke_test else window_start.say)  # fmt: skip
     if sys.platform == "win32" and not smoke_test:  # opened again: a window, please (#878)
         from yaptracker import single_instance

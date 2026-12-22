@@ -71,8 +71,10 @@ def main(argv: list[str] | None = None) -> None:
         from yaptracker import single_instance
 
         if not single_instance.acquire():
+            # Asked first (#878): it may have no window, or a hung one that the bringing to
+            # the front then waits for.
+            asked = single_instance.ask_for_window()
             front = single_instance.bring_running_to_front()
-            asked = single_instance.ask_for_window()  # it may have no window (#878)
             logging.getLogger(__name__).info(
                 "second start: YapTracker already runs; its window %s, %s",
                 "came to the front" if front else "wasn't found",
