@@ -6,7 +6,7 @@ from functools import lru_cache
 import pytest
 from PIL import Image, ImageChops
 
-from yaptracker import video_art, yapped_clip, yapped_share
+from yaptracker import video_art, yapped_cards, yapped_clip, yapped_share
 from yaptracker.clip import FPS, HEIGHT, LOGO_HIGH, LOGO_WIDE, SAFE, WIDTH
 from yaptracker.hook import Hooked
 from yaptracker.ui import yapped_demo, yapped_slides
@@ -219,6 +219,70 @@ def test_a_tall_slide_makes_way_for_the_logo(words):
     bare = YappedClip([tall, tall])._items
     for items, before, (_, mark) in zip(clip._items, bare, clip._marks, strict=True):
         assert items[0].top >= mark[3] and items[0].top > before[0].top  # it moved down
+
+
+def clear(clip: YappedClip) -> None:
+    """Every frame: all in the safe zone, nothing on the footer or on the logo."""
+    for frame in range(clip.frames):
+        index = clip._where(frame)[0]
+        mark, foot = clip._marks[index], clip._foot[1]
+        for box in clip.boxes(frame):
+            assert SAFE[0] <= box[0] < box[2] <= SAFE[2], (index, frame, box)
+            assert SAFE[1] <= box[1] < box[3] <= SAFE[3], (index, frame, box)
+            if box != foot and clip._has_foot(frame):  # the share picture has none
+                assert box[3] <= foot[1], (index, frame, box)
+            if mark is not None and box != mark[1]:
+                logo_box = mark[1]
+                apart = (box[0] >= logo_box[2] or box[1] >= logo_box[3]
+                         or box[3] <= logo_box[1])  # fmt: skip
+                assert apart, (index, frame, box, logo_box)
+
+
+# a 30-word line under a long kicker and headline: no room under the big logo
+WORDY = Scene(kicker="Chat lines I typed in Overwatch in 2026 and more of them",
+              big="You yapped {n} times and then some more of it all", count=3337,
+              line=" ".join(["yapping"] * 30), small="and nobody asked for any of it")  # fmt: skip
+
+
+def card_first(headline: str, **more) -> Scene:
+    card = yapped_cards.of(yapped_demo.year())
+    return Scene(kicker="Your yapper card", big=headline, line="hi", card=card, shake=True,
+                 beats=12, **more)  # fmt: skip
+
+
+@pytest.mark.parametrize("scene", [
+    card_first("You are\u2026"),
+    card_first("You are the loudest of them all"),  # two rows
+    card_first("You are by far the very loudest yapper this lobby has ever had to mute"),
+    WORDY,
+], ids=["card", "two-rows", "long-headline", "30-words"])  # fmt: skip
+def test_a_first_card_never_runs_over_whatever_it_says(scene):
+    clip = YappedClip([scene], logo=logo())
+    assert clip._marks[0] is not None
+    clear(clip)
+
+
+def test_a_first_card_with_no_room_under_the_big_logo_takes_the_small_one():
+    clip = YappedClip([WORDY], logo=logo())
+    small(clip._marks[0][1])
+
+
+def test_a_slide_too_tall_for_any_logo_stays_as_it_was():
+    scenes = [Scene(big="gg", line=" ".join(["yapping"] * 80))] * 2
+    clip = YappedClip(scenes, logo=logo())
+    assert clip._marks == [None, None]
+    assert clip._items == YappedClip(scenes)._items
+
+
+def test_the_finale_that_opens_on_the_card_has_the_big_logo():
+    """The one real first scene with a card: a last part with no chapter slide carried into
+    it, or a year with no chapter at all."""
+    y = yapped_demo.year()
+    ending = yapped_clip._ending(y, yapped_demo._AI, None)
+    for clip in (parts(logo=logo())[-1], YappedClip(ending, y.year, logo=logo())):
+        assert clip.scenes[0].card is not None
+        big(clip._marks[0][1])
+        clear(clip)
 
 
 def test_a_light_ground_gets_the_dark_logo(monkeypatch):

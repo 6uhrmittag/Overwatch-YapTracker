@@ -62,6 +62,7 @@ _SMALL_HIGH, _SMALL_WIDE = 84, 160  # the box the small one is fitted into
 _UNDER = 16  # between a logo and what stands under it
 _COUNT_FRAMES = 14  # a number counts up this long: longer and no frame could be reused
 _ENTER = 8  # frames a text takes to come in
+_RISE = 28  # pixels a rising text starts under its place
 _PICTURES = re.compile("[\u2190-\u2bff\ufe0f\U0001f000-\U0001faff]")  # emoji: no font here has them
 
 
@@ -331,6 +332,22 @@ class _Item:
     picture: Image.Image | None = None
 
 
+_Mark = tuple[Image.Image, tuple[int, int, int, int]]  # the logo as drawn, and its box
+
+
+def _total(found: list[tuple[int, str, dict]]) -> int:
+    """How tall a stack is."""
+    return sum(height for height, _, _ in found) + _GAP * (len(found) - 1)
+
+
+def _stacked(found: list[tuple[int, str, dict]], top: int) -> list[_Item]:
+    items = []
+    for height, how, more in found:
+        items.append(_Item(how=how, top=top, height=height, **more))
+        top += height + _GAP
+    return items
+
+
 class YappedClip(Frames):
     """`YappedClip(best_of(...))`: the scenes one after the other. `logo`, `logo_dark`: the
     user's own (#852), as `video_art.boxed` loads them; `clip.logo_for` says which of the two
@@ -352,37 +369,41 @@ class YappedClip(Frames):
         index = max(n for n, start in enumerate(self.starts) if start <= frame)
         return index, frame - self.starts[index]
 
-    @cached_property
-    def _marks(self) -> list[tuple[Image.Image, tuple[int, int, int, int]] | None]:
-        """Each scene's logo as drawn, and its box. Big and centred on the first card and on
-        the share picture, small in the top left corner on the others. None without a logo."""
-        marks: list[tuple[Image.Image, tuple[int, int, int, int]] | None] = []
-        for index, scene in enumerate(self.scenes):
-            if self.logo is None and self.logo_dark is None:
-                marks.append(None)
-                continue
-            big = index == 0 or scene.picture is not None
-            high, wide = (LOGO_HIGH, LOGO_WIDE) if big else (_SMALL_HIGH, _SMALL_WIDE)
-            left = _CX - wide // 2 if big else _MARK_LEFT
-            behind = (left, _MARK_TOP, left + wide, _MARK_TOP + high)
-            chosen = logo_for(self.logo, self.logo_dark, _ground(scene.mood), behind)
-            assert chosen is not None
-            drawn = video_art.fitted(chosen.convert("RGBA"), high, wide, grow=big)
-            x = _CX - drawn.width // 2 if big else _MARK_LEFT
-            marks.append((drawn, (x, _MARK_TOP, x + drawn.width, _MARK_TOP + drawn.height)))
-        return marks
+    def _mark(self, scene: Scene, big: bool) -> _Mark | None:
+        """The logo as it would stand on this scene, and its box: big and centred, or small
+        in the top left corner. None without a logo."""
+        if self.logo is None and self.logo_dark is None:
+            return None
+        high, wide = (LOGO_HIGH, LOGO_WIDE) if big else (_SMALL_HIGH, _SMALL_WIDE)
+        left = _CX - wide // 2 if big else _MARK_LEFT
+        behind = (left, _MARK_TOP, left + wide, _MARK_TOP + high)
+        chosen = logo_for(self.logo, self.logo_dark, _ground(scene.mood), behind)
+        assert chosen is not None
+        drawn = video_art.fitted(chosen.convert("RGBA"), high, wide, grow=big)
+        x = _CX - drawn.width // 2 if big else _MARK_LEFT
+        return drawn, (x, _MARK_TOP, x + drawn.width, _MARK_TOP + drawn.height)
 
     @cached_property
-    def _items(self) -> list[list[_Item]]:
+    def _layout(self) -> list[tuple[_Mark | None, list[_Item]]]:
         return [self._laid_out(index) for index in range(len(self.scenes))]
 
-    def _laid_out(self, index: int) -> list[_Item]:
-        """The scene's stack, top to bottom, centred on the middle of the safe zone. With a
-        logo, what stands there keeps clear of it."""
-        scene, mark = self.scenes[index], self._marks[index]
-        under = None if mark is None else mark[1][3] + _UNDER
+    @property
+    def _marks(self) -> list[_Mark | None]:
+        return [mark for mark, _ in self._layout]
+
+    @property
+    def _items(self) -> list[list[_Item]]:
+        return [items for _, items in self._layout]
+
+    def _laid_out(self, index: int) -> tuple[_Mark | None, list[_Item]]:
+        """The scene's logo and its stack, top to bottom, centred on the middle of the safe
+        zone and clear of the logo. The first card and the share picture get the big logo. A
+        first card with no room under it takes the small one; a scene with no room for that
+        either stays as without a logo, and has one only if the corner is free."""
+        scene = self.scenes[index]
         if scene.picture is not None:  # as wide as the zone, or as the room under the logo
-            room = SAFE[1] if under is None else under
+            mark = self._mark(scene, big=True)
+            room = SAFE[1] if mark is None else mark[1][3] + _UNDER
             wide = min(SAFE[2] - SAFE[0],
                        (SAFE[3] - room) * scene.picture.width // scene.picture.height)  # fmt: skip
             fitted = scene.picture.convert("RGBA").resize(
@@ -393,22 +414,30 @@ class YappedClip(Frames):
             ImageDraw.Draw(corners).rounded_rectangle((0, 0, *fitted.size), 40, fill=255)
             fitted.putalpha(corners)
             top = (room + SAFE[3] - fitted.height) // 2
-            return [_Item(0, "pop", top, fitted.height, picture=fitted)]
-        most = 150  # the headline's size; smaller only where a logo leaves too little room
-        while True:
-            found = self._stack(scene, most)
-            total = sum(h for h, _, _ in found) + _GAP * (len(found) - 1)
-            if under is None or total <= _FOOT_Y - under or most <= 64:
+            return mark, [_Item(0, "pop", top, fitted.height, picture=fitted)]
+        for big in (True, False) if index == 0 else (False,):
+            mark = self._mark(scene, big)
+            if mark is None:
                 break
-            most -= 8
-        top = _MIDDLE - total // 2
-        if under is not None:  # the first card: in the middle of what the big logo leaves
-            top = max(under, (under + _FOOT_Y - total) // 2 if index == 0 else top)
-        items = []
-        for height, how, more in found:
-            items.append(_Item(how=how, top=top, height=height, **more))
-            top += height + _GAP
-        return items
+            under = mark[1][3] + _UNDER
+            most = 150  # the headline's size; smaller only where the logo leaves too little room
+            while True:
+                found = self._stack(scene, most)
+                total = _total(found)
+                # a text rises into place from below: the last one must not cross the footer
+                limit = _FOOT_Y - (0 if "picture" in found[-1][2] else _RISE)
+                if total <= limit - under or most <= 64:
+                    break
+                most -= 8
+            if total <= limit - under:
+                top = (under + _FOOT_Y - total) // 2 if big else _MIDDLE - total // 2
+                return mark, _stacked(found, max(under, min(top, limit - total)))
+        found = self._stack(scene, 150)
+        top = _MIDDLE - _total(found) // 2
+        corner = self._mark(scene, big=False)
+        if corner is not None and top < corner[1][3] + _UNDER:
+            corner = None
+        return corner, _stacked(found, top)
 
     def _stack(self, scene: Scene, most: int) -> list[tuple[int, str, dict]]:
         """What a scene of texts or the card shows: (height, how it comes, the rest)."""
@@ -466,7 +495,7 @@ class YappedClip(Frames):
                 shown.append((n, rows, round(100 * (from_ + (1 - from_) * grown)),
                               min(20, round(40 * p)), shake, 0))  # fmt: skip
             else:
-                shown.append((n, rows, 100, round(20 * p), shake, round(28 * (1 - p) ** 2)))
+                shown.append((n, rows, 100, round(20 * p), shake, round(_RISE * (1 - p) ** 2)))
         return shown
 
     def _state(self, frame: int) -> tuple:
