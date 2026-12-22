@@ -57,7 +57,9 @@ class LinePicker:
         with ui.element("div").classes("yt-snap-bar yt-hidden").mark("snap-bar") as self._bar:
             self._text = ui.label().classes("yt-grow")
             self._all = button("All lines", lambda: self.take_all(), "quiet").mark("snap-all")
-            self._all.props('title="Pick all chat shown. More than fits one video becomes parts."')
+            self._all.props(
+                'title="Pick all the chat you see. More than fits one video becomes parts."'
+            )
             button("Cancel", lambda: self.pick(False), "quiet").mark("snap-cancel")
             self._make = button("Make the snap", lambda: self.make(), "primary").mark("snap-make")
         return self._bar
