@@ -96,6 +96,11 @@ def _connected(page: Client) -> None:
             other.delete()
 
 
+def loads() -> int:
+    """How often the window asked for its page since the start (#877)."""
+    return _loads["n"]
+
+
 def root() -> None:
     """Build the whole window for one client."""
     # Once per start in the app's window; more often, it lost its page and loaded it again

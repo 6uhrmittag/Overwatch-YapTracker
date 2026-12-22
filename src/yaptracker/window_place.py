@@ -425,9 +425,13 @@ def keep(find: Callable[[], int | None], minimized: bool, stop: threading.Event)
 
     try:
         hwnd = None
-        for _ in range(120):  # the window shows up a few seconds after the server
+        tries = 0
+        while not stop.is_set():  # the window shows up a few seconds after the server
             hwnd = find()
-            if hwnd or stop.wait(0.5):
+            tries += 1
+            if tries == 120:  # a second try or a late window still gets its place (#877)
+                log.warning("window: none after 60 s, still looking for it")
+            if hwnd or stop.wait(0.5 if tries < 120 else 5.0):
                 break
         if not hwnd:
             return

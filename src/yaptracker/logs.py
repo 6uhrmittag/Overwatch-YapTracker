@@ -11,6 +11,7 @@ import logging
 import multiprocessing.spawn
 import os
 import sys
+from datetime import datetime
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
@@ -59,6 +60,9 @@ def setup(argv: list[str] | None = None) -> None:
             stream = open(folder / name, "w", encoding="utf-8", buffering=1)  # noqa: SIM115 - lives as long as the process
             sys.stdout = sys.stdout or stream
             sys.stderr = sys.stderr or stream
+            if name == "window.log":  # when Python was up in it: a slow start shows (#877)
+                print(f"{datetime.now():%Y-%m-%d %H:%M:%S} window process runs "
+                      f"(pid {os.getpid()})", file=stream)  # fmt: skip
         return
     handler = RotatingFileHandler(
         paths.log_file(), maxBytes=MAX_BYTES, backupCount=BACKUPS, encoding="utf-8"
