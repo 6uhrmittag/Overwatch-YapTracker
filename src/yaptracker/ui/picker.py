@@ -128,6 +128,8 @@ class LinePicker:
             del self.picked[mid]
             if mid in self._rows:
                 self._rows[mid][1].classes(remove="yt-line--picked")
+        if self._last in self._rows and not self._seen([self._last]):
+            self._last = None  # no stretch from a row that is out of sight
         self._show_count()
 
     def _seen(self, ids: list[int]) -> list[int]:

@@ -146,3 +146,14 @@ async def test_switching_callouts_off_unpicks_them(user: User, store, monkeypatc
     await user.should_see("3 of 20 picked")
     user.find(marker="snap-make").click()
     assert len(texts) == 3 and "Hello!" not in texts
+
+
+async def test_no_stretch_starts_at_a_hidden_row(user: User, store):
+    config.save_show_callouts(True)
+    match, ids = callout_evening(store)
+    await open_transcript(user, match)
+    user.find(marker="snap-start").click()
+    user.find(marker=f"line-{ids[2]}").click()  # the callout, then it goes out of sight
+    user.find(marker="callouts-switch").click()
+    user.find(marker=f"line-{ids[0]}").trigger("click", {"shiftKey": True})
+    await user.should_see("1 of 20 picked")
