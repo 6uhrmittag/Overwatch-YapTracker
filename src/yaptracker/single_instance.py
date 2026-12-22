@@ -4,10 +4,13 @@ import ctypes
 import logging
 import os
 import sys
+import threading
 from ctypes import wintypes
 
 log = logging.getLogger(__name__)
 MUTEX = "Local\\YapTracker"
+SHOW = "Local\\YapTracker.show"  # a second start sets it: "show your window" (#878)
+_EVENT_MODIFY_STATE = 0x0002
 _ERROR_ALREADY_EXISTS = 183
 _SW_RESTORE = 9
 _PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
@@ -22,6 +25,46 @@ def acquire(name: str = MUTEX) -> bool:
     already = kernel32.GetLastError() == _ERROR_ALREADY_EXISTS
     _held.append(handle)
     return not already
+
+
+def ask_for_window(name: str = SHOW) -> bool:
+    """A second start tells the running YapTracker, which may have no window to bring to the
+    front (#878). False if nobody listens (an older version runs)."""
+    kernel32 = ctypes.windll.kernel32
+    kernel32.OpenEventW.restype = wintypes.HANDLE
+    handle = kernel32.OpenEventW(_EVENT_MODIFY_STATE, False, name)
+    if not handle:
+        return False
+    try:
+        return bool(kernel32.SetEvent(wintypes.HANDLE(handle)))
+    finally:
+        kernel32.CloseHandle(wintypes.HANDLE(handle))
+
+
+def when_asked(asked, stop: threading.Event, name: str = SHOW) -> threading.Thread | None:
+    """The running YapTracker listens: `asked()` on its own thread each time a second start
+    asks for the window, until `stop`. None if Windows gives no event."""
+    kernel32 = ctypes.windll.kernel32
+    kernel32.CreateEventW.restype = wintypes.HANDLE
+    handle = kernel32.CreateEventW(None, False, False, name)  # resets itself, not set
+    if not handle:
+        log.warning("window: can't listen for a second start (error %d)", kernel32.GetLastError())
+        return None
+
+    def listen() -> None:
+        try:
+            while not stop.is_set():
+                if kernel32.WaitForSingleObject(wintypes.HANDLE(handle), 500) == 0:
+                    try:
+                        asked()
+                    except Exception:
+                        log.exception("window: a second start asked for it, and that failed")
+        finally:
+            kernel32.CloseHandle(wintypes.HANDLE(handle))
+
+    thread = threading.Thread(target=listen, name="second start", daemon=True)
+    thread.start()
+    return thread
 
 
 def _exe_of(pid: int) -> str | None:

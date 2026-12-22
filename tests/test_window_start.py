@@ -60,7 +60,7 @@ class World:
         self.now, self.until, self.memory = 0.0, until, memory
         self.procs = [Proc(self, 100 + n, **script) for n, script in enumerate(scripts)]
         self.made, self.told, self.always_alive = [], [], True
-        self.extra_loads, self.up_at = 0, 0.0
+        self.extra_loads, self.up_at, self.asked = 0, 0.0, []
         self.window = Window(self.make, self.loads, server_up=lambda: self.now >= self.up_at,
                              tell=self.told.append, memory=lambda: self.memory,
                              own_log=lambda: "WebView2 said no", clock=lambda: self.now,
@@ -69,7 +69,8 @@ class World:
     def loads(self):
         return self.extra_loads + sum(p.loaded() for p in self.made)
 
-    def make(self):
+    def make(self, asked=False):
+        self.asked.append(asked)
         self.made.append(self.procs[len(self.made)])
         if isinstance(self.made[-1].code, Exception):
             raise self.made[-1].code
@@ -261,7 +262,7 @@ def test_real_processes_a_failed_start_is_tried_again_without_ending_the_app(tmp
     targets = [(os._exit, (3,)), (Path.touch, (marker,))]
     made, alive_between = [], []
 
-    def make():
+    def make(asked=False):
         target, args = targets[len(made)]
         if made:
             alive_between.append(window.is_alive())
@@ -310,3 +311,98 @@ def test_low_memory_is_about_commit_not_ram():
     assert LOW.low and not PLENTY.low
     assert not Memory(4 * GB, 93 * GB, GB // 10).low
     assert str(Memory(4 * GB, 8 * GB, GB)) == "commit 4.0 of 8.0 GB, RAM 1.0 GB"
+
+
+def test_opened_again_without_a_window_is_one_more_try(caplog):
+    caplog.set_level(logging.INFO)
+    world = World({"dies_at": 1, "code": 3}, {}, {"loads_at": 2}, until=900.0)
+    wait = world.wait
+    world.window._wait = lambda s: (wait(s), world.now == 300.0 and world.window.again())
+    window = world.run()
+    hung, third = world.made[1:]
+    assert hung.killed and third.started == pytest.approx(300, abs=1)
+    assert window.state == "open" and world.always_alive and len(world.told) == 1
+    assert "opened again without a window: one more try" in caplog.text
+    assert "try 1 of 1" in caplog.text
+    assert world.asked == [False, False, True] and window.asked  # shown, not minimised
+
+
+def test_the_window_that_was_asked_for_comes_to_the_front_and_isnt_minimised():
+    world = World({"dies_at": 1, "code": 3}, {}, {"loads_at": 2}, until=900.0)
+    wait, front = world.wait, []
+    world.window._to_front = lambda: front.append(world.now)
+    world.window._wait = lambda s: (wait(s), world.now == 300.0 and world.window.again())
+    world.run()
+    assert front == [pytest.approx(302, abs=1)]
+
+    class Real:
+        def Process(self, **kwargs):  # noqa: N802
+            return kwargs["args"]
+
+    seen = []
+    context = window_start._Context(Real(), seen.append)
+    context.Process(target=print, args=("http", {"minimized": True, "x": 1}, None))
+    assert seen[0]() == ("http", {"minimized": True, "x": 1}, None)  # a start with Windows
+    assert seen[0](True) == ("http", {"minimized": False, "x": 1}, None)
+
+
+def test_opening_again_never_ends_the_app_even_if_everything_fails(caplog):
+    world = World({"dies_at": 1, "code": 3}, {}, {"code": OSError(1455, "no")}, until=900.0)
+    wait, calls = world.wait, []
+
+    def tell(text):
+        calls.append(text)
+        if len(calls) == 2:
+            raise RuntimeError("can't start new thread")
+
+    world.window._tell = tell
+    world.window._wait = lambda s: (wait(s), world.now == 300.0 and world.window.again())
+    window = world.run()
+    assert world.made[1].killed and len(calls) == 2
+    assert window.is_alive() and world.always_alive and window.state == "none"
+    assert "couldn't say so in a message" in caplog.text
+    broken = World({"dies_at": 1, "code": 3}, {}, until=900.0)
+    broken.window._wait = lambda s: (World.wait(broken, s), broken.now == 300.0 and 1 / 0)
+    assert broken.run().is_alive()  # the watch broke, the process is ended later: still no end
+    broken.made[1].kill()
+    assert broken.window.is_alive()
+
+
+def test_opened_again_and_still_no_window_is_said_again():
+    world = World({"dies_at": 1, "code": 3}, {"dies_at": 1, "code": 3}, {}, until=900.0)
+    wait = world.wait
+    world.window._wait = lambda s: (wait(s), world.now == 300.0 and world.window.again())
+    window = world.run()
+    assert window.state == "none" and window.is_alive() and len(world.told) == 2
+
+
+def test_opened_again_with_a_window_or_one_on_its_way_changes_nothing(caplog):
+    caplog.set_level(logging.INFO)
+    world = World({"loads_at": 10}, until=100.0)
+    wait = world.wait
+    world.window._wait = lambda s: (wait(s), world.now in (5.0, 50.0) and world.window.again())
+    world.run()
+    assert len(world.made) == 1 and world.told == []
+    assert "opened again; its window is on its way" in caplog.text
+    assert "opened again; its window is open" in caplog.text
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="a named Windows event")
+def test_a_second_start_reaches_the_running_one():
+    import threading
+
+    from yaptracker import single_instance
+
+    name, stop, asked = (
+        f"Local\\YapTracker.test.{os.getpid()}",
+        threading.Event(),
+        threading.Event(),
+    )
+    assert not single_instance.ask_for_window(name)  # nobody listens yet
+    thread = single_instance.when_asked(asked.set, stop, name)
+    try:
+        assert single_instance.ask_for_window(name)
+        assert asked.wait(30)
+    finally:
+        stop.set()
+        thread.join(10)
