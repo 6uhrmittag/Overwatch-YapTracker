@@ -143,11 +143,11 @@ KEPT = Encore("roast", (("Award", "for yapping"),), ("a", "b", "c"),
 
 
 def said(store, who="Marv", text="who gave the tank a keyboard", role="me", at=0.0,
-         loved=False, laughs=0, hero=None, channel="match"):  # fmt: skip
+         loved=False, laughs=0, hero=None):  # fmt: skip
     """A typed line in a match of its own, and how many others laughed right after."""
     session = store.start_session(NOW + at)
     match = store.start_match(session, NOW + at, "heroselect", "push", "esperanca")
-    store.add_message(ts=NOW + at + 1, channel=channel, text=text, speaker_raw=who,
+    store.add_message(ts=NOW + at + 1, channel="match", text=text, speaker_raw=who,
                       match_id=match, role=role)  # fmt: skip
     for n in range(laughs):
         store.add_message(ts=NOW + at + 3 + n, channel="match", text="LOL",
@@ -163,98 +163,27 @@ def test_yapped_shows_the_kept_encores_line_and_counts_every_typed_line(db, no_o
     store, path = db
     said(store, laughs=2)  # 3 typed lines; the wheel's and the system's don't count
     said(store, "NoodleBonk", "this lobby needs a nap", None, at=100, hero="Mercy")
-    count, lines = hook_lines.for_year(year(store), KEPT, False, path)
+    count, lines = hook_lines.for_year(year(store), KEPT, path)
     assert count == 4
     assert shown(lines) == [("Play of the year", "Nobody answered. You said hello anyway.")]
     assert lines[0].badge == "26" and lines[0].colour and lines[0].avatar is None
 
 
-def test_without_a_kept_encore_it_is_my_most_loved_line(db, no_ocr):
+def test_without_a_kept_encore_there_is_no_bubble(db, no_ocr):
+    """#884: not even my most loved line; the hook is the text and the number."""
     store, path = db
-    said(store, text="laughed at by two of them", laughs=2, at=0)
-    said(store, text="from the match with a heart", loved=True, at=100, channel="team")
-    said(store, text="nobody laughed at this one", at=200)
-    said(store, "NoodleBonk", "somebody else was the funniest", None, loved=True, laughs=3, at=300)
-    said(store, "Biscuit", "my crew was funny too honestly", "crew", loved=True, laughs=3, at=400)
-    count, lines = hook_lines.for_year(year(store), HOUSE, False, path)
-    assert shown(lines) == [("Me", "from the match with a heart")]  # never the house line
-    assert (lines[0].line.channel, lines[0].line.role, lines[0].colour) == ("team", "me", None)
-    assert count == 13
+    said(store, text="laughed at by two of them", laughs=2)
+    said(store, text="from the match with a heart", loved=True, at=100)
+    said(store, "NoodleBonk", "somebody else was the funniest", None, loved=True, at=200)
+    assert hook_lines.for_year(year(store, my_typed=2), HOUSE, path) == (5, [])
 
 
-def test_without_a_heart_it_is_the_line_most_people_laughed_at(db, no_ocr):
-    store, path = db
-    said(store, text="one of them laughed at this", laughs=1, at=0)
-    said(store, text="three laughed at it", laughs=3, at=100)
-    said(store, text="gg", laughs=5, at=200)  # filler is no hook
-    assert shown(hook_lines.for_year(year(store), HOUSE, False, path)[1]) == [
-        ("Me", "three laughed at it")]  # fmt: skip
-
-
-def test_my_name_shows_only_with_hide_names_off_and_only_when_it_is_mine(db, no_ocr):
-    store, path = db
-    said(store, text="i am the payload now", laughs=2)
-    assert shown(hook_lines.for_year(year(store), HOUSE, True, path)[1])[0][0] == "Marv"
-    assert shown(hook_lines.for_year(year(store), HOUSE, False, path)[1])[0][0] == "Me"
-    said(store, "Marvelous", "a fuzzy match is not my name", "me", loved=True, at=100)
-    assert shown(hook_lines.for_year(year(store), HOUSE, True, path)[1]) == [
-        ("Me", "a fuzzy match is not my name")]  # fmt: skip
-
-
-def test_no_line_with_a_known_name_and_nobody_elses_line(db, no_ocr, monkeypatch):
-    store, path = db
-    store.add_player("TurboSnail", NOW)
-    said(store, text="turbosnail is throwing again", loved=True, laughs=3)
-    said(store, text="biscuit carried me all night", loved=True, laughs=3, at=100)  # Settings
-    said(store, "NoodleBonk", "this lobby needs a nap", None, loved=True, laughs=3, at=200)
-    y = year(store, my_typed=2)
-    assert hook_lines.for_year(y, HOUSE, True, path) == (12, [])  # the text and the number
-    said(store, text="we are so back tonight", loved=True, at=300)
-    assert shown(hook_lines.for_year(y, HOUSE, True, path)[1]) == [
-        ("Marv", "we are so back tonight")]  # fmt: skip
-
-
-def test_one_lol_is_a_coincidence_and_filler_is_nobodys_favourite(db, no_ocr):
-    """#876: "2nd tank gone" + one "lol" within 8 s was the hook. Without a heart on the match
-    a line needs two laughers; then the text and the number alone are the hook."""
-    store, path = db
-    said(store, text="2nd tank gone", laughs=1)
-    said(store, text="nobody laughed at this one", at=100)
-    said(store, text="glhf everyone", laughs=4, at=200)  # two words
-    said(store, text="a line far too long for one big bubble under a logo", laughs=4, at=300)
-    assert hook_lines.for_year(year(store), HOUSE, False, path)[1] == []
-    said(store, text="two of them laughed", laughs=2, at=400)
-    assert shown(hook_lines.for_year(year(store), HOUSE, False, path)[1]) == [
-        ("Me", "two of them laughed")]  # fmt: skip
-
-
-def test_it_looks_past_many_lines_it_may_not_show(db, no_ocr):
-    store, path = db
-    store.add_player("TurboSnail", NOW)
-    said(store, text="the one line with no name", laughs=2)
-    for n in range(60):  # all ranked before it: three laughers each
-        said(store, text=f"turbosnail threw match number {n}", laughs=3, at=100 + n * 50)
-    assert shown(hook_lines.for_year(year(store), HOUSE, False, path)[1]) == [
-        ("Me", "the one line with no name")]  # fmt: skip
-
-
-def test_my_own_picture_of_the_hero_i_played_is_the_avatar(db, no_ocr, art):
-    store, path = db
-    said(store, text="i am the payload now", hero="Mercy")
-    said(store, text="a line with no hero known", loved=True, at=100)
-    line = hook_lines.for_year(year(store), HOUSE, False, path)[1][0]
-    assert line.line.text == "a line with no hero known" and line.avatar is None
-    store.set_loved(1, NOW)
-    store.set_loved(2, None)
-    line = hook_lines.for_year(year(store), HOUSE, False, path)[1][0]
-    assert line.line.text == "i am the payload now" and line.avatar.getpixel((5, 5))[1] == 255
-
-
-def test_without_a_database_it_is_my_own_number_and_the_kept_line_or_none(tmp_path, no_ocr):
+def test_without_a_database_there_is_no_number(tmp_path, no_ocr):
+    """My own count is not "chat lines logged": better none than the wrong one (#884)."""
     y = Yapped(year=2026, my_typed=41)
-    assert hook_lines.for_year(y, HOUSE, False, tmp_path / "none.db") == (41, [])
-    count, lines = hook_lines.for_year(y, KEPT, False, tmp_path / "none.db")
-    assert count == 41 and shown(lines) == [("Play of the year", KEPT.tagline)]
+    assert hook_lines.for_year(y, HOUSE, tmp_path / "none.db") == (0, [])
+    count, lines = hook_lines.for_year(y, KEPT, tmp_path / "none.db")
+    assert count == 0 and shown(lines) == [("Play of the year", KEPT.tagline)]
 
 
 # The name cover is not the hook's any more (#844); it stays for the receipt (#845).

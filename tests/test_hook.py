@@ -313,7 +313,9 @@ PLAY = HookLine(SnapLine("chat", "Play of the year", "Nobody answered. You said 
 
 def yapped_hook(lines=(PLAY,), text="I logged every Overwatch chat line for a year", **more):
     video = YappedClip([Scene(kicker="2026", big="You yapped 12 times.")], 2026)
-    return Hooked(video, text, list(lines), number=(9731, "chat lines"), big=True, **more)
+    return Hooked(
+        video, text, list(lines), number=(9731, "chat lines logged in 2026"), big=True, **more
+    )
 
 
 def test_the_years_number_counts_up_under_the_text_and_then_stands():

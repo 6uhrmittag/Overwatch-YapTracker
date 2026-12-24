@@ -5,8 +5,8 @@ a yap clip. Two choices at most: best-of or one part per chapter (#816), and Hid
 latter only with a crew. It starts ON every time; off,
 your crew's name is in the video. Other players never are (`yapped_clip.best_of`).
 It starts with a hook (#826, #876): what this is in one line, the year's number of chat
-lines counting up, and one big bubble: the kept encore's play of the year, or your own most
-loved line (`hook_lines.for_year`). Nobody else's line or name.
+lines logged counting up, and with a kept encore one big bubble, its play of the year
+(`hook_lines.for_year`). Nobody's chat line or name.
 With a logo in the video-art folder there is a "Logo" switch too (#852), remembered with the
 clip dialog's.
 """
@@ -79,21 +79,21 @@ def clips(y: Yapped, x: Extras, hide: bool = True, parts: bool = False,
             for n, scenes in enumerate(made, 1)]  # fmt: skip
 
 
-def hooked(made: list[YappedClip], y: Yapped, x: Extras, crew_shown: bool,
-           pick: int) -> list[Frames]:  # fmt: skip
+def hooked(made: list[YappedClip], y: Yapped, x: Extras, pick: int) -> list[Frames]:
     """The hook in front of the video, or of part 1 (#876): the text, the year's number of
-    chat lines and one big bubble. Blocks: it reads the database."""
+    chat lines and, with a kept encore, one big bubble. Blocks: it reads the database."""
     encore = x.finale.encore if x.finale else yapped_ai.template(y)
     try:
-        count, lines = hook_lines.for_year(y, encore, crew_shown)
+        count, lines = hook_lines.for_year(y, encore)
     except Exception:  # no database here, a busy file: the text and my own number still say it
-        log.exception("YAPPED's video: no line for the hook")
-        count, lines = y.my_typed, []
+        log.exception("YAPPED's video: no number for the hook")
+        count, lines = 0, []
     text = tiktok.hook(tiktok.YAPPED, pick, y.year)
-    colours = chat_colours.current()  # the bubble of an own line: in your chat colours
+    number = (count, hook_lines.NUMBER.format(year=y.year)) if count else None
+    colours = chat_colours.current()  # your chat colours: the hook's ground takes the team's
     style = replace(YAPPED_NIGHT, **{c: colours[c] for c in ("team", "match", "group")})
     first = Hooked(made[0], text, lines, style, logo=made[0].logo, logo_dark=made[0].logo_dark,
-                   number=(count, hook_lines.NUMBER) if count else None, big=True)  # fmt: skip
+                   number=number, big=True)  # fmt: skip
     return [first, *made[1:]]
 
 
@@ -179,8 +179,7 @@ def video_dialog(y: Yapped, x: Extras, export: Callable | None = None) -> None: 
     def all_of(made: list[YappedClip], chosen: dict) -> list[Frames]:
         if not chosen["hook"]:
             return list(made)
-        shown = bool(y.crew_typed) and not chosen["hide"]
-        return hooked(made, y, x, shown, chosen["pick"])
+        return hooked(made, y, x, chosen["pick"])
 
     def choose(key: str, value: bool | int) -> None:
         if state["busy"]:  # the video is being made from the choices as they were

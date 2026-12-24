@@ -1,5 +1,6 @@
 """YAPPED as a video (#806): the frames. A made-up year only."""
 
+import re
 from dataclasses import replace
 from functools import lru_cache
 
@@ -218,7 +219,7 @@ def test_the_logo_stands_on_nothing_on_any_slide(size):
                  *parts(logo=logo(size=size))):  # fmt: skip
         assert all(clip.logo_boxes(start + 1) for start in clip.starts)  # a logo on every slide
         clear(clip, [*range(0, clip.frames, 2), clip.frames - 1])
-    hooked = Hooked(clip, "my 2026 in Overwatch chat", number=(9731, "chat lines"),
+    hooked = Hooked(clip, "my 2026 in Overwatch chat", number=(9731, "chat lines logged in 2026"),
                     logo=clip.logo)  # fmt: skip
     clear_hook(hooked)
 
@@ -304,6 +305,63 @@ def numbered(clip: YappedClip) -> list[int]:
             if s.count is not None and "{n}" in f"{s.kicker}{s.big}{s.line}{s.small}"]  # fmt: skip
 
 
+def number_big(scene: Scene) -> bool:
+    """A headline that is a number: one that counts up, or the "Top 1 %" that doesn't."""
+    return "{n}" in scene.big or re.search(r"\d ?%", scene.big) is not None
+
+
+def alone(clip: YappedClip, frame: int, n: int) -> tuple[Image.Image, Image.Image]:
+    """Where item `n` stands in this frame: as drawn, and the same place without anything."""
+    index = clip._where(frame)[0]
+    at = [shown[0] for shown in clip._shown(frame)].index(n)
+    placed = clip._placed(frame)
+    sprite, left, top, alpha = placed[at]
+    assert alpha > 0
+    box = (left, top, left + sprite.width, top + sprite.height)
+    for i, (other, x, y, _) in enumerate(placed):  # nothing else there: the ink is the number's
+        assert i == at or apart(box, (x, y, x + other.width, y + other.height))
+    return clip.image(frame).crop(box), clip._stage(index).convert("RGB").crop(box)
+
+
+@pytest.mark.parametrize("own", [{}, {"logo": logo()}], ids=["bare", "logo"])
+def test_a_number_headline_is_there_from_frame_0(own):
+    """#884: a screenshot of any frame of a number slide has its number, the first included."""
+    best = video()
+    rank_one = video(replace(yapped_demo.year(), my_rank=1))  # "Top 1 %": nothing counts up
+    assert any("%" in s.big and "{n}" not in s.big for s in rank_one.scenes)
+    seen = 0
+    for clip in (YappedClip(best.scenes, best.year, **own), rank_one, *parts(**own)):
+        for index, scene in enumerate(clip.scenes):
+            if not number_big(scene):
+                continue
+            (n,) = [n for n, item in enumerate(clip._items[index])
+                    if item.how == "pop" and item.picture is None]  # fmt: skip
+            assert clip._items[index][n].at == 0
+            start = clip.starts[index]
+            for frame in range(start, start + scene.beats * BEAT):
+                rows = next(rows for item, rows, *_ in clip._shown(frame) if item == n)
+                said = " ".join(rows)
+                assert re.search(r"\d", said) and "{n}" not in said, (frame, rows)
+            # the digits themselves are in frame 0's picture: without them it is another one
+            item = clip._items[index][n]
+            rows = next(rows for other, rows, *_ in clip._shown(start) if other == n)
+            counting = len(rows) > len(item.rows)  # the number counting up stands last
+            number = rows[-1] if counting else re.search(r"[\d.]+ ?%", " ".join(rows))[0]
+            blank = tuple(row.replace(number, "") for row in (rows[:-1] if counting else rows))
+            assert blank != (rows[:-1] if counting else rows)
+            without = yapped_clip._draw_text(blank, item.family, item.size, item.fill)
+            assert clip._sprite(index, n, rows).tobytes() != without.tobytes()
+            drawn, empty = alone(clip, start, n)
+            assert drawn.tobytes() != empty.tobytes(), (clip.part, scene.big)
+            seen += 1
+    assert seen >= 12
+
+
+def test_a_word_headline_still_comes_after_its_kicker():
+    clip = YappedClip([Scene(kicker="Your word of the year", big="uwu")])
+    assert [item.at for item in clip._items[0]] == [0, BEAT]
+
+
 @pytest.mark.parametrize("own", [{}, {"logo": logo()}], ids=["bare", "logo"])
 def test_every_number_slide_shows_its_number_by_its_mid_point(own):
     """#876: in the best-of and in every chapter, with the hook in front: the final number
@@ -311,7 +369,9 @@ def test_every_number_slide_shows_its_number_by_its_mid_point(own):
     best = video()
     seen = 0
     for clip in (YappedClip(best.scenes, best.year, **own), *parts(**own)):
-        hooked = Hooked(clip, "my 2026 in Overwatch chat", number=(9731, "chat lines"), **own)
+        hooked = Hooked(
+            clip, "my 2026 in Overwatch chat", number=(9731, "chat lines logged in 2026"), **own
+        )
         for index in numbered(clip):
             scene = clip.scenes[index]
             mid = clip.starts[index] + scene.beats * BEAT // 2
