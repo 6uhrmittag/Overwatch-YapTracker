@@ -468,7 +468,9 @@ class YappedClip(Frames):
             big = _upper(scene.big)
             final = big.replace(COUNT, f"{scene.count:,}") if scene.count is not None else big
             rows = 2 if scene.card else 4
-            text(BEAT if scene.kicker else 4, "pop", big, "display",
+            # a number comes in with the kicker (#884): no frame of its slide is without it
+            number = COUNT in scene.big or re.search(r"\d ?%", scene.big) is not None
+            text(0 if number else BEAT if scene.kicker else 4, "pop", big, "display",
                  _size(final, "display", most, rows, 64), TEXT)  # fmt: skip
         if scene.card is not None:
             found.append((620, "pop", {"at": 4 * BEAT, "picture": _card(scene.card, scene.line)}))

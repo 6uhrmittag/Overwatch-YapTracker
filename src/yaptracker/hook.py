@@ -8,8 +8,8 @@ are big bubbles like a clip's (#844), on the same ground: redrawn text, never th
 pictures, which looked like a collage next to our own lettering. The text stands from the
 first frame on: that frame is what a feed shows first.
 
-YAPPED's hook is another one (#876): under the text the year's number of chat lines, counting
-up, and one big bubble, the play of the year. Lines somebody laughed at were filler too often.
+YAPPED's hook is another one (#876): under the text the year's number of chat lines logged,
+counting up, and with a kept encore one big bubble, its play of the year (#884).
 
 `Hooked` puts those frames in front of any video and changes nothing else about it: the
 video's own frames follow as they are, and its cover stays its last frame.
@@ -75,7 +75,8 @@ class Hooked(Frames):
     is the clip's own (`clip._blobs`), so hook and clip are one picture. Without one:
     YAPPED's night. `logo`, `logo_dark`: the user's own logo (#833), at the top of the safe
     zone on every hook frame; `clip.picked_logo` says which of the two this ground gets.
-    `number`: (9731, "chat lines"), counting up under the text, the lines under it (#876).
+    `number`: (9731, "chat lines logged in 2026"), counting up under the text, and the lines
+    under it (#876).
     `big`: the lines are punchlines, bigger and landing harder; meant for a single one."""
 
     def __init__(

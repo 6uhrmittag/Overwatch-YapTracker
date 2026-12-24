@@ -1,13 +1,12 @@
 """The chat lines of a hook (#830): which ones, and under which name.
 
 A yap clip's hook shows the clip's own first lines, named as the clip names them. YAPPED's
-shows one (#876): the kept encore's play-of-the-year line, or my own most loved line of the
-year. Lines "somebody laughed at within 8 s" were filler too often. All of them redrawn as
-bubbles (#844), like a clip's lines: text we have, never the raw line pictures.
+shows one (#876): the kept encore's play-of-the-year line; without a kept encore none
+(#884). All of them redrawn as bubbles (#844), like a clip's lines: text we have, never the
+raw line pictures.
 
-YAPPED's video goes to a public place with no switch for other players: none of their lines
-is in its hook, and a line with a known name in its text is left out. My own name follows
-the dialog's switch.
+YAPPED's video goes to a public place with no switch for other players: no chat line is in
+its hook at all.
 
 `sources()`, `_covered()` and `receipt()` are not the hook's: they make a line's real picture
 with every name covered (`line_cover.py`), for a yap clip's optional receipt (#845).
@@ -24,7 +23,6 @@ from PIL import Image
 
 from yaptracker import (
     config,
-    game_lists,
     identity,
     images,
     line_cover,
@@ -32,24 +30,17 @@ from yaptracker import (
     runtime,
     video_art,
     yapped,
-    yapped_ai,
     yapped_cards,
 )
 from yaptracker.hook import MOST, HookLine
-from yaptracker.snaps import _CHANNELS, SnapLine, snap_lines
+from yaptracker.snaps import SnapLine, snap_lines
 from yaptracker.yapped import Yapped
 from yaptracker.yapped_ai import Encore
 from yaptracker.yapped_clip import MOODS
 
 log = logging.getLogger(__name__)
-LAUGHS = ("lol", "lmao", "haha", "hehe", "xd", "rofl", "kek", "\U0001f480", "\U0001f602")
-LAUGH_S = 8  # a laugh this soon after a line was about that line
-# An own line in the hook: not "gg", and no longer than a big bubble holds under a logo.
-OWN_SHORT, OWN_LONG, OWN_WORDS = 12, 44, 3
-LAUGHERS = 2  # so many laughed, or the match has a heart: else a line is nobody's favourite
 PLAY = "Play of the year"  # who "says" the encore's line
-NUMBER = "chat lines"  # the words under the hook's number
-_AVATAR = 360  # a hero picture is loaded this high: enough for the round avatar (#843)
+NUMBER = "chat lines logged in {year}"  # under the hook's number: everybody's, not mine
 _reading = threading.Lock()  # one picture at a time: a preview and the video share a cache
 
 
@@ -94,18 +85,6 @@ def own_names() -> frozenset[str]:
     who = config.identity()
     own = {name.casefold() for name in (*who.me, *who.crew)}
     return frozenset(own | {identity.clean(name).casefold() for name in (*who.me, *who.crew)})
-
-
-def _hero(conn: sqlite3.Connection, match_id: int | None, speaker: str, ts: float) -> str | None:
-    """The hero this speaker's wheel line nearest in time names, in the same match."""
-    if match_id is None:
-        return None
-    row = conn.execute(
-        "SELECT hero FROM live_messages WHERE match_id = ? AND speaker_raw = ? "
-        "AND hero IS NOT NULL ORDER BY abs(ts - ?) LIMIT 1",
-        (match_id, speaker, ts),
-    ).fetchone()
-    return game_lists.hero(row[0]) if row else None
 
 
 def _covered(src: Sources, cache: dict, line: tuple, label: str | None,
@@ -188,12 +167,6 @@ def for_clip(
     return [HookLine(shown[i], art[i] if art and i < len(art) else None) for i in picks]
 
 
-def _art(hero: str | None) -> Image.Image | None:
-    """The hero's own picture from the user's folder (#833), big enough for an avatar."""
-    path = video_art.hero(hero)
-    return video_art.picture(path, _AVATAR) if path else None
-
-
 def _year_lines(conn: sqlite3.Connection, y: Yapped) -> int:
     """Every typed chat line of the year, whoever wrote it: the hook's big number."""
     return int(yapped._Year(conn, y.year)(
@@ -201,63 +174,22 @@ def _year_lines(conn: sqlite3.Connection, y: Yapped) -> int:
     )[0][0])  # fmt: skip
 
 
-def _own_lines(conn: sqlite3.Connection, y: Yapped) -> list[tuple]:
-    """My own typed lines of the year that may be the hook's, the most loved first: from a
-    match with a heart, then by how many others laughed right after, then the newest. A line
-    from a match without a heart needs `LAUGHERS` of them: one "lol" within 8 s was a
-    coincidence too often (#876). All of them: the caller drops lines with a name in them.
-    (speaker, text, channel, match, ts)"""
-    laughed = " OR ".join("lower(r.text) LIKE ?" for _ in LAUGHS)
-    rows = yapped._Year(conn, y.year)(
-        "SELECT l.speaker_raw, l.text, l.channel, l.match_id, l.ts, m.loved_at IS NOT NULL, "
-        "(SELECT count(DISTINCT r.speaker_raw) "
-        "FROM live_messages r WHERE r.match_id = l.match_id AND r.ts > l.ts "
-        f"AND r.ts <= l.ts + {LAUGH_S} AND r.speaker_raw IS NOT l.speaker_raw "
-        f"AND r.hero IS NULL AND r.channel != 'system' AND ({laughed})) AS laughers "
-        "FROM live_messages l JOIN matches m ON m.id = l.match_id "
-        "WHERE {lines} AND {typed} AND l.role = 'me' AND l.speaker_raw IS NOT NULL "
-        f"AND length(l.text) BETWEEN {OWN_SHORT} AND {OWN_LONG} "
-        "ORDER BY m.loved_at IS NULL, laughers DESC, l.ts DESC",
-        *(f"%{laugh}%" for laugh in LAUGHS),
-    )
-    return [row[:5] for row in rows
-            if (row[5] or row[6] >= LAUGHERS) and len(row[1].split()) >= OWN_WORDS]  # fmt: skip
-
-
-def for_year(y: Yapped, encore: Encore, crew_shown: bool,
+def for_year(y: Yapped, encore: Encore,
              db: Path | None = None) -> tuple[int, list[HookLine]]:  # fmt: skip
-    """YAPPED's hook (#876): the year's number of chat lines, and its one big bubble (or
-    none). The bubble is the kept encore's play-of-the-year line (the AI's, checked for names
-    when it was kept); without a kept one my own most loved line of the year, under my name
-    only when `crew_shown` (Hide names is off), else as "Me". Never anybody else's line, and
-    no line with a known name in its text. No database: my own count, and no own line."""
-    said = None
+    """YAPPED's hook (#876): the year's number of chat lines, whoever wrote them, and its one
+    big bubble: the kept encore's play-of-the-year line (the AI's, checked for names when it
+    was kept). Without a kept one there is no bubble (#884). No database: no number (0), as
+    my own count is not the one its words say."""
+    said = []
     if encore.by_ai and encore.tagline.strip():
         colour = MOODS.get(yapped_cards.of(y).mood, MOODS["orange"])[0]  # as its slide
-        said = HookLine(SnapLine("chat", PLAY, encore.tagline.strip()), badge=f"{y.year % 100:02}",
-                        colour=colour)  # fmt: skip
+        said = [HookLine(SnapLine("chat", PLAY, encore.tagline.strip()), badge=f"{y.year % 100:02}",
+                         colour=colour)]  # fmt: skip
     db = db or database()
     if not db.exists():
-        return y.my_typed, [said] if said else []
+        return 0, said
     conn = yapped.open_read_only(db)
     try:
-        count = _year_lines(conn, y)
-        if said is None:
-            own = own_names()
-            # every name anybody has here, and mine and my crew's as Settings spell them: OCR
-            # may never have stored those that way (as in `yapped_ai.lines`)
-            keys = {yapped.name_key(name) for name in (*yapped.names(conn), *own)} - {""}
-            for speaker, text, channel, match_id, ts in _own_lines(conn, y):
-                if not yapped_ai.names_nobody(text, keys):
-                    continue
-                channel = channel if channel in _CHANNELS else "chat"
-                # the stored role is a fuzzy match: my name shows only when it is exactly mine
-                mine = {speaker.casefold(), identity.clean(speaker).casefold()} & own
-                who = speaker if crew_shown and mine else "Me"
-                # my own picture of the hero I played, when I have one; else "ME" or initials
-                face = _art(_hero(conn, match_id, speaker, ts))
-                said = HookLine(SnapLine(channel, who, text, role="me"), face)
-                break
-        return count, [said] if said else []
+        return _year_lines(conn, y), said
     finally:
         conn.close()

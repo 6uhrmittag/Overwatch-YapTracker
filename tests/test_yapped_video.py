@@ -10,7 +10,7 @@ from nicegui.testing import User, user_simulation
 from PIL import Image
 
 from tests.test_clip_video import FakeWriter
-from yaptracker import chat_colours, clip_kit, config, hook_lines, line_cover, paths, tiktok
+from yaptracker import clip_kit, config, hook_lines, line_cover, paths, tiktok
 from yaptracker.clip import SAFE
 from yaptracker.clip_video import VideoUnavailable
 from yaptracker.store.repo import Store
@@ -71,8 +71,8 @@ async def wait_for(check, what: str, seconds: float = 60.0) -> None:
 
 
 @pytest.fixture
-def laughed_at(tmp_path, monkeypatch):
-    """A database with a line of mine from a match with a heart, and no OCR."""
+def logged(tmp_path, monkeypatch):
+    """A database with a line of mine and one of somebody else's, and no OCR."""
     store = Store.open(tmp_path / "yaptracker.db", tmp_path / "backups")
     now = time.mktime((YEAR.year, 11, 20, 21, 0, 0, 0, 0, -1))
     session = store.start_session(now)
@@ -81,7 +81,6 @@ def laughed_at(tmp_path, monkeypatch):
                                 (4, "Wobble", "LOL", None)):  # fmt: skip
         store.add_message(ts=now + at, channel="team", text=text, speaker_raw=who,
                           match_id=match, role=role)  # fmt: skip
-    store.set_loved(match, now)  # one "lol" alone makes no favourite (#876)
     store.close()
     read: list = []
     monkeypatch.setattr(hook_lines, "database", lambda: tmp_path / "yaptracker.db")
@@ -90,7 +89,7 @@ def laughed_at(tmp_path, monkeypatch):
     return read
 
 
-async def test_make_a_video_from_the_share_slide(videos, monkeypatch, laughed_at):
+async def test_make_a_video_from_the_share_slide(videos, monkeypatch, logged):
     made: list = []
 
     def export(clip, mood, **more):
@@ -113,13 +112,10 @@ async def test_make_a_video_from_the_share_slide(videos, monkeypatch, laughed_at
         await user.should_see("Your clip is ready", retries=600)
         hooked, mood = made[0]
         assert "Overwatch" in hooked.text  # it starts with the hook (#826)
-        # the year's chat lines, counted, and one big bubble: no kept encore here, so my own
-        # most loved line, in its channel's colour; read from the database only (#876)
-        (line,) = hooked.lines
-        assert (line.line.who, line.line.text) == ("Me", "who gave the tank a keyboard")
-        assert hooked.number == (2, "chat lines") and hooked._big
-        assert hooked.style.team == chat_colours.current()["team"]
-        assert len(hooked._units) == 1 and laughed_at == []
+        # every chat line of the year, counted, and no bubble without a kept encore (#884);
+        # read from the database only
+        assert hooked.number == (2, "chat lines logged in 2026")
+        assert hooked.lines == [] and hooked._units == [] and logged == []
         clip = hooked.video
         assert mood == tiktok.YAPPED and yapped_demo.CREW not in said(clip)
         (folder,) = videos.iterdir()
