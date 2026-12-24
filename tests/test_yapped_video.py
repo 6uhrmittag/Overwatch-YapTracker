@@ -10,7 +10,7 @@ from nicegui.testing import User, user_simulation
 from PIL import Image
 
 from tests.test_clip_video import FakeWriter
-from yaptracker import clip_kit, config, hook_lines, line_cover, paths, tiktok
+from yaptracker import chat_colours, clip_kit, config, hook_lines, line_cover, paths, tiktok
 from yaptracker.clip import SAFE
 from yaptracker.clip_video import VideoUnavailable
 from yaptracker.store.repo import Store
@@ -116,6 +116,7 @@ async def test_make_a_video_from_the_share_slide(videos, monkeypatch, logged):
         # read from the database only
         assert hooked.number == (2, "chat lines logged in 2026")
         assert hooked.lines == [] and hooked._units == [] and logged == []
+        assert hooked.style.team == chat_colours.current()["team"]
         clip = hooked.video
         assert mood == tiktok.YAPPED and yapped_demo.CREW not in said(clip)
         (folder,) = videos.iterdir()

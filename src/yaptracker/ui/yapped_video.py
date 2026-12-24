@@ -14,11 +14,13 @@ clip dialog's.
 import base64
 import logging
 from collections.abc import Callable
+from dataclasses import replace
 
 from nicegui import run, ui
 from PIL import Image
 
 from yaptracker import (
+    chat_colours,
     clip_kit,
     config,
     hook_lines,
@@ -88,8 +90,10 @@ def hooked(made: list[YappedClip], y: Yapped, x: Extras, pick: int) -> list[Fram
         count, lines = 0, []
     text = tiktok.hook(tiktok.YAPPED, pick, y.year)
     number = (count, hook_lines.NUMBER.format(year=y.year)) if count else None
-    first = Hooked(made[0], text, lines, YAPPED_NIGHT, logo=made[0].logo,
-                   logo_dark=made[0].logo_dark, number=number, big=True)  # fmt: skip
+    colours = chat_colours.current()  # your chat colours: the hook's ground takes the team's
+    style = replace(YAPPED_NIGHT, **{c: colours[c] for c in ("team", "match", "group")})
+    first = Hooked(made[0], text, lines, style, logo=made[0].logo, logo_dark=made[0].logo_dark,
+                   number=number, big=True)  # fmt: skip
     return [first, *made[1:]]
 
 

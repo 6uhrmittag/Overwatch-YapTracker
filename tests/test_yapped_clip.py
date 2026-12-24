@@ -327,9 +327,10 @@ def alone(clip: YappedClip, frame: int, n: int) -> tuple[Image.Image, Image.Imag
 def test_a_number_headline_is_there_from_frame_0(own):
     """#884: a screenshot of any frame of a number slide has its number, the first included."""
     best = video()
-    rank_one = replace(yapped_demo.year(), my_rank=1)  # "Top 1 % of yappers": nothing counts
+    rank_one = video(replace(yapped_demo.year(), my_rank=1))  # "Top 1 %": nothing counts up
+    assert any("%" in s.big and "{n}" not in s.big for s in rank_one.scenes)
     seen = 0
-    for clip in (YappedClip(best.scenes, best.year, **own), video(rank_one), *parts(**own)):
+    for clip in (YappedClip(best.scenes, best.year, **own), rank_one, *parts(**own)):
         for index, scene in enumerate(clip.scenes):
             if not number_big(scene):
                 continue
@@ -341,6 +342,15 @@ def test_a_number_headline_is_there_from_frame_0(own):
                 rows = next(rows for item, rows, *_ in clip._shown(frame) if item == n)
                 said = " ".join(rows)
                 assert re.search(r"\d", said) and "{n}" not in said, (frame, rows)
+            # the digits themselves are in frame 0's picture: without them it is another one
+            item = clip._items[index][n]
+            rows = next(rows for other, rows, *_ in clip._shown(start) if other == n)
+            counting = len(rows) > len(item.rows)  # the number counting up stands last
+            number = rows[-1] if counting else re.search(r"[\d.]+ ?%", " ".join(rows))[0]
+            blank = tuple(row.replace(number, "") for row in (rows[:-1] if counting else rows))
+            assert blank != (rows[:-1] if counting else rows)
+            without = yapped_clip._draw_text(blank, item.family, item.size, item.fill)
+            assert clip._sprite(index, n, rows).tobytes() != without.tobytes()
             drawn, empty = alone(clip, start, n)
             assert drawn.tobytes() != empty.tobytes(), (clip.part, scene.big)
             seen += 1
