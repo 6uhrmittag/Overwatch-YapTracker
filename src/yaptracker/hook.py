@@ -161,7 +161,7 @@ class Hooked(Frames):
         said, words = f"{self._now(frame):,}", self.number[1].upper()
         px, small = self._sizes
         wide = math.ceil(max(_width(said, "display", px), _width(words, "display", small)))
-        down = round(px * 1.02)
+        down = round(px * 1.1)  # below the comma of "9,732": it touched the words (#884)
         picture = Image.new("RGBA", (wide + 24, down + round(small * 1.3)), (0, 0, 0, 0))
         draw = ImageDraw.Draw(picture)
         for text, size, top, fill in ((said, px, 0, self.style.accent),
