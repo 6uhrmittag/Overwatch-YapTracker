@@ -38,6 +38,7 @@ from yaptracker.identity import clean
 from yaptracker.ocr.engine import OcrLine
 from yaptracker.parser import _TRAILING_GLYPH, UNREADABLE
 from yaptracker.parser import parse as parse_chat
+from yaptracker.quality import _chat_character
 
 log = logging.getLogger(__name__)
 
@@ -210,6 +211,7 @@ def triggers(text: str, speaker: str | None, channel: str, *, readings_disagree:
 # --- never a worse reading than OCR's (#685) ------------------------------------------------
 # The AI reads one picture; OCR read the line many times. Where the AI's answer loses something
 # OCR had, OCR's stays: refusing a good correction costs nothing, taking a bad one loses chat.
+PIECE = 2  # characters: OCR's reading of a character it doesn't know is this short
 SAME_WORD = 70  # fuzzy ratio: the AI's word is OCR's word, a letter or two read differently
 _WORD = re.compile(r"[^\W_]+")
 _REPEAT = re.compile(r"(.)\1+")
@@ -229,10 +231,19 @@ def mostly_symbols(text: str) -> bool:
 SYMBOLS = "symbols"
 
 
+def beyond_ocr(text: str) -> bool:
+    """The text has characters the chat reader can't write (#893): Japanese letters, box
+    drawing, the pieces of a kaomoji. An answer with them didn't come from guessing at OCR's
+    reading: they are in the picture."""
+    return any(not (ch.isspace() or _chat_character(ch)) for ch in text)
+
+
 def symbols(ocr: str, ai: str) -> str | None:
     """Why OCR's text stays: both readings are a kaomoji, and not the same one (#887). Words
-    where OCR read marks, or an icon it read as a mark, are still taken: those the AI can read."""
-    return SYMBOLS if mostly_symbols(ocr) and mostly_symbols(ai) else None
+    where OCR read marks, or an icon it read as a mark, are still taken: those the AI can
+    read. So is a kaomoji with characters OCR can't write (#893): only one OCR could have
+    read itself is a guess ("(*_^)" for an OCR "(*")."""
+    return SYMBOLS if mostly_symbols(ocr) and mostly_symbols(ai) and not beyond_ocr(ai) else None
 
 
 def two_lines(text: str) -> bool:
@@ -260,6 +271,10 @@ def worse_text(ocr: str, ai: str) -> str | None:
     if len(_NAMED_ICON.findall(ocr)) > glyphs.unnamed(ai).count(GLYPH):
         return "loses an icon OCR knew"  # a bare ◇ may go: bright map is often read as one
     had, got = _WORD.findall(_folded(ocr)), _WORD.findall(_folded(ai))
+    if beyond_ocr(ai):
+        # Where the AI read characters OCR can't write, OCR's one- and two-character pieces
+        # are what it made of them, not words (#893: "I 5 *_*13" for a kaomoji).
+        had = [w for w in had if len(w) > PIECE or w in got]
     whole, read = "".join(had), "".join(got)
     if len(read) < len(whole) and whole.startswith(read):
         return "cut: the end OCR read is missing"
