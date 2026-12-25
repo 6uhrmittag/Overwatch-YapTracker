@@ -37,7 +37,8 @@ def words(text: str, names: set[str]) -> list[str]:
 
 
 def said_before(lab, word: str, line) -> bool:
-    """Somebody typed it before this line. The index finds it, in any letter case."""
+    """Somebody typed it before this line. The index finds it, in any letter case and also
+    without its accents ("schon" for "schön"): the screen reader mixes those up."""
     return bool(lab.read(
         "SELECT 1 FROM chat_fts f JOIN live_messages l ON l.id = f.rowid "
         f"WHERE chat_fts MATCH ? AND l.id != ? AND l.ts <= ? AND {_TYPED} LIMIT 1",
@@ -47,6 +48,7 @@ def said_before(lab, word: str, line) -> bool:
 def known_names(lab) -> set[str]:
     rows = lab.read("SELECT display_name FROM players UNION SELECT alias FROM player_aliases")
     known = {name for (name,) in rows if name} | {*lab.identity.me, *lab.identity.crew}
+    known |= {name for m in lab.messages for name in (m.speaker_raw, *yapped.row_names(m)) if name}
     parts = {part for name in known for part in re.split(r"[\W_]+", name)}
     return {yapped.name_key(name) for name in known | parts} - {""}
 
@@ -66,7 +68,7 @@ def build(lab):
         with ui.element("div").classes("yt-silly-first-side"):
             big = ui.label(WAITING).classes("yt-silly-first-word").mark("silly-first-word")
             small = ui.label().classes("yt-silly-first-small").mark("silly-first-small")
-    now: dict = {"match": (), "lines": None, "found": {}, "yaps": 0, "names": set()}
+    now: dict = {"match": (), "lines": None, "found": {}, "yaps": 0}
 
     def show(new: dict | None) -> None:
         box.classes(**{"add" if new else "remove": "yt-silly-first--new"})
@@ -88,18 +90,22 @@ def build(lab):
         fresh = lab.match_id != now["match"]
         if fresh:
             ((yaps,),) = lab.read(f"SELECT COUNT(*) FROM live_messages WHERE {_TYPED}")
-            now.update(match=lab.match_id, lines=None, found={}, yaps=yaps, names=known_names(lab))
+            now.update(match=lab.match_id, lines=None, found={}, yaps=yaps)
         mine = [m for m in lab.typed if m.role == "me" and not m.flagged]
-        lines = [(m.id, m.text) for m in mine]
+        people = {m.speaker_raw for m in lab.messages}  # somebody new: a name to leave out
+        lines = [(m.id, m.text) for m in mine], people
         if lines == now["lines"]:
             return
         now["lines"] = lines
         seen, new = now["found"], []
-        for m in mine if now["yaps"] >= ENOUGH else []:
-            if (m.id, m.text) not in seen:
-                seen[m.id, m.text] = [w for w in words(m.text, now["names"])
-                                      if not said_before(lab, w, m)]  # fmt: skip
-            new += [{"match": lab.match_id, "word": w, "ts": m.ts} for w in seen[m.id, m.text]]
+        ready = bool(mine) and now["yaps"] >= ENOUGH
+        names = known_names(lab) if ready else set()
+        for m in mine if ready else []:
+            for word in words(m.text, names):
+                if (m.id, word) not in seen:
+                    seen[m.id, word] = not said_before(lab, word, m)
+                if seen[m.id, word]:
+                    new.append({"match": lab.match_id, "word": word, "ts": m.ts})
         # this match's finds are written anew: a line read again better takes a wrong one back
         before = finds(lab.state)
         kept = [f for f in before if f.get("match") != lab.match_id] + new
