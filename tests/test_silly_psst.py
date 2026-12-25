@@ -93,3 +93,8 @@ def test_the_same_after_a_victory_and_a_defeat(rig):
         rig.end(outcome)
         found.append(seen(rig))
     assert found[0] == found[1] == ("ask", "Bapricot", "one more?")
+
+
+def test_the_words_are_kind():
+    assert psst.WAITING == "psst... all quiet here."
+    assert "somebody writes your name" in psst.FEATURE.hint

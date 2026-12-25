@@ -1,4 +1,4 @@
-"""PSST plate (#903): somebody typed your name, so the tile goes orange until you type or a minute
+"""PSST plate (#903): somebody wrote your name, so the tile goes orange until you type or a minute
 is over. Else, small: the newest question nobody has typed after."""
 
 from collections.abc import Sequence
@@ -12,7 +12,7 @@ from yaptracker.store.repo import Message
 
 CALL_S = 60.0
 ASK_S = 90.0
-WAITING = "psst... nobody needs you. nice."
+WAITING = "psst... all quiet here."
 
 
 @dataclass(frozen=True)
@@ -107,7 +107,7 @@ CSS = """
 FEATURE = Feature(
     "psst",
     "PSST plate",
-    "Turns orange when somebody types your name. It also shows the newest open question.",
+    "Turns orange when somebody writes your name. It also shows the newest open question.",
     build,
     order=5,
     css=CSS,
