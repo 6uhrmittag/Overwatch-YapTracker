@@ -61,9 +61,11 @@ class World:
         self.procs = [Proc(self, 100 + n, **script) for n, script in enumerate(scripts)]
         self.made, self.told, self.always_alive = [], [], True
         self.extra_loads, self.up_at, self.asked = 0, 0.0, []
+        self.priorities = []  # (pid, lowered, when)
         self.window = Window(self.make, self.loads, server_up=lambda: self.now >= self.up_at,
                              tell=self.told.append, memory=lambda: self.memory,
                              own_log=lambda: "WebView2 said no", clock=lambda: self.now,
+                             lowered=lambda pid, yes: self.priorities.append((pid, yes, self.now)),
                              wait=self.wait)  # fmt: skip
 
     def loads(self):
@@ -406,3 +408,31 @@ def test_a_second_start_reaches_the_running_one():
     finally:
         stop.set()
         thread.join(10)
+
+
+def test_the_window_runs_at_normal_priority_until_its_page_has_loaded():
+    """#896: at below normal a start on a PC at 100 % CPU took six minutes."""
+    world = World({"loads_at": 40, "dies_at": 300, "code": 0})
+    world.run()
+    assert world.priorities == [(100, False, 0.0), (100, True, pytest.approx(40, abs=1))]
+
+
+def test_every_try_starts_at_normal_priority_and_only_the_one_that_opens_is_lowered():
+    world = World({"dies_at": 2}, {"loads_at": 5, "dies_at": 100, "code": 0})
+    world.run()
+    assert [(pid, yes) for pid, yes, _ in world.priorities] == [
+        (100, False), (101, False), (101, True)]  # fmt: skip
+
+
+def test_a_window_that_comes_late_is_lowered_then_and_not_before():
+    world = World({}, {"loads_at": 200, "dies_at": 400, "code": 0})
+    world.run()
+    assert world.priorities[-1] == (101, True, pytest.approx(200 + 60, abs=2))
+    assert [yes for _, yes, _ in world.priorities] == [False, False, True]
+
+
+def test_a_priority_that_cant_be_set_never_stops_the_window(caplog):
+    world = World({"loads_at": 3, "dies_at": 30, "code": 0})
+    world.window._lowered = lambda pid, yes: 1 / 0
+    assert world.run().state == "closed"
+    assert "couldn't set its process's priority" in caplog.text

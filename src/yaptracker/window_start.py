@@ -19,7 +19,7 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from yaptracker import paths
+from yaptracker import paths, priority
 
 log = logging.getLogger(__name__)
 TIMEOUT_S = 60.0  # a start takes 3 s, the slowest of 31 in the logs 16 s
@@ -115,8 +115,9 @@ class Window:
 
     `make(asked)` builds a new, unstarted process; `loads` counts how often the page was asked for
     (WebView2 works); `server_up` says when the window can ask at all; `on_screen` whether
-    Windows has the window. `wait` and `clock` are
-    seconds, for tests."""
+    Windows has the window; `lowered(pid, yes)` sets the process's priority
+    (#896): normal while it starts, the game first once its page has loaded. `wait` and `clock`
+    are seconds, for tests."""
 
     def __init__(
         self,
@@ -128,6 +129,7 @@ class Window:
         tell: Callable[[str], None] | None = say,
         to_front: Callable[[], object] | None = None,
         memory: Callable[[], Memory | None] = memory,
+        lowered: Callable[[int, bool], None] = priority.window,
         own_log: Callable[[], str] = own_log,
         timeout_s: float = TIMEOUT_S,
         clock: Callable[[], float] = time.monotonic,
@@ -136,7 +138,7 @@ class Window:
         self._make, self._loads, self._on_screen = make, loads, on_screen
         self._server_up = server_up
         self._tell, self._memory, self._own_log = tell, memory, own_log
-        self._to_front = to_front
+        self._to_front, self._lowered = to_front, lowered
         self.asked = False  # the try under way was asked for by opening YapTracker again
         self._timeout_s, self._clock = timeout_s, clock
         self._stop = threading.Event()
@@ -217,6 +219,7 @@ class Window:
             else:
                 self._process = process
                 log.info("window: process started (pid %s)", process.pid)
+                self._priority(process, lowered=False)
                 found = self._watch(process)
             if found in ("open", "closed", "stopped"):
                 return found
@@ -234,6 +237,14 @@ class Window:
             except Exception:  # low on memory, even a message box can fail
                 log.exception("window: couldn't say so in a message")
         return "none"
+
+    def _priority(self, process, lowered: bool) -> None:
+        """Normal while the window starts, the game first once its page is there (#896)."""
+        try:
+            if process is not None and process.pid is not None and process.is_alive():
+                self._lowered(process.pid, lowered)
+        except Exception:  # never in the window's way
+            log.exception("window: couldn't set its process's priority")
 
     @staticmethod
     def _end(process) -> None:
@@ -255,6 +266,7 @@ class Window:
             if self._loads() > self._before:
                 self.state = "open"
                 log.info("window: page loaded after %.1f s (pid %s)", took, process.pid)
+                self._priority(process, lowered=True)
                 return "open"
             if not process.is_alive():
                 if process.exitcode == 0:  # opened and closed faster than we look
@@ -284,6 +296,7 @@ class Window:
                 self.state = "open"
                 log.warning("window: opened after all, %.0f s after the start",
                             self._clock() - self._began)  # fmt: skip
+                self._priority(self._process, lowered=True)
                 return "open"
             if process is not None and not process.is_alive():
                 if process.exitcode == 0:
