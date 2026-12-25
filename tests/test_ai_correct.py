@@ -6,7 +6,7 @@ import urllib.error
 
 import pytest
 
-from yaptracker import ai_correct, ai_translate
+from yaptracker import ai_correct, ai_translate, glyphs
 from yaptracker.ai_translate import Spend
 from yaptracker.identity import Identity
 
@@ -112,9 +112,9 @@ def test_each_trigger():
 
 
 @pytest.mark.parametrize("text", ["(*", "*__*", "(I)", "()l", "^^", "(╯°□°)╯︵ ┻━┻", "◇ :)"])
-def test_a_kaomoji_is_mostly_symbols_and_never_sent_for_being_short(text):
+def test_a_kaomoji_is_mostly_symbols_and_is_sent_for_it(text):
     assert ai_correct.mostly_symbols(text)
-    assert "very short" not in triggers(text)
+    assert "symbols" in triggers(text)  # the AI may know characters the reader lacks (#893)
 
 
 @pytest.mark.parametrize("text", ["ok", "gg", "xD", ":3", "T_T", "gg :)", "Thanks! ◇", "◇", "42"])
@@ -240,7 +240,7 @@ def test_the_same_reading_changes_nothing(tmp_path):
 
 
 @pytest.mark.parametrize(("channel", "ocr", "ai"), [
-    ("match", "(*", "(*_^)"), ("group", "(I)", "(╯°□°)╯︵ ┻━┻"), ("team", "*__*", "*_*"),
+    ("match", "(*", "(*_^)"), ("group", "(I)", "(o_o)"), ("team", "*__*", "*_*"),
 ])  # fmt: skip
 def test_a_kaomoji_keeps_ocrs_text_but_a_misread_name_is_still_fixed(tmp_path, caplog, channel,
                                                                       ocr, ai):  # fmt: skip
@@ -263,6 +263,36 @@ def test_words_where_ocr_read_marks_are_still_corrected(tmp_path):
     w = worker(tmp_path, store, "[Pip]: lll")
     w.handle(ai_correct.Waiting(mid, 100.0, frozenset({"readings disagree"}), 0.0))
     assert store.message(mid).text == "lll" and w.corrected == 1
+    store.close()
+
+
+@pytest.mark.parametrize(("ocr", "ai"), [
+    ("I 5 *_*13", "◇ つ *_* ◇つ"),  # the reader has no such letters: digits and an I for them
+    ("()l", "(╯°□°)╯︵ ┻━┻"),
+    ("hi (I) all", "hi (╯°□°)╯︵ ┻━┻ all"),
+])  # fmt: skip
+def test_a_kaomoji_with_characters_ocr_cant_write_is_taken(tmp_path, ocr, ai):
+    """#893: the AI read it right, and "drops words OCR read" threw it away. Such characters
+    are in the picture; nobody guesses them from OCR's reading."""
+    store, mid = stored(tmp_path, text=ocr, speaker="Pip")
+    w = worker(tmp_path, store, f"[Pip]: {ai}")
+    w.handle(ai_correct.Waiting(mid, 100.0, frozenset({"readings disagree"}), 0.0))
+    m = store.message(mid)
+    assert glyphs.unnamed(m.text) == ai and m.original_text == ocr and w.corrected == 1
+    store.close()
+
+
+@pytest.mark.parametrize(("ocr", "ai"), [("gg wp", "wp ❤"), ("no u r", "no ❤")])
+def test_short_words_arent_pieces_of_a_kaomoji(ocr, ai):
+    """Review: one unknown character in the answer must not let "gg" go."""
+    assert ai_correct.worse_text(ocr, ai) is not None
+
+
+def test_real_words_are_still_never_dropped_for_a_kaomoji(tmp_path):
+    store, mid = stored(tmp_path, text="nice shot there buddy", speaker="Pip")
+    w = worker(tmp_path, store, "[Pip]: nice つ")
+    w.handle(ai_correct.Waiting(mid, 100.0, frozenset({"readings disagree"}), 0.0))
+    assert store.message(mid).text == "nice shot there buddy" and w.refused == 1
     store.close()
 
 
