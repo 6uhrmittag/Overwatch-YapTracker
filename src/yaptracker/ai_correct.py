@@ -226,6 +226,15 @@ def mostly_symbols(text: str) -> bool:
     return 2 * sum(ch.isalnum() for ch in shown) < len(shown)
 
 
+SYMBOLS = "symbols"
+
+
+def symbols(ocr: str, ai: str) -> str | None:
+    """Why OCR's text stays: both readings are a kaomoji, and not the same one (#887). Words
+    where OCR read marks, or an icon it read as a mark, are still taken: those the AI can read."""
+    return SYMBOLS if mostly_symbols(ocr) and mostly_symbols(ai) else None
+
+
 def two_lines(text: str) -> bool:
     """Another speaker's row glued onto this line (#686): never sent as one line."""
     return _SECOND_SPEAKER.search(glyphs.unnamed(text)) is not None  # not "[icon:heal]: x"
@@ -352,8 +361,9 @@ def judged(row: str, ocr_speaker: str | None, ocr_text: str, system: bool,
         # reads as chat by Name; stored, it has the name in its text (channels.assign).
         said = f"[{got.speaker}] {_TRAILING_GLYPH.sub('', said)}"
     got.text = named(said) if said.strip() else ocr_text
-    if glyphs.unnamed(got.text) != glyphs.unnamed(ocr_text) and (
-            why := worse_text(ocr_text, got.text)) is not None:  # fmt: skip
+    differs = glyphs.unnamed(got.text) != glyphs.unnamed(ocr_text)
+    why = (symbols(ocr_text, got.text) or worse_text(ocr_text, got.text)) if differs else None
+    if why is not None:
         got.refused.append(("text", why))
         got.text = ocr_text
     if system and got.refused:
@@ -613,12 +623,6 @@ class Worker:
         for part, why in found.refused:
             self._refuse(message.id, part, why)
         speaker, text = found.speaker, found.text
-        if (mostly_symbols(message.text) and mostly_symbols(text)
-                and glyphs.unnamed(text) != glyphs.unnamed(message.text)):  # fmt: skip
-            # Never a made-up kaomoji (#887). Words where OCR read marks, or an icon it read
-            # as a mark, are still taken: those the AI can read.
-            self._refuse(message.id, "text", "symbols")
-            text = message.text
         if (speaker, glyphs.unnamed(text)) == (message.speaker_raw, glyphs.unnamed(message.text)):
             return  # the AI read what OCR read: nothing to change
         if self._repeats(message, speaker, text):
@@ -648,9 +652,10 @@ class Worker:
                      ", ".join(f"{k} {v}" for k, v in sorted(self.counts.items())))  # fmt: skip
         log.info("correct: line %s corrected by %s (%s)", message.id, got.model,
                  ", ".join(sorted(waiting.why)))  # fmt: skip
-        self._label({"id": message.id, "ts": message.ts, "speaker": speaker, "text": text,
-                     "ocr_speaker": message.speaker_raw, "ocr_text": message.text,
-                     "icons": got.icons, "model": got.model, "source": "ai"})  # fmt: skip
+        if ("text", SYMBOLS) not in found.refused:  # OCR's kaomoji is no text to learn from
+            self._label({"id": message.id, "ts": message.ts, "speaker": speaker, "text": text,
+                         "ocr_speaker": message.speaker_raw, "ocr_text": message.text,
+                         "icons": got.icons, "model": got.model, "source": "ai"})  # fmt: skip
         self._saved(message.id)
 
 

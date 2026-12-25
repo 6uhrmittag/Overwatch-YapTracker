@@ -247,14 +247,14 @@ def test_a_kaomoji_keeps_ocrs_text_but_a_misread_name_is_still_fixed(tmp_path, c
     """The AI made "(*_^)" of an OCR "(*" (#887): for a line of symbols OCR's text stays."""
     store, mid = stored(tmp_path, text=ocr, speaker="Plp")
     store.update_message(mid, channel=channel, text=ocr, speaker_raw="Plp")
-    w = worker(tmp_path, store, f"[Pip]: {ai}", player=store.add_player("Pip", 50.0))
+    labels = []
+    w = worker(tmp_path, store, f"[Pip]: {ai}", labels=labels, player=store.add_player("Pip", 50.0))
     with caplog.at_level("INFO", logger="yaptracker.ai_correct"):
         w.handle(ai_correct.Waiting(mid, 100.0, frozenset({"name near-miss"}), 0.0))
     m = store.message(mid)
     assert (m.speaker_raw, m.text, m.channel) == ("Pip", ocr, channel)
-    # (the table flip is already refused before that, as a reading that lost OCR's end)
-    why = "symbols" if ocr != "(I)" else ""
-    assert f"line {mid} keeps OCR's text ({why}" in caplog.text and w.refused == 1
+    assert f"line {mid} keeps OCR's text (symbols)" in caplog.text and w.refused == 1
+    assert labels == []  # OCR's reading of a kaomoji is nothing to train a reader on
     store.close()
 
 
