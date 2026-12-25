@@ -95,3 +95,4 @@ async def test_same_after_a_win_and_a_loss(rig, then, now):
     async with rig.live("mixtape") as user:
         (line,) = user.find(marker="mixtape-line").elements
         assert line.text == "1 line from Ilios"
+        await user.should_see("“the well again”")  # never the one with a name

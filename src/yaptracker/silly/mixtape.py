@@ -100,6 +100,7 @@ CSS = """
 .yt-silly-mixtape-side { flex: 1; min-width: 0; }
 .yt-silly-mixtape-top, .yt-silly-mixtape-next { font-size: 15px; line-height: 1.25; font-weight: 700; color: var(--yt-muted); }
 .yt-silly-mixtape-line { font-size: 22px; font-weight: 800; line-height: 1.15; margin: 2px 0; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.yt-silly-mixtape-next--note { transform: rotate(-1.5deg); transform-origin: 0 50%; color: var(--yt-text-soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .yt-silly-mixtape-reel { transform-box: fill-box; transform-origin: center; }
 .yt-silly-mixtape-reel--new { animation: yt-silly-mixtape-spin 1.2s ease-out; }
 @keyframes yt-silly-mixtape-spin { from { transform: rotate(-540deg); } }
@@ -120,12 +121,13 @@ def words(tape: Tape | None, second: float, now: float) -> tuple[str, str, str]:
     return f"{who} at {clock(line.at)}, {when(tape.recorded, now)}", f"“{line.text}”", below
 
 
-def after(count: int, map_name: str) -> tuple[str, str, str]:
-    """In the queue: what this match put on tape."""
+def after(texts: list[str], map_name: str) -> tuple[str, str, str]:
+    """In the queue: what this match put on tape, and its newest line."""
+    count = len(texts)
     lines = "1 line" if count == 1 else f"{count} lines"
-    if not count:
+    if not texts:
         return "", "blank tape. next side!", ""
-    return "on tape for next time:", f"{lines} from {place_name(map_name)}", ""
+    return "on tape for next time:", f"{lines} from {place_name(map_name)}", f"“{texts[-1]}”"
 
 
 def build(lab):
@@ -135,7 +137,7 @@ def build(lab):
             top = ui.label().classes("yt-silly-mixtape-top")
             big = ui.label(WAITING).classes("yt-silly-mixtape-line").mark("mixtape-line")
             below = ui.label().classes("yt-silly-mixtape-next")
-    state: dict = {"key": None, "tape": None, "reels": (0, 0), "typed": None, "count": 0}
+    state: dict = {"key": None, "tape": None, "reels": (0, 0), "typed": None, "texts": []}
 
     def show(said: tuple[str, str, str], reels: tuple[int, int], spin: bool = False) -> None:
         for label, text in zip((top, big, below), said, strict=True):
@@ -154,12 +156,15 @@ def build(lab):
             typed = [m.id for m in lab.typed if m.role in ("me", "crew") and not m.flagged]
             if state["typed"] != (lab.match_id, typed):  # what `load` will find next time
                 state["typed"] = lab.match_id, typed
-                state["count"] = len(lab.own_lines(lab.match_id, MOST)) if typed else 0
-            mine = state["count"]
+                own = lab.own_lines(lab.match_id, MOST) if typed else []
+                state["texts"] = [o.text for o in own]
+            mine = state["texts"]
+            below.classes(add="yt-silly-mixtape-next--note")
             show(after(mine, place), (1, 1) if mine else (0, 0))
             return
         if state["key"] != (lab.match_id, place):
             state["key"] = lab.match_id, place
+            below.classes(remove="yt-silly-mixtape-next--note")
             state["tape"] = load(lab, place, status.started_at)
         tape, second = state["tape"], lab.now - status.started_at
         done = playing(tape, second)[0] if tape else 0
