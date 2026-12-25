@@ -1,11 +1,13 @@
 """Command line entry point: `python -m yaptracker` and the packaged YapTracker.exe."""
 
 import argparse
+import contextlib
 import json
 import logging
 import multiprocessing
 import multiprocessing.spawn
 import sys
+from datetime import datetime
 
 from yaptracker import __version__, logs
 
@@ -57,11 +59,16 @@ def main(argv: list[str] | None = None) -> None:
     logs.setup()  # also catches stdout/stderr: the windowed exe has no console
     from yaptracker import priority
 
-    # The game goes first (#187): below normal priority for every process of ours. The child
-    # processes (the window, the chat reader's OCR) also run in Windows' efficiency mode; in
-    # the exe a child starts right here and never gets past freeze_support().
+    # The game goes first (#187): below normal priority for the main process, further down.
+    # In the exe a child process (the window, the chat reader's OCR) starts right here and never
+    # gets past freeze_support(). Neither is lowered here: the OCR's lowers itself when it
+    # serves (ocr/child.py), and the window's starts at normal priority and is lowered by the
+    # main process once its page is up (#896, priority.window). Telling the two apart here
+    # would go by a variable the main process sets only while it starts the OCR's (a window
+    # started in that moment would lower itself for good).
     if multiprocessing.spawn.is_forking(sys.argv):
-        priority.lower_process()
+        with contextlib.suppress(Exception):  # a line for its log, never in its way
+            print(f"{datetime.now():%Y-%m-%d %H:%M:%S} process starts at: {priority.own_state()}")
     multiprocessing.freeze_support()
     args = build_parser().parse_args(argv)  # --version ends here: instant
     # The main process is in efficiency mode only when it reads the chat itself (#563): with

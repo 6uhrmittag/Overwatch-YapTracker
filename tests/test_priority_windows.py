@@ -101,3 +101,50 @@ def test_main_brakes_switches_the_apps_class():
     finally:
         priority.lower_process()
         priority._main_braked = None
+
+
+def test_the_windows_process_is_set_from_outside_normal_then_lowered(caplog):
+    """#896: a child of a below-normal process is born below normal; the main process sets
+    the window's to normal while it starts and lowers it once its page has loaded."""
+    import logging
+    import subprocess
+
+    from yaptracker import priority
+
+    caplog.set_level(logging.INFO)
+    below = 0x4000  # born as the window's process was: below normal
+    child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)", "--type=x"],
+                             creationflags=below)  # fmt: skip
+    try:
+        assert priority.class_of(child.pid) == "below normal"
+        assert priority.command_line(child.pid).endswith("--type=x")  # as Windows keeps it
+        priority.window(child.pid, lowered=False)
+        assert priority.class_of(child.pid) == "normal"
+        priority.window(child.pid, lowered=True)
+        assert priority.class_of(child.pid) == "below normal"
+        assert priority.webviews(child.pid) == []  # the process list is read, none are its
+        assert "until its page is up" in caplog.text
+        assert "WebView2 (pid not found)" in caplog.text
+        priority.window(child.pid, lowered=False, quiet=True)
+        assert priority.class_of(child.pid) == "normal" and caplog.text.count("until its") == 1
+    finally:
+        child.kill()
+        child.wait()
+
+
+def test_a_process_says_its_own_priority_and_efficiency_mode():
+    from yaptracker import priority
+
+    priority.lower_process()
+    assert priority.own_state().startswith("priority below normal, efficiency mode ")
+
+
+def test_a_process_that_is_gone_is_only_a_warning(caplog):
+    import subprocess
+
+    from yaptracker import priority
+
+    child = subprocess.Popen([sys.executable, "-c", "pass"])
+    child.wait()
+    priority.window(child.pid, lowered=False)  # no exception
+    assert priority.class_of(0) is None
