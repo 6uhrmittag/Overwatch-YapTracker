@@ -72,7 +72,20 @@ def _check_ocr() -> bool:
     return True
 
 
+def _check_silly() -> bool:
+    """The built app finds the Silly Lab's modules (#902): they're imported by name at runtime,
+    so only the exe can prove PyInstaller took them along."""
+    from yaptracker import silly
+
+    found = [name for name in silly.modules() if not name.startswith("_")]
+    print(f"smoke test: silly lab: {len(found)} features found, {len(silly.features())} load")
+    return "_lab" in silly.modules() and len(silly.features()) == len(found)
+
+
 async def _close_window() -> None:
+    if not _check_silly():
+        print("smoke test: a Silly Lab module is missing or can't be loaded")
+        _give_up()
     if not await io_bound(_check_ocr):  # OCR blocks, so off the event loop like in the UI
         print("smoke test: OCR did not read the demo screenshot")
         _give_up()

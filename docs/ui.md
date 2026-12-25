@@ -124,7 +124,8 @@ Pill shape, 2 px ink-coloured border, uppercase 800 weight, hard shadow
 **no emoji anywhere in the UI** (they render inconsistently in WebView2): buttons, headings,
 stickers and the nav stay emoji-free. **Chat content is the exception** (Marv, 2026-11-24, #121):
 emoji inside what people said show, in Windows' own colour emoji font (`--yt-chat-font`),
-and an Overwatch icon YapTracker knows shows as its emoji (`glyphs.EMOJI`).
+and an Overwatch icon YapTracker knows shows as its emoji (`glyphs.EMOJI`). The other exception
+is the Silly Lab's own tiles (#901, below).
 
 ## Type
 
@@ -218,6 +219,24 @@ Short, warm, a little cheeky. Never mean about players, never blames the user.
 | Lookup, no match | Never met them. Want to add them? |
 | Notes saved | Saved (with check icon) |
 | Calibration hint | Be generous — a bit too big is fine. |
+
+## Silly Lab (Settings → Experimental, #901)
+
+Small experimental features, each one module in `src/yaptracker/silly/` with its own switch.
+How to write one: the docstring of `silly/__init__.py`.
+
+- **Off by default, off means off:** no timer, thread, network or CSS of its own.
+- **One lab area** in Live's right column, with its own scrollbar. The chat, the "Look who's
+  back!" strip and the layout never move, also with everything on.
+- **At a glance.** In a match: one big thing, no click needed. Longer things wait for the queue.
+- **Kaomoji and emoji are allowed inside the lab's tiles** (font `--yt-chat-font`), the second
+  exception to "no emoji" after chat content. Not in Settings, buttons or anywhere else.
+- Nothing moves while nothing happens: CSS `transform`/`opacity` once per event, never
+  `infinite`, none with `prefers-reduced-motion`. No sound. No Blizzard art.
+- **The six rules of #753 hold here:** never comment on a bad match, never count hate, never
+  guess how the user feels, the same after a win and a loss, never judge a player by itself,
+  never tell the user to change.
+- Titles may be silly. Hints stay plain and short, and an AI feature's hint says what is sent.
 
 ## Every UI PR
 
