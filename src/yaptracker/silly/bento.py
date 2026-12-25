@@ -101,6 +101,7 @@ def build(lab):
         box = pack(lab.messages, lab.now) if lab.in_match else []
         closed = lab.match_id is not None and not lab.in_match
         now = [(snack_of(s.hero), *words(s, lab.now), fade(lab.now - s.ts)) for s in box]
+        lab.sleep(not now, CLOSED if closed else EMPTY)
         if shown[0] == (closed, now):
             return
         shown[0] = (closed, now)

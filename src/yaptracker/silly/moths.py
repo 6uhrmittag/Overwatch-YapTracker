@@ -88,8 +88,10 @@ def build(lab):
     def tick():
         while leaving:
             leaving.pop().delete()
-        dark.set_text(dark_words(lab.match_id))  # sent only when it changed
+        why = dark_words(lab.match_id)
+        dark.set_text(why)  # sent only when it changed
         now = moths(lab.typed, lab.now)
+        lab.sleep(not now, why)
         if now.keys() == sitting.keys():
             return
         for gone in sitting.keys() - now.keys():

@@ -77,6 +77,7 @@ def build(lab):
 
     def tick():
         found = clock(lab.status, lab.now)
+        lab.sleep(found is None, WAITING)
         marks = stripes(lab.typed, found[1], lab.now) if found else ()
         if (found, marks) == shown[0]:
             return

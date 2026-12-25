@@ -91,6 +91,7 @@ def build(lab):
 
     def tick() -> None:
         over = lab.match_id is not None and not lab.in_match
+        lab.sleep(not over, WAITING)
         key = (lab.match_id, lab.status.mode) if over else None
         if key == shown[0]:
             return

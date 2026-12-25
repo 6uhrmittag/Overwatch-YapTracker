@@ -112,6 +112,7 @@ def build(lab):
             return
         seen[0] = key
         found = newest(lines, config.read_languages()) if lines else None
+        lab.sleep(found is None, shut)
         if (found, shut) != shown[0]:
             shown[0] = found, shut
             draw(found, shut)

@@ -79,6 +79,7 @@ def build(lab):
 
     def tick() -> None:
         found = find(lab.typed, lab.identity.me, lab.now)
+        lab.sleep(found is None, WAITING)
         # the question's age moves every 5 s: enough to see it get old
         age = int(max(0.0, lab.now - found.ts) // 5 * 5) if found and found.kind == "ask" else 0
         if shown[0] != (found, age):

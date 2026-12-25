@@ -124,8 +124,10 @@ def build(lab):
     def tick() -> None:
         status = lab.status if lab.match_id is not None else None
         if status is None or status.started_at is None:
+            lab.sleep(True, WAITING)
             draw_words([], WAITING)
             return
+        lab.sleep(False)
         day = days.day_of(status.started_at)  # an app left open over night isn't an evening
         # a better reading of your line is an event too
         mine = [(m.id, m.text) for m in lab.typed if m.role == "me" and not m.flagged]
