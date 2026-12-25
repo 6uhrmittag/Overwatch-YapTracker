@@ -8,7 +8,7 @@ import pytest
 from nicegui import ui
 from nicegui.testing import User, user_simulation
 
-from yaptracker import yapped, yapped_cards, yapped_share
+from yaptracker import game_lists, yapped, yapped_cards, yapped_share
 from yaptracker.ui import yapped_demo, yapped_reveal, yapped_show, yapped_slides
 from yaptracker.ui.yapped_people import Extras, Line
 
@@ -121,7 +121,8 @@ def test_hello_lonely_or_loved():
 def test_the_one_trick_is_roasted_and_a_wide_pool_praised():
     one = slide("main_hero")
     assert (one.big, one.count) == ("{n} % Lúcio.", 99)
-    assert "the other 54 heroes" in one.line  # the game lists' heroes, without yours
+    others = len(game_lists.lists()["heroes"]) - 1  # the game lists' heroes, without yours
+    assert f"the other {others} heroes" in one.line
     wide = slide("main_hero", top_hero_lines=400)
     assert (wide.big, wide.kicker, wide.count) == ("Lúcio", "Your top hero", None)
     assert wide.line.startswith("You also see other people. Healthy.")
