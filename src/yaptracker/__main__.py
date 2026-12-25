@@ -6,7 +6,6 @@ import json
 import logging
 import multiprocessing
 import multiprocessing.spawn
-import os
 import sys
 from datetime import datetime
 
@@ -60,17 +59,16 @@ def main(argv: list[str] | None = None) -> None:
     logs.setup()  # also catches stdout/stderr: the windowed exe has no console
     from yaptracker import priority
 
-    # The game goes first (#187): below normal priority for every process of ours. The child
-    # processes (the window, the chat reader's OCR) also run in Windows' efficiency mode; in
-    # the exe a child starts right here and never gets past freeze_support().
-    # Not the window's: it starts at normal priority and is lowered once its page has loaded,
-    # both by the main process (#896, priority.window).
+    # The game goes first (#187): below normal priority for the main process, further down.
+    # In the exe a child process (the window, the chat reader's OCR) starts right here and never
+    # gets past freeze_support(). Neither is lowered here: the OCR's lowers itself when it
+    # serves (ocr/child.py), and the window's starts at normal priority and is lowered by the
+    # main process once its page is up (#896, priority.window). Telling the two apart here
+    # would go by a variable the main process sets only while it starts the OCR's (a window
+    # started in that moment would lower itself for good).
     if multiprocessing.spawn.is_forking(sys.argv):
-        if os.environ.get("YAPTRACKER_OCR_CHILD"):
-            priority.lower_process()
-        else:
-            with contextlib.suppress(Exception):  # a line for its log, never in its way
-                print(f"{datetime.now():%Y-%m-%d %H:%M:%S} window process: {priority.own_state()}")
+        with contextlib.suppress(Exception):  # a line for its log, never in its way
+            print(f"{datetime.now():%Y-%m-%d %H:%M:%S} process starts at: {priority.own_state()}")
     multiprocessing.freeze_support()
     args = build_parser().parse_args(argv)  # --version ends here: instant
     # The main process is in efficiency mode only when it reads the chat itself (#563): with

@@ -113,17 +113,20 @@ def test_the_windows_process_is_set_from_outside_normal_then_lowered(caplog):
 
     caplog.set_level(logging.INFO)
     below = 0x4000  # born as the window's process was: below normal
-    child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"],
+    child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)", "--type=x"],
                              creationflags=below)  # fmt: skip
     try:
         assert priority.class_of(child.pid) == "below normal"
+        assert priority.command_line(child.pid).endswith("--type=x")  # as Windows keeps it
         priority.window(child.pid, lowered=False)
         assert priority.class_of(child.pid) == "normal"
         priority.window(child.pid, lowered=True)
         assert priority.class_of(child.pid) == "below normal"
         assert priority.webviews(child.pid) == []  # the process list is read, none are its
-        assert "until its page has loaded" in caplog.text
+        assert "until its page is up" in caplog.text
         assert "WebView2 (pid not found)" in caplog.text
+        priority.window(child.pid, lowered=False, quiet=True)
+        assert priority.class_of(child.pid) == "normal" and caplog.text.count("until its") == 1
     finally:
         child.kill()
         child.wait()

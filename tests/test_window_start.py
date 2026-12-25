@@ -71,17 +71,32 @@ class World:
         self.made, self.told, self.always_alive = [], [], True
         self.closed = []  # (message, when) of those closed again
         self.extra_loads, self.up_at, self.asked = 0, 0.0, []
-        self.priorities = []  # (pid, lowered, when)
+        self.priorities = []  # (pid, lowered, when), without the quiet looking-after
+        self.earlier, self.tended, self.connects_after = [], [], 2.0
         self.window = Window(self.make, self.loads, server_up=lambda: self.now >= self.up_at,
                              tell=self.tell, memory=lambda: self.memory,
                              own_log=lambda: "WebView2 said no", clock=lambda: self.now,
                              vitals=self.vitals,
-                             lowered=lambda pid, yes: self.priorities.append((pid, yes, self.now)),
+                             lowered=self.lowered, ready=self.connects,
                              wait=self.wait)  # fmt: skip
 
     def tell(self, text):
         self.told.append(text)
         return lambda: self.closed.append((text, self.now))
+
+    def lowered(self, pid, yes, earlier=(), quiet=False):
+        if quiet:
+            self.tended.append((pid, yes, self.now))
+        else:
+            self.priorities.append((pid, yes, self.now))
+            self.earlier.append(earlier)
+
+    def connects(self):
+        """Pages that are up: asked for `connects_after` seconds ago (None: never)."""
+        if self.connects_after is None:
+            return 0
+        return sum(p.loaded() and p.age() >= p.loads_at + self.connects_after
+                   for p in self.made)  # fmt: skip
 
     def vitals(self, pid=None):
         if pid is None or not self.cpu_known:
@@ -500,11 +515,17 @@ def test_a_second_start_reaches_the_running_one():
         thread.join(10)
 
 
-def test_the_window_runs_at_normal_priority_until_its_page_has_loaded():
-    """#896: at below normal a start on a PC at 100 % CPU took six minutes."""
+def test_the_window_runs_at_normal_priority_until_its_page_is_up():
+    """#896: at below normal a start on a PC at 100 % CPU took six minutes. Up is not asked
+    for: the rest of the load (files, the connection, the first picture) needs the CPU too."""
     world = World({"loads_at": 40, "dies_at": 300, "code": 0})
+    world.connects_after = 20.0
     world.run()
-    assert world.priorities == [(100, False, 0.0), (100, True, pytest.approx(40, abs=1))]
+    assert world.priorities == [(100, False, 0.0), (100, True, pytest.approx(60, abs=1))]
+    looked_after = [when for _, _, when in world.tended]
+    assert all(not yes for _, yes, _ in world.tended)  # its new WebView2 processes, as they come
+    assert looked_after[0] == pytest.approx(5, abs=1) and looked_after[-1] < 60
+    assert len(looked_after) == pytest.approx(11, abs=1)
 
 
 def test_every_try_starts_at_normal_priority_and_only_the_one_that_opens_is_lowered():
@@ -512,18 +533,26 @@ def test_every_try_starts_at_normal_priority_and_only_the_one_that_opens_is_lowe
     world.run()
     assert [(pid, yes) for pid, yes, _ in world.priorities] == [
         (100, False), (101, False), (101, True)]  # fmt: skip
+    assert world.earlier[-1] == (100,)  # its WebView2 browser may serve the second try
 
 
 def test_a_window_that_comes_late_is_lowered_then_and_not_before():
     world = World({}, {"loads_at": 200, "dies_at": 400, "code": 0})
     world.run()
-    assert world.priorities[-1] == (101, True, pytest.approx(200 + 120, abs=2))
+    assert world.priorities[-1] == (101, True, pytest.approx(200 + 120 + 2, abs=2))
     assert [yes for _, yes, _ in world.priorities] == [False, False, True]
+
+
+def test_a_page_that_never_connects_is_taken_as_up_after_two_minutes():
+    world = World({"loads_at": 10, "dies_at": 400, "code": 0})
+    world.connects_after = None
+    world.run()
+    assert world.priorities[-1] == (100, True, pytest.approx(130, abs=1))
 
 
 def test_a_priority_that_cant_be_set_never_stops_the_window(caplog):
     world = World({"loads_at": 3, "dies_at": 30, "code": 0})
-    world.window._lowered = lambda pid, yes: 1 / 0
+    world.window._lowered = lambda *args: 1 / 0
     assert world.run().state == "closed"
     assert "couldn't set its process's priority" in caplog.text
 

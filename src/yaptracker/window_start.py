@@ -35,6 +35,8 @@ BUSY = 90.0  # percent of all cores
 STEP_CPU_S = 0.05  # this much more CPU time is getting somewhere (three ticks of Windows' clock)
 LOOK_S = 5.0  # how often CPU time is looked at (a walk through the process list)
 POLL_S = 0.5
+UP_S = 120.0  # a page asked for is taken as up after this, connected or not
+TEND_S = 5.0  # how often a starting window's new WebView2 processes are looked after (#896)
 TRIES = 2
 LOW_COMMIT = 3 * 2**30  # 2026-12-22: 1-2 GB left of 93
 _GB = 2**30
@@ -245,9 +247,11 @@ class Window:
 
     `make(asked)` builds a new, unstarted process; `loads` counts how often the page was asked for
     (WebView2 works); `server_up` says when the window can ask at all; `on_screen` whether
-    Windows has the window; `lowered(pid, yes)` sets the process's priority
-    (#896): normal while it starts, the game first once its page has loaded. `vitals(pid)` says
-    how the process is doing (#897). `wait` and `clock` are seconds, for tests."""
+    Windows has the window; `lowered(pid, yes, earlier, quiet)` sets the process's
+    priority (#896): normal while it starts, the game first once its page is up, which is when
+    `ready` (a count like `loads`: the page connected) has grown; without it, when it loaded.
+    `vitals(pid)` says how the process is doing (#897). `wait` and `clock` are seconds, for
+    tests."""
 
     def __init__(
         self,
@@ -259,7 +263,8 @@ class Window:
         tell: Callable[[str], Callable[[], None] | None] | None = say,
         to_front: Callable[[], object] | None = None,
         memory: Callable[[], Memory | None] = memory,
-        lowered: Callable[[int, bool], None] = priority.window,
+        lowered: Callable[..., None] = priority.window,
+        ready: Callable[[], int] | None = None,
         vitals: Callable[[int | None], Vitals] | None = None,
         own_log: Callable[[], str] = own_log,
         clock: Callable[[], float] = time.monotonic,
@@ -268,7 +273,9 @@ class Window:
         self._make, self._loads, self._on_screen = make, loads, on_screen
         self._server_up = server_up
         self._tell, self._memory, self._own_log = tell, memory, own_log
-        self._to_front, self._lowered = to_front, lowered
+        self._to_front, self._lowered, self._ready = to_front, lowered, ready or loads
+        self._pids: list[int] = []  # of every process started
+        self._ready_before = 0
         self.asked = False  # the try under way was asked for by opening YapTracker again
         self._vitals, self._clock = vitals or Looks(), clock
         self._progress: _Progress | None = None  # of the last process that started
@@ -351,7 +358,7 @@ class Window:
             self.state = "opening"
             log.info("window: starting its process (try %d of %d); free: %s", n, tries,
                      self._free())  # fmt: skip
-            self._before = self._loads()
+            self._before, self._ready_before = self._loads(), self._ready()
             process = None
             try:
                 process = self._make(self.asked)
@@ -362,6 +369,7 @@ class Window:
             else:
                 self._process = process
                 log.info("window: process started (pid %s)", process.pid)
+                self._pids.append(process.pid)
                 self._priority(process, lowered=False)
                 found = self._watch(process)
             if found in ("open", "closed", "stopped"):
@@ -389,9 +397,8 @@ class Window:
         if close is not None:
             self._said.append(close)
 
-    def _opened(self, process) -> None:
-        """The page is there: the game first again (#896), and what was said is taken back."""
-        self._priority(process, lowered=True)
+    def _opened(self) -> None:
+        """The window is there: what was said about it not coming is taken back (#898)."""
         said, self._said = self._said, []
         for close in said:
             try:
@@ -409,11 +416,12 @@ class Window:
                  process.pid, process.exitcode, self._quitting)  # fmt: skip
         return True
 
-    def _priority(self, process, lowered: bool) -> None:
-        """Normal while the window starts, the game first once its page is there (#896)."""
+    def _priority(self, process, lowered: bool, quiet: bool = False) -> None:
+        """Normal while the window starts, the game first once its page is up (#896)."""
         try:
             if process is not None and process.pid is not None and process.is_alive():
-                self._lowered(process.pid, lowered)
+                earlier = tuple(pid for pid in self._pids if pid != process.pid)
+                self._lowered(process.pid, lowered, earlier, quiet)
         except Exception:  # never in the window's way
             log.exception("window: couldn't set its process's priority")
 
@@ -428,20 +436,23 @@ class Window:
         it ended, or it is stuck. Alive and getting somewhere, it is left to open, however long
         that takes (#897). The clock runs from when the server is up: the window waits for it,
         and a slow start of the app (a migration, a full disk) isn't the window's fault."""
-        started = up = self._clock()
+        started = up = tended = self._clock()
         self._progress = progress = _Progress(self._vitals, process.pid, started)
         waited_for_server = seen = python_up = False
         said = 0  # minutes it was said to be slow
         while not self._stop.is_set():
             now = self._clock()
             took = now - started
+            if now - tended >= TEND_S:  # its WebView2 processes come one by one (#896)
+                tended = now
+                self._priority(process, lowered=False, quiet=True)
             if not self._server_up():
                 waited_for_server, up = True, now
                 progress.step(now)
             if self._loads() > self._before:
                 self.state = "open"
                 log.info("window: page loaded after %.1f s (pid %s)", took, process.pid)
-                self._opened(process)
+                self._opened()
                 return "open"
             if not process.is_alive():
                 if process.exitcode == 0:  # opened and closed faster than we look
@@ -493,7 +504,7 @@ class Window:
                 self.state = "open"
                 log.warning("window: opened after all, %.0f s after the start",
                             self._clock() - self._began)  # fmt: skip
-                self._opened(self._process)
+                self._opened()
                 return "open"
             if process is not None and not process.is_alive():
                 if process.exitcode == 0:
@@ -530,7 +541,18 @@ class Window:
 
     def _until_closed(self) -> str:
         process = self._process
+        # The page was asked for; up, it is once it has connected (#896). One that never
+        # does isn't waited for all evening.
+        opened = tended = self._clock()
+        lowered = False
         while process.is_alive() and not self._stop.is_set():
+            now = self._clock()
+            if not lowered and (self._ready() > self._ready_before or now - opened >= UP_S):
+                lowered = True
+                self._priority(process, lowered=True)
+            elif not lowered and now - tended >= TEND_S:
+                tended = now
+                self._priority(process, lowered=False, quiet=True)
             self._wait(POLL_S)
         if self._stop.is_set():
             return "stopped"
