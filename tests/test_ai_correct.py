@@ -111,6 +111,17 @@ def test_each_trigger():
     assert triggers("good game", edited_speakers={"pip"}) == {"speaker edited lately"}
 
 
+@pytest.mark.parametrize("text", ["(*", "*__*", "(I)", "()l", "^^", "(╯°□°)╯︵ ┻━┻", "◇ :)"])
+def test_a_kaomoji_is_mostly_symbols_and_never_sent_for_being_short(text):
+    assert ai_correct.mostly_symbols(text)
+    assert "very short" not in triggers(text)
+
+
+@pytest.mark.parametrize("text", ["ok", "gg", "xD", ":3", "T_T", "gg :)", "Thanks! ◇", "◇", "42"])
+def test_words_with_an_emoticon_arent_mostly_symbols(text):
+    assert not ai_correct.mostly_symbols(text)
+
+
 def test_system_lines_arent_short_or_german():
     assert triggers("You endorsed Jörg!", speaker=None, channel="system") == set()
 
@@ -225,6 +236,33 @@ def test_the_same_reading_changes_nothing(tmp_path):
     w = worker(tmp_path, store, "[Pip]: hello there")
     w.handle(ai_correct.Waiting(mid, 100.0, frozenset({"very short"}), 0.0))
     assert store.message(mid).ai_corrected_at is None and w.corrected == 0
+    store.close()
+
+
+@pytest.mark.parametrize(("channel", "ocr", "ai"), [
+    ("match", "(*", "(*_^)"), ("group", "(I)", "(╯°□°)╯︵ ┻━┻"), ("team", "*__*", "*_*")])  # fmt: skip
+def test_a_kaomoji_keeps_ocrs_text_but_a_misread_name_is_still_fixed(tmp_path, caplog, channel,
+                                                                      ocr, ai):  # fmt: skip
+    """The AI made "(*_^)" of an OCR "(*" (#887): for a line of symbols OCR's text stays."""
+    store, mid = stored(tmp_path, text=ocr, speaker="Plp")
+    store.update_message(mid, channel=channel, text=ocr, speaker_raw="Plp")
+    w = worker(tmp_path, store, f"[Pip]: {ai}", player=store.add_player("Pip", 50.0))
+    with caplog.at_level("INFO", logger="yaptracker.ai_correct"):
+        w.handle(ai_correct.Waiting(mid, 100.0, frozenset({"name near-miss"}), 0.0))
+    m = store.message(mid)
+    assert (m.speaker_raw, m.text, m.channel) == ("Pip", ocr, channel)
+    # (the table flip is already refused before that, as a reading that lost OCR's end)
+    why = "symbols" if ocr != "(I)" else ""
+    assert f"line {mid} keeps OCR's text ({why}" in caplog.text and w.refused == 1
+    store.close()
+
+
+def test_a_kaomoji_with_the_right_name_is_left_alone(tmp_path):
+    store, mid = stored(tmp_path, text="(*", speaker="Pip")
+    w = worker(tmp_path, store, "[Pip]: (*_^)")
+    w.handle(ai_correct.Waiting(mid, 100.0, frozenset({"readings disagree"}), 0.0))
+    m = store.message(mid)
+    assert m.text == "(*" and m.ai_corrected_at is None and w.corrected == 0
     store.close()
 
 

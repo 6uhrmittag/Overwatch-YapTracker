@@ -200,8 +200,8 @@ def triggers(text: str, speaker: str | None, channel: str, *, readings_disagree:
     if channel != "system":
         if _UMLAUT.search(text) or looks_german(text):
             why.add("German")
-        if len(text.strip()) <= SHORT:
-            why.add("very short")
+        if len(text.strip()) <= SHORT and not mostly_symbols(text):
+            why.add("very short")  # (a short kaomoji keeps OCR's text anyway, #887)
     if wrapped:
         why.add("wrapped")
     return why
@@ -216,6 +216,14 @@ _REPEAT = re.compile(r"(.)\1+")
 _LONG_RUN = re.compile(r"(.)\1\1")  # "nooooo", "funnn": letters repeated on purpose
 _NAMED_ICON = re.compile(r"\[icon:[a-z0-9-]+\]")  # as glyphs: a "◇" icons.py knew (#121)
 _SECOND_SPEAKER = re.compile(r"\[[^\[\]]{0,30}\]\s*[:：]")  # "[Name]:" inside a text
+
+
+def mostly_symbols(text: str) -> bool:
+    """More marks than letters and digits: a kaomoji or an emoticon ("(*", "*__*", "(I)" for a
+    table flip), icons not counted (#887). The AI can't know what such a line says: it made
+    "(*_^)" of an OCR "(*". OCR's text stays, and the line's picture shows what was typed."""
+    shown = [ch for ch in glyphs.unnamed(text).replace(GLYPH, "") if not ch.isspace()]
+    return 2 * sum(ch.isalnum() for ch in shown) < len(shown)
 
 
 def two_lines(text: str) -> bool:
@@ -605,6 +613,11 @@ class Worker:
         for part, why in found.refused:
             self._refuse(message.id, part, why)
         speaker, text = found.speaker, found.text
+        if (mostly_symbols(message.text) and glyphs.unnamed(text) != glyphs.unnamed(message.text)
+                and glyphs.unnamed(text).replace(GLYPH, "").strip()):  # fmt: skip
+            # never a made-up kaomoji (#887); an icon OCR read as a mark is still named
+            self._refuse(message.id, "text", "symbols")
+            text = message.text
         if (speaker, glyphs.unnamed(text)) == (message.speaker_raw, glyphs.unnamed(message.text)):
             return  # the AI read what OCR read: nothing to change
         if self._repeats(message, speaker, text):
