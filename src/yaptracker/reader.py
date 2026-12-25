@@ -194,7 +194,9 @@ class ChatReader:
         self._last_live = -math.inf  # monotonic time of the last live read's start
         self._kept_cost = PER_PICTURE_S  # how long one kept read takes, about (#597)
         self._stored: dict[int, int] = {}  # yap id -> chat_messages id
-        self._waiting: dict[int, tuple[Yap, int | None]] = {}  # weak, not stored yet: its match
+        # Weak lines not stored yet (#887), by yap id: [the line, its match, the stream it was
+        # read in, counted as given up]. Gone when its stream no longer knows the line.
+        self._waiting: dict[int, list] = {}
         # yap id -> the text its kept picture shows (#685): the AI only gets a line whose
         # picture is of the stored reading, not of a cut one read before it
         self._pictured: dict[int, str] = {}
@@ -513,8 +515,9 @@ class ChatReader:
         after = kept is not None and kept.mode == AFTER
         matches = {yap.id: previous if yap.id in old else current for yap in new}
         matches |= {yap.id: match_id for yap, match_id in adopted}  # seen twice (#602)
-        stored_now = self._store_new(new + [yap for yap, _ in adopted], matches, dedup, ts,
-                                     image, after)  # fmt: skip
+        stored_now = self._store_new(new + [yap for yap, _ in adopted], matches,
+                                     {yap.id for yap, _ in adopted}, dedup, ts, image,
+                                     after)  # fmt: skip
         for yap in improved:
             if yap.id in self._stored:
                 self._reopen(self._stored[yap.id], yap)
@@ -545,29 +548,31 @@ class ChatReader:
             side_work.failed("saving a debug sample", error)
         return stored_now
 
-    def _store_new(self, new: list[Yap], matches: dict[int, int | None], dedup: Dedup,
-                   ts: float, image: np.ndarray, after: bool) -> list[Yap]:  # fmt: skip
+    def _store_new(
+        self, new: list[Yap], matches: dict[int, int | None], adopted: set[int], dedup: Dedup,
+        ts: float, image: np.ndarray, after: bool,
+    ) -> list[Yap]:  # fmt: skip
         """This read's new lines into the database, each into its match; returns the ones
-        stored. A weak reading by a name nobody here has waits for a better one (#887)."""
+        stored. A weak reading by a name nobody here has waits for a better one (#887): it is
+        stored whenever its stream shows it again read well, or once its speaker has spoken."""
         stored = []
-        adopted = set(matches) - {yap.id for yap in new if yap.after is not None}
         for yap in new:
             match_id = matches[yap.id]
-            if yap.after in self._stored and yap.id not in adopted:
+            if yap.id not in adopted and yap.after in self._stored:
                 # missed earlier, read between two lines (#423)
                 above = self._store.message(self._stored[yap.after])
                 match_id = above.match_id if above is not None else match_id
             if self._stranger(yap.best, match_id, ts):
-                self._waiting[yap.id] = (yap, match_id)
+                self._waiting[yap.id] = [yap, match_id, dedup, False]
                 continue
             self._store_line(yap, match_id, ts, image, after)
             stored.append(yap)
-        for yap in dedup.on_screen():  # read better now, or its speaker has spoken since
+        for yap in dedup.on_screen():
             if yap.id in self._waiting and not self._stranger(yap.best, self._waiting[yap.id][1],
                                                               ts):  # fmt: skip
                 self._store_line(yap, self._waiting.pop(yap.id)[1], ts, image, after)
                 stored.append(yap)
-        self._give_up(ts, {yap.id for yap in dedup.on_screen()})
+        self._give_up(ts, dedup)
         return stored
 
     def _store_line(self, yap: Yap, match_id: int | None, ts: float, image: np.ndarray,
@@ -596,14 +601,22 @@ class ChatReader:
         names = {m.speaker_raw for m in lines if m.speaker_raw and m.channel != "system"}
         return not any(_same_speaker(line.speaker, name) for name in names)
 
-    def _give_up(self, ts: float, on_screen: set[int]) -> None:
-        """Weak lines that got no better reading while they were on screen: counted in the
-        evening's line as seen but not stored, with what was read."""
-        gone = [yap for yap, _ in self._waiting.values()
-                if yap.id not in on_screen and ts - yap.first_seen > HELD_S]  # fmt: skip
-        gone += [yap for yap, _ in list(self._waiting.values())[:-HELD_KEPT] if yap not in gone]
-        for yap in gone:
-            del self._waiting[yap.id]
+    def _give_up(self, ts: float, dedup: Dedup) -> None:
+        """Weak lines of this stream that got no better reading while they were on screen:
+        counted once in the evening's line as seen but not stored, with what was read. They
+        keep waiting as long as the stream knows them: the opened chat may show one again."""
+        on_screen = {yap.id for yap in dedup.on_screen()}
+        known = {yap.id for yap in dedup.recent}
+        gone = []
+        for waiting in [w for w in self._waiting.values() if w[2] is dedup]:
+            yap, counted = waiting[0], waiting[3]
+            if not counted and yap.id not in on_screen and ts - yap.first_seen > HELD_S:
+                waiting[3] = True
+                gone.append(yap)
+            if yap.id not in known:
+                del self._waiting[yap.id]
+        for old in list(self._waiting)[:-HELD_KEPT]:  # a stream that ended with lines waiting
+            del self._waiting[old]
         if gone:
             log.info("chat reading: %d line(s) seen but not stored (a weak reading by a name "
                      "nobody here has): %s", len(gone),
@@ -741,10 +754,14 @@ class ChatReader:
         _, lines = self._lines(kept.image, self._read_kept(kept.image, BEST))
         new, improved = tidy.dedup.update(kept.ts, lines)
         stored = self._store.match_lines(kept.match_id) if new else []
-        for yap in new:
+        again = [yap for yap in tidy.dedup.on_screen() if yap.id in tidy.weak]
+        stored = self._store.match_lines(kept.match_id) if again and not new else stored
+        for yap in new + again:
             placed = tidy.place(yap, stored)
             if placed is None and self._stranger(yap.best, kept.match_id, kept.ts):
-                continue  # a weak reading by a name nobody in the match has (#887)
+                tidy.weak[yap.id] = yap  # a weak reading by a name nobody in the match has
+                continue  # (#887): put in when a later frame reads it better
+            tidy.weak.pop(yap.id, None)
             if placed is None:  # the light reader missed it: in at its real time
                 player = self._link(yap)
                 tidy.links[yap.id] = message_id = self._store.add_message(

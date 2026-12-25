@@ -235,3 +235,25 @@ def test_match_139_read_light_then_tidied_up_is_the_best_transcript(store):
         reader.tidy_frame(kept)
     tidied = Counter((m.speaker_raw, m.text) for m in store.messages(tracker.match_id))
     assert tidied == best_only
+
+
+def test_a_missed_line_first_read_weakly_goes_in_when_a_later_frame_reads_it_well(store):
+    """#887: a weak reading by a name nobody in the match has isn't put in; the same line read
+    well a frame later is. Read weakly only, it stays out."""
+    first, second = (np.zeros((100, 400, 3), np.uint8) for _ in range(2))
+    hello, flip = line("[Pip]: hello there", 10), "[Tl]: Wuoowqeppl"
+    best = {id(first): [hello, OcrLine("[mossyfox]: gg wp all", 0.65, Region(64, 40, 400, 24)),
+                        OcrLine(flip, 0.66, Region(64, 70, 400, 24))],
+            id(second): [hello, line("[mossyfox]: gg wp all", 40),
+                         OcrLine(flip, 0.68, Region(64, 70, 400, 24))]}  # fmt: skip
+    tracker, clock = match(store), [T0 + 5]
+    reader = reader_for(store, tracker, best, clock)
+    reader.read_frame(T0 + 5, first)  # the light reader: Pip's line only, the flip too weak
+    assert [m.speaker_raw for m in store.messages(tracker.match_id)] == ["Pip"]
+    for image in (first, second):
+        reader.keep_for_tidy(image)
+        clock[0] += 1
+    while len(reader.tidy_frames):
+        reader.tidy_frame(reader.tidy_frames.pop())
+    assert [(m.speaker_raw, m.text) for m in store.messages(tracker.match_id)] == [
+        ("Pip", "hello there"), ("mossyfox", "gg wp all")]  # fmt: skip

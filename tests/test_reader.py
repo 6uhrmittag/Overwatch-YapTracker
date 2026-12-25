@@ -841,3 +841,14 @@ def test_a_weak_line_is_stored_once_it_is_read_better(store, caplog):
     (message,) = store.messages(tracker.match_id)
     assert (message.speaker_raw, message.ts) == ("Cy", 1000.0)
     assert "seen but not stored" not in caplog.text
+
+
+def test_a_line_given_up_is_still_stored_when_the_opened_chat_shows_it_read_well(store, caplog):
+    """Review: counted as not stored, it was never stored however well it read later."""
+    hello = line("[Pickle]: hello there", 10)
+    weak, good = (line("[Cy]: gg wp all", 50, confidence=c) for c in (0.65, 0.97))
+    prompt = line("[Match]", 120)
+    frames = [(0, [hello, weak]), (30, []), (40, [hello, good, prompt])]
+    stored, tracker = weak_reader(store, frames, caplog)
+    assert stored == [["hello there"], [], ["gg wp all"]]
+    assert [m.speaker_raw for m in store.messages(tracker.match_id)] == ["Pickle", "Cy"]
