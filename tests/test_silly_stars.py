@@ -45,8 +45,13 @@ async def test_the_same_sky_after_a_victory_and_a_defeat(rig, monkeypatch, outco
     for before in ("King's Row", "Ilios", "KING'S ROW", None):
         rig.start(before)
         rig.end(outcome)
+    rig.start("King's Row")  # nobody typed and it has no result: not a match, not a star
+    rig.end(None)
+    rig.start()
+    rig.end(outcome)
+    rig.tracker.match_map = None
     async with rig.live("stars") as user:
-        await small(user, "4 matches. a map joins its stars.")  # the last one had no map
+        await small(user, "5 matches. a map joins its stars.")  # the last one had no map
         rig.start("King's Row")
         await small(user, "King's Row · 3 stars, one per match")
         await user.should_see(stars.constellation("King's Row"))

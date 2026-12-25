@@ -1,5 +1,5 @@
 """Star map (#944): every match is a star, and the map of this match lights up as a constellation
-with a silly name of its own. Results are never read."""
+with a silly name of its own. Results are never shown."""
 
 from collections.abc import Sequence
 from math import dist
@@ -13,6 +13,10 @@ from yaptracker.ui.components import count, place_name
 
 NEWEST = 2000  # matches that are read and drawn: years of evenings
 BRIGHT = 24  # joined at most: more is a net, not a constellation
+PLAYED = (  # as everywhere in the app (#270): a match with neither a line nor a result is hidden
+    "SELECT id, map FROM matches WHERE outcome IS NOT NULL OR EXISTS "
+    "(SELECT 1 FROM live_messages l WHERE l.match_id = matches.id) ORDER BY id DESC LIMIT ?"
+)
 WIDTH, HEIGHT, EDGE = 360, 92, 9
 EMPTY = "no stars yet. every match lights one."
 MOODS = ("Sleepy", "Wobbly", "Damp", "Tiny", "Forgotten", "Polite", "Crunchy", "Suspicious",
@@ -94,7 +98,7 @@ def build(lab):
         if (lab.match_id, on) == drawn[0]:
             return
         drawn[0] = lab.match_id, on
-        rows = lab.read("SELECT id, map FROM matches ORDER BY id DESC LIMIT ?", (NEWEST,))
+        rows = lab.read(PLAYED, (NEWEST,))
         rows = [(i, key(m)) for i, m in rows if i != lab.match_id]
         here = [i for i, m in rows if on and m == key(on)]
         others = [i for i, m in rows if not on or m != key(on)]
