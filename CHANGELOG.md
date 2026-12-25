@@ -4,6 +4,9 @@ What changed in YapTracker, newest first, in plain words. Every merge is a pre-r
 
 ## v1.4: on the way to v1.4.0
 
+### 2026-12-26 · Silly Lab: the newest tiles sleep too (#962)
+- Your ghost, the star map, the mixtape, the switchboard, the radio and the first-word star lie down too while they have nothing to say.
+
 ### 2026-12-26 · Faces and names open quicker (#960)
 - A familiar face, a click on a name, a sticker and a profile come up faster when you've met a lot of people.
 
