@@ -1,4 +1,4 @@
-"""Switchboard (#940): who is talking with whom, as cables between telephone jacks. Nobody says
+"""Switchboard (#940): who is talking with whom, as cables between telephone jacks. Chat never says
 whom a line is for, so there are two plain rules: it has the other one's name in it, or it comes
 within 40 s after the other one's line in the same channel. In the queue: the busiest pairs."""
 
@@ -8,6 +8,8 @@ from dataclasses import dataclass
 
 from nicegui import ui
 
+from yaptracker import identity
+from yaptracker.parser import UNREADABLE
 from yaptracker.silly import Feature
 
 ANSWER_S = 40.0
@@ -39,20 +41,23 @@ def person(message) -> object:
 def calls(typed, me=()) -> tuple[list[Call], dict]:
     """Every call, oldest first, and everybody's name. `me`: your own names."""
     lines = [m for m in typed if not m.flagged and m.speaker_raw]
-    names = {person(m): m.speaker_raw for m in lines}
-    spoken = [(YOU, n) for n in me] + [(who, n) for who, n in names.items() if who != YOU]
+    names = {person(m): m.speaker_raw for m in lines if m.speaker_raw != UNREADABLE}
+    spoken = [(YOU, identity.clean(n)) for n in me]
+    spoken += [(who, n) for who, n in names.items() if who != YOU]
     called = [(who, re.compile(rf"(?<!\w){re.escape(n)}(?!\w)", re.IGNORECASE))
               for who, n in spoken if len(n) > 2]  # fmt: skip
     names[YOU] = "you"
     found, last = [], {}
     for m in lines:
         who, before = person(m), last.get(m.channel)
+        last[m.channel] = m
+        if m.speaker_raw == UNREADABLE:  # could be anybody: no call to them, nor past them
+            continue
         other = next((o for o, name in called if o != who and name.search(m.text or "")), None)
         if other is None and before and m.ts - before.ts <= ANSWER_S:
             other = person(before)
-        if other is not None and other != who:
+        if other in names and other != who:
             found.append(Call(frozenset((who, other)), m.id, m.ts, m.channel))
-        last[m.channel] = m
     return found, names
 
 

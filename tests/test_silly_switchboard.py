@@ -5,6 +5,7 @@ import re
 import pytest
 
 from silly_rig import DUO, ME
+from yaptracker import config
 from yaptracker.silly import switchboard as sb
 
 A, B, C = "tortillaTank", "Bapricot", "gremlin.exe"
@@ -45,6 +46,21 @@ def test_callouts_system_and_flagged_lines_make_no_call(rig):
     assert pairs(rig) == []
     rig.say(DUO, "hi", ago=20)
     assert pairs(rig) == [{A, DUO}]
+
+
+def test_a_name_that_could_not_be_read_is_nobody(rig):
+    rig.start()
+    rig.say(A, "why is there a well", ago=40)
+    rig.say("?", "for the frogs", ago=35)
+    rig.say(B, "obviously?", ago=30)
+    assert pairs(rig) == []
+
+
+def test_your_name_is_saved_with_its_number(rig):
+    config.save_identity([f"{ME}#2718"], [DUO])
+    rig.start()
+    rig.say(A, f"{ME}, look up", ago=20)
+    assert pairs(rig) == [{A, "you"}]
 
 
 def call(n: int, *who, ts=0.0) -> sb.Call:
