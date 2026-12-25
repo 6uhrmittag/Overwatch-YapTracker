@@ -415,6 +415,7 @@ def export_all(
                             "messages": records,
                         }
                     )
+                    counts["yaps"] += sum(m.is_yap for m in said)  # as in the day files (#765)
                     done += len(said)
                     if progress:
                         progress(done, total)
@@ -425,7 +426,6 @@ def export_all(
                     "matches": played,
                 }
                 counts["matches"] += len(played)
-                counts["yaps"] += sum(len(m["messages"]) for m in played)
                 yield session
 
         if anonymize:

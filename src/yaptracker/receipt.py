@@ -51,10 +51,6 @@ class Row:
     indent: bool = False
 
 
-def _typed(message) -> bool:
-    return message.hero is None and message.channel != "system"
-
-
 def _hello(message) -> bool:
     return (message.hero is not None and message.channel != "system" and message.role == "me"
             and message.text.startswith(HELLO))  # fmt: skip
@@ -63,7 +59,7 @@ def _hello(message) -> bool:
 def tally(matches: Sequence, messages: Sequence) -> Tally:
     """The evening's numbers from its matches and their lines. A match without a result (or a
     draw) is in the match count only."""
-    typed = [m for m in messages if _typed(m)]
+    typed = [m for m in messages if m.is_yap]
     mine = [m for m in typed if m.role == "me"]
     return Tally(
         matches=len(matches),
