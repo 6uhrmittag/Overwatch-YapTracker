@@ -57,11 +57,11 @@ def test_it_is_in_half_minutes():
 
 
 def test_under_five_it_does_not_know():
-    assert tea.words([100] * 4, QP) == (tea.IDK, "Quick Play: I know 4 of the 5 gaps I need.")
+    assert tea.words([100] * 4, QP) == (tea.IDK, "Quick Play: I know 4 of the 5 waits I need.")
     assert tea.words([], None)[0] == tea.IDK
     big, small = tea.words([60, 170, 180, 190, 800], QP)
     assert big == "usually about 3 min"
-    assert small == "enough for 1 tea · from your last 5 gaps in Quick Play"
+    assert small == "enough for 1 tea\nyour last 5 Quick Play waits"
 
 
 def evening(rig, waits: int) -> None:
@@ -80,7 +80,7 @@ async def test_the_tile_says_the_same_after_a_victory_and_a_defeat(rig):
         for outcome in ("victory", "defeat"):
             rig.end(outcome, ago=0)
             await user.should_see("usually about 3 min", retries=40)
-            await user.should_see("from your last 5 gaps in Quick Play")
+            await user.should_see("your last 5 Quick Play waits")
             rig.start(ago=0)  # at once after the end: no gap of its own
             await user.should_see(tea.WAITING, retries=40)
 
@@ -91,4 +91,4 @@ async def test_the_tile_without_enough_gaps(rig):
     rig.end("defeat")
     async with rig.live("tea") as user:
         await user.should_see(tea.IDK, retries=40)
-        await user.should_see("I know 2 of the 5 gaps I need")
+        await user.should_see("I know 2 of the 5 waits I need")

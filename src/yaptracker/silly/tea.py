@@ -60,10 +60,10 @@ def words(found: Sequence[float], mode: str | None) -> tuple[str, str]:
         return IDK, "I couldn't read which queue this is."
     place = place_name(mode)
     if len(found) < ENOUGH:
-        return IDK, f"{place}: I know {len(found)} of the {ENOUGH} gaps I need."
+        return IDK, f"{place}: I know {len(found)} of the {ENOUGH} waits I need."
     usual = half_minutes(median(found))
     return f"usually about {minutes(usual)}", (
-        f"{teas(usual)} · from your last {len(found)} gaps in {place}"
+        f"{teas(usual)}\nyour last {len(found)} {place} waits"
     )
 
 
@@ -117,7 +117,7 @@ CSS = """
 .yt-silly-tea-cup { flex: none; line-height: 0; }
 .yt-silly-tea-side { flex: 1; min-width: 0; }
 .yt-silly-tea-big { font: italic 800 30px/1.05 var(--yt-display); }
-.yt-silly-tea-small { font-size: 15px; font-weight: 700; color: var(--yt-muted); }
+.yt-silly-tea-small { white-space: pre-line; line-height: 1.3; font-size: 15px; font-weight: 700; color: var(--yt-muted); }
 .yt-silly-tea-steam { opacity: 0; }
 .yt-silly-tea--hot .yt-silly-tea-steam { opacity: 1; animation: yt-silly-tea-puff 1.2s ease-out; }
 @keyframes yt-silly-tea-puff { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
