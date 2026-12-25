@@ -43,7 +43,8 @@ _PARTS = re.compile(
 # how many (else 1 per line)
 _EVENTS = {
     "unstored": re.compile(r"^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d),\d+ INFO yaptracker\.reader: chat "
-                           r"reading: (\d+) line\(s\) seen twice but never stored", re.MULTILINE),
+                           r"reading: (\d+) line\(s\) seen (?:twice but never|but not) stored",
+                           re.MULTILINE),  # also the weak ones nobody here said (#887)
     "round": re.compile(r"^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d),\d+ INFO yaptracker\.matches: match "
                         r"\d+: round \d+", re.MULTILINE),
     "familiar": re.compile(r"^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d),\d+ INFO yaptracker\.familiar: "

@@ -37,6 +37,7 @@ class TidyMatch:
     fixed: set[int] = field(default_factory=set)  # lines that now differ from the light reading
     found: int = 0
     seen: list[float] = field(default_factory=list)  # times of the kept frames read (#432)
+    weak: dict[int, Yap] = field(default_factory=dict)  # not put in yet: read too weakly (#887)
 
     def unconfirmed(self, stored: list[tuple[Message, bool]], hands_off: set[int]) -> list[int]:
         """Light lines no best reading paired with, though a kept frame from their time was

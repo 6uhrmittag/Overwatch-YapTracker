@@ -75,7 +75,7 @@ def test_re_reads_stop_after_a_few_or_when_the_line_is_gone(tmp_path):
     store = Store.open(tmp_path / "yaptracker.db", tmp_path / "backups")
     try:
         frames = [BLACK.copy() for _ in range(REREADS + 2)]
-        bad = [OcrLine("[Pickle]: Hy DNY", 0.66, Region(64, 300, 300, 24))]
+        bad = [OcrLine("[Pickle]: Hy DNY", 0.76, Region(64, 300, 300, 24))]  # weak, but kept (#887)
         reads = {id(f): bad for f in frames}
         clock = Clock()
         tracker = MatchTracker(store, Pause(), clock=clock)
