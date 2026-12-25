@@ -190,6 +190,16 @@ def hero(text: str | None) -> str | None:
     return _best(text, lists()["heroes"])
 
 
+HERO_LIKE = 65  # the brackets after a name hold a hero, a letter or two misread (#887)
+
+
+def hero_like(text: str | None) -> bool:
+    """Loosely a hero's name: "Mel" for Mei, "Echa" for Echo, which hero() doesn't take (one
+    wrong letter of three is too many for it). Three letters at least, so "(l)", "(xD)" and
+    "(o_o)" are never one. Only to tell a comms-wheel line from typed text with brackets."""
+    return len(_letters(text or "")) >= 3 and _best(text, lists()["heroes"], HERO_LIKE) is not None
+
+
 def map_type(name: str | None) -> frozenset[str]:
     """The map's types ("escort", "hybrid", "control"...) as the API names them (#364); empty
     for a map the lists don't know. `name` as map_name() returns it."""

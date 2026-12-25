@@ -244,3 +244,57 @@ def test_a_friend_notice_about_an_unreadable_name_is_a_system_line():
         assert (said.kind, said.speaker) == ("message", "?")
     (weak,) = parse([_line("[] started playing Overwatch.", 10, confidence=0.85)])
     assert weak.kind == "system"  # the only row in the menu, read weakly: still the notice
+
+
+# --- "(...)" after a name is a hero only when the game has one (#887) -----------------------
+FLIP = "(╯°□°)╯︵ ┻━┻"
+
+
+@pytest.mark.parametrize("read", ["Tl(l) :[Wuoowqeppl]", "T( l) :[Wuoowqepl]",
+                                  "Bo (lol) to Cy (xD): we go", "Bo (o_o): nice"])  # fmt: skip
+def test_brackets_that_are_no_hero_make_no_callout(read):
+    """A typed row read upside down came out as "Tl(l) :[...]": stored as a team callout by
+    "Tl" playing "l". Nobody said that on the wheel; it is no line at all."""
+    (line,) = parse([_line(read, 10)])
+    assert (line.kind, line.channel, line.speaker, line.hero) == ("unknown", "unknown", None, None)
+    assert line.text == read  # nothing of it is lost
+
+
+@pytest.mark.parametrize(("read", "hero", "said"), [
+    ("Bo (Ana): Hello!", "Ana", "Hello!"),
+    ("Bo (Zenyata): Hello!", "Zenyatta", "Hello!"),  # a letter short (#276)
+    ("Bo (Soldier: 76) to Cy (D.Va): Thanks!", "Soldier: 76", "Thanks! ◇"),
+    ("Bo (Reinhardt) wants to stop the robot!", "Reinhardt", "wants to stop the robot!"),
+    ("Bo (Ana): we go left now", "Ana", "we go left now"),  # a phrase the list lacks
+    ("Bo (Newhero): Hello!", "Newhero", "Hello!"),  # a hero newer than the bundled list
+    ("Bo (Newhero) to Cy (Orisa): on it now", "Newhero", "on it now"),  # ...next to a known one
+    ("Bo (Mel): on it now", "Mel", "on it now"),  # Mei, a letter misread: kept as read
+])  # fmt: skip
+def test_a_real_hero_in_brackets_is_still_a_callout(read, hero, said):
+    (line,) = parse([_line(read, 10)])
+    assert (line.kind, line.channel, line.speaker, line.hero, line.text) == (
+        "comms", "team", "Bo", hero, said)  # fmt: skip
+
+
+@pytest.mark.parametrize("said", [FLIP, "(I)", "(*", "*__*", "ʕ•ᴥ•ʔ (hi)", "(Ana) is that you"])
+def test_a_kaomoji_stays_in_the_typed_text(said):
+    (line,) = parse([_line(f"[Bo]: {said}", 10)])
+    assert (line.kind, line.speaker, line.hero, line.text) == ("message", "Bo", None, said)
+
+
+def test_a_new_heros_callout_still_starts_its_own_line():
+    """Two heroes the bundled list doesn't know, the text on the next row: still a line of its
+    own, not a wrap of the yap above."""
+    above, line = parse([_line("[A]: hi there", 10), _line("Bo (Newhero) to Cy (Alsonew):", 39),
+                         _line("Thanks!", 68)])  # fmt: skip
+    assert (above.speaker, above.text) == ("A", "hi there")
+    assert (line.kind, line.speaker, line.hero, line.target, line.text) == (
+        "comms", "Bo", "Newhero", "Cy", "Thanks! ◇")  # fmt: skip
+    (alone,) = parse([_line("Bo (Newhero) to you:", 10)])
+    assert alone.kind == "cut"  # said nothing yet (#424), as for a known hero
+
+
+def test_a_wrap_row_with_brackets_in_it_stays_a_wrap():
+    """Before, "lol (jk): sure" started a callout by "lol" and the line above lost its end."""
+    (line,) = parse([_line("[A]: this is long", 10), _line("lol (jk): sure", 39)])
+    assert (line.speaker, line.text) == ("A", "this is long lol (jk): sure")
