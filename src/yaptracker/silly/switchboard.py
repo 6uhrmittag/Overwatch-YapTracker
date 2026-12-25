@@ -179,7 +179,7 @@ FEATURE = Feature(
     "switchboard",
     "Switchboard",
     "A cable shows who is talking with whom. "
-    "It goes by who types right after whom, and by names in a line.",
+    "It goes by who writes right after whom, and by names in a line.",
     build,
     order=25,
     css=CSS,
