@@ -191,12 +191,12 @@ def _match_list(key: str, back, open_match, state: dict, redraw) -> None:
     with ui.element("header").classes("yt-header"):
         button("\u2190 All days", back, "quiet").mark("back-to-sessions")
         ui.label(days.title(key)).classes("yt-h1")
-        if any(m.yaps for _, block in blocks for m in block):  # something to print (#750)
-            ui.element("div").classes("yt-grow")
-            loved = (m for _, block in blocks for m in block if m.loved_at)
-            if any(_video_lines(store.messages(m.id)) for m in loved):  # (#817)
-                video = button("Make a video", lambda: _day_video(key, redraw), "quiet")
-                video.mark("day-video").props(f'title="{_VIDEO_HINT}"')
+        ui.element("div").classes("yt-grow")
+        loved = (m for _, block in blocks for m in block if m.loved_at)
+        if any(_video_lines(store.messages(m.id)) for m in loved):  # (#817)
+            video = button("Make a video", lambda: _day_video(key, redraw), "quiet")
+            video.mark("day-video").props(f'title="{_VIDEO_HINT}"')
+        if any(m.yaps for _, block in blocks for m in block):  # a total to print (#750, #765)
             printer = button("Print the receipt", lambda: receipt_dialog(
                 key, store.played_matches(key, _reading())), "quiet")  # fmt: skip
             printer.mark("print-receipt").props(f'title="{RECEIPT_HINT}"')
