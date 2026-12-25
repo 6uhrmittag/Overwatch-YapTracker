@@ -107,7 +107,7 @@ def build(lab):
         if on:
             name.set_text(constellation(on))
             small.set_text(f"{place_name(on)} · {count(len(here) + 1, 'star', 'stars')}, "
-                           "one per match")  # fmt: skip
+                           "orange is this match")  # fmt: skip
         elif total:
             name.set_text("Your sky")
             small.set_text(f"{count(total, 'match', 'matches')}. a map joins its stars.")

@@ -53,7 +53,7 @@ async def test_the_same_sky_after_a_victory_and_a_defeat(rig, monkeypatch, outco
     async with rig.live("stars") as user:
         await small(user, "5 matches. a map joins its stars.")  # the last one had no map
         rig.start("King's Row")
-        await small(user, "King's Row · 3 stars, one per match")
+        await small(user, "King's Row · 3 stars, orange is this match")
         await user.should_see(stars.constellation("King's Row"))
         tile = next(iter(user.find(marker="silly-stars").elements))
         during = [e.content for e in tile.descendants() if hasattr(e, "content")]
@@ -69,4 +69,4 @@ async def test_an_empty_history_and_the_first_star(rig):
     async with rig.live("stars") as user:
         await small(user, stars.EMPTY)
         rig.start("Ilios")
-        await small(user, "Ilios · 1 star, one per match")
+        await small(user, "Ilios · 1 star, orange is this match")
