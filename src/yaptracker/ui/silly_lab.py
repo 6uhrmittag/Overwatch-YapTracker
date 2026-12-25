@@ -103,9 +103,11 @@ class LabArea:
             status = self._moment.status
             if self._moment.match_id is None or status is None or status.ended:
                 return False
-            evening = days.day_of(status.started_at or self._moment.now)
+            evening = days.day_of(self._moment.now)
             if evening == self._last_pick:
                 return False
+            if days.day_of(status.started_at or self._moment.now) != evening:
+                return False  # an older evening's match whose end nobody saw
             self._last_pick = evening  # also when it fails: not again every second
             _lab.evening_surprise(evening)
         except Exception:

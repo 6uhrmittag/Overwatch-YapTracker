@@ -401,6 +401,18 @@ async def test_the_first_match_brings_the_surprise(rig, monkeypatch):
         assert config.silly_on() == tonight
 
 
+async def test_an_old_match_without_an_end_is_no_first_match(rig, monkeypatch):
+    _many(monkeypatch)
+    _lab.switch_evening(True)
+    rig.start(ago=2 * 86400)
+    async with rig.live():
+        for _ in range(25):
+            await _pause()
+        assert config.silly_on() == set()
+        rig.start(ago=1)
+        await _until(lambda: len(config.silly_on()) == 3)
+
+
 async def test_a_broken_surprise_never_hurts_live(rig, monkeypatch):
     calls = []
 
