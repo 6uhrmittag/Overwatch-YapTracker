@@ -671,7 +671,7 @@ def row(text, n, speaker="uwu", confidence=0.99, kind="message", channel="group"
 def test_four_readings_of_one_kaomoji_row_are_one_line_with_the_best_read(channel):
     """The table flip was read "(I)", "()l", "TITI"... within seconds, too far apart to be
     one line by their text: stored four times. The row never moved, so it is one line."""
-    above = row("teach me sempai", 0, "Zarog", channel="match")
+    above = row("nice one", 0, "Pip", channel="match")
     reads = [("(I)", 0.68), ("()l", 0.66), ("TITI", 0.65), ("(°°)~", 0.69), ("()", 0.97)]
     dedup, stored, improved = Dedup(), [], []
     for t, (text, confidence) in enumerate(reads):
@@ -679,7 +679,7 @@ def test_four_readings_of_one_kaomoji_row_are_one_line_with_the_best_read(channe
         new, better = dedup.update(float(t), [above, flip])
         stored += new
         improved += better
-    assert texts(stored) == ["teach me sempai", "()"]  # the good reading is what it says now
+    assert texts(stored) == ["nice one", "()"]  # the good reading is what it says now
     assert stored[1] in improved and stored[1].best.channel == channel
     assert stored[1].total() == 5
 
