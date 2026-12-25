@@ -93,7 +93,8 @@ def held(typed, before: list[Promise], gone: set[int]) -> tuple[int, str, str] |
     return None
 
 
-GOBLIN = """<svg viewBox="0 0 72 76" width="72" height="76" aria-hidden="true">
+GOBLIN = """<svg viewBox="0 0 72 76" width="72" height="76" aria-hidden="true"
+ style="overflow:visible">
 <path d="M16 26 L0 14 L12 40 Z M56 26 L72 14 L60 40 Z" fill="#7faf52"/>
 <path d="M22 50 H50 L54 76 H18 Z" fill="#6b4a2f"/>
 <ellipse cx="36" cy="32" rx="22" ry="21" fill="#94c763"/>
@@ -101,7 +102,7 @@ GOBLIN = """<svg viewBox="0 0 72 76" width="72" height="76" aria-hidden="true">
 <circle cx="28" cy="32" r="4.4" fill="#fff"/><circle cx="44" cy="32" r="4.4" fill="#fff"/>
 <circle cx="29" cy="33" r="2" fill="#12151c"/><circle cx="43" cy="33" r="2" fill="#12151c"/>
 <path d="M29 45 H43" stroke="#3f5f26" stroke-width="2.6" stroke-linecap="round"/>
-<path d="M31 45 V49 L34 45 Z" fill="#fff"/><path d="M50 58 L66 50" stroke="#94c763"
+<path d="M31 45 V49 L34 45 Z" fill="#fff"/><path d="M50 58 L85 30" stroke="#94c763"
  stroke-width="6" stroke-linecap="round"/></svg>"""
 CSS = """
 .yt-silly-iou { display: flex; align-items: center; gap: 12px; }
