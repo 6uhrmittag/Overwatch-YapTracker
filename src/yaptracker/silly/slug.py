@@ -21,7 +21,8 @@ READING = "the slug reads the chat first. slowly."
 PATIENT_S = 90.0  # after the end, for chat that is still being read
 MAP_S = 20.0  # a missed hero select: an end screen may still name the map
 PATIENCE_S = 25.0  # then her own page shows; the AI's takes its place when it still comes
-LONGEST = 260  # characters; a longer answer: the house page
+LONGEST = 200  # characters of a page; a longer one ends earlier
+HOPELESS = 400  # an answer this long isn't a page: the house page
 # "her" is a German word too, so it can't be one of them
 GENDERED = re.compile(r"\b(he|him|his|she|hers|himself|herself)\b", re.IGNORECASE)
 TASK = (
@@ -55,12 +56,23 @@ SNACKS = ("i ate a leaf.", "i ate a smaller leaf.", "i ate the corner of this pa
 def house(match: int, map_name: str | None, minutes: int, lines: list[str]) -> str:
     """The slug's own page; the same match always gives the same one."""
     dice = random.Random(match)
-    parts = ["dear diary.", dice.choice(PLACES).format(map=(map_name or "a place").lower())]
-    if minutes > 1:
-        parts.append(dice.choice(TIMES).format(minutes=minutes))
-    if short := [line for line in lines if len(line) <= 60]:
-        parts.append(dice.choice(QUOTES).format(line=dice.choice(short)))
-    return " ".join([*parts, dice.choice(SNACKS)])
+    start = ["dear diary.", dice.choice(PLACES).format(map=(map_name or "a place").lower())]
+    took = [dice.choice(TIMES).format(minutes=minutes)] if minutes > 1 else []
+    short = [line for line in lines if len(line) <= 60]
+    quote = [dice.choice(QUOTES).format(line=dice.choice(short))] if short else []
+    snack = [dice.choice(SNACKS)]
+    pages = [" ".join([*start, *middle, *snack]) for middle in (took + quote, quote, took)]
+    return next((page for page in pages if len(page) <= LONGEST), pages[-1])
+
+
+def shorten(text: str) -> str:
+    """At most LONGEST characters: up to the last whole sentence, or the last whole word."""
+    if len(text) <= LONGEST:
+        return text
+    whole = [m.end(1) for m in re.finditer(r"([.!?])(?=\s)", text) if m.end(1) <= LONGEST]
+    if whole and whole[-1] >= LONGEST // 2:
+        return text[: whole[-1]]
+    return text[: LONGEST - 3].rsplit(" ", 1)[0].rstrip(" ,;:-.") + "..."
 
 
 def tonight(pages: object, now: float) -> list[dict]:
@@ -104,10 +116,10 @@ def job(match: int) -> str:
 
 
 def tidy(answer: str) -> str:
-    """The answer on one line; "" when it isn't fit to show, so the house page stays: too long
-    or with a he or she."""
+    """The answer on one line; "" when it isn't fit to show, so the house page stays: far
+    too long or with a he or she."""
     text = " ".join(answer.split())
-    return "" if len(text) > LONGEST or GENDERED.search(text) else text
+    return "" if len(text) > HOPELESS or GENDERED.search(text) else shorten(text)
 
 
 def ending(text: str) -> tuple[str, str]:
@@ -155,7 +167,7 @@ def build(lab):
         draw()
 
     def copy() -> None:
-        ui.clipboard.write(pages[at[0]]["text"])
+        ui.clipboard.write(shorten(pages[at[0]]["text"]))
         ui.notify("Page copied.")
 
     def tick():
@@ -187,7 +199,7 @@ def build(lab):
         quiet = READING if soon[0] else WAITING if now is None else WRITING if writing else ""
         lab.sleep(bool(quiet), quiet)
         says.set_text(quiet or f"page {at[0] + 1} of {len(pages)} tonight")
-        first, last = ending(now["text"] if now and not writing else "")
+        first, last = ending(shorten(now["text"]) if now and not writing else "")
         page.set_text(first)
         end.set_text(last)
         nav.set_visibility(bool(now) and not writing)

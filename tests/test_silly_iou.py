@@ -86,3 +86,17 @@ async def test_it_is_back_with_somebody_who_was_there(rig, outcome):
         user.find(marker="iou-done").click()
         await user.should_see(iou.WAITING)
     assert not config.silly_crashed()
+
+
+def test_who_was_there_is_one_query_for_all_promises(rig, monkeypatch):
+    for who in ("tortillaTank", "Bapricot"):
+        rig.start()
+        rig.say(ME, "swap next round")
+        rig.say(who, "ok")
+        rig.end()
+    rig.start()
+    lab, asked = rig.lab("iou"), []
+    read = lab.read
+    monkeypatch.setattr(lab, "read", lambda *args: asked.append(1) or read(*args))
+    assert [list(p.there.values()) for p in iou.earlier(lab)] == [["Bapricot"], ["tortillaTank"]]
+    assert len(asked) == 2

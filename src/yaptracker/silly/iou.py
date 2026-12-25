@@ -67,11 +67,18 @@ def earlier(lab) -> list[Promise]:
         (lab.now - REMEMBERS_S, lab.match_id),
     )
     found = [Promise(i, text, match) for i, text, match in rows if is_promise(text or "")][:50]
+    places = sorted({p.match for p in found})
+    there: dict[int | None, dict[int, str]] = {}
+    if places:
+        for match, player, name in lab.read(
+            "SELECT DISTINCT m.match_id, m.player_id, p.display_name FROM live_messages m JOIN "
+            f"players p ON p.id = m.player_id WHERE m.match_id IN ({','.join('?' * len(places))}) "
+            "AND m.role IS NULL AND m.hero IS NULL AND m.channel != 'system' AND m.flagged IS NULL",
+            tuple(places),
+        ):
+            there.setdefault(match, {})[player] = name
     for promise in found:
-        promise.there = dict(lab.read(
-            "SELECT DISTINCT m.player_id, p.display_name FROM live_messages m JOIN players p ON "
-            "p.id = m.player_id WHERE m.match_id = ? AND m.role IS NULL AND m.hero IS NULL AND "
-            "m.channel != 'system' AND m.flagged IS NULL", (promise.match,)))  # fmt: skip
+        promise.there = there.get(promise.match, {})
     return found
 
 
