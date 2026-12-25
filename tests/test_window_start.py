@@ -69,14 +69,19 @@ class World:
         self.load, self.cpu_known = load, cpu_known
         self.procs = [Proc(self, 100 + n, **script) for n, script in enumerate(scripts)]
         self.made, self.told, self.always_alive = [], [], True
+        self.closed = []  # (message, when) of those closed again
         self.extra_loads, self.up_at, self.asked = 0, 0.0, []
         self.priorities = []  # (pid, lowered, when)
         self.window = Window(self.make, self.loads, server_up=lambda: self.now >= self.up_at,
-                             tell=self.told.append, memory=lambda: self.memory,
+                             tell=self.tell, memory=lambda: self.memory,
                              own_log=lambda: "WebView2 said no", clock=lambda: self.now,
                              vitals=self.vitals,
                              lowered=lambda pid, yes: self.priorities.append((pid, yes, self.now)),
                              wait=self.wait)  # fmt: skip
+
+    def tell(self, text):
+        self.told.append(text)
+        return lambda: self.closed.append((text, self.now))
 
     def vitals(self, pid=None):
         if pid is None or not self.cpu_known:
@@ -148,7 +153,7 @@ def test_a_slow_start_that_gets_somewhere_is_never_started_from_zero(caplog):
     caplog.set_level(logging.INFO)
     world = World({"loads_at": 365, "cpu": 0.002, "dies_at": 500, "code": 0}, {}, load=100.0)
     window = world.run()
-    assert len(world.made) == 1 and not world.made[0].killed and world.told == []
+    assert len(world.made) == 1 and not world.made[0].killed
     assert window.state == "closed" and world.always_alive
     assert "page loaded after 365.0 s (pid 100)" in caplog.text
     slow = [r.getMessage() for r in caplog.records if "left to open" in r.getMessage()]
@@ -546,3 +551,96 @@ def test_the_vitals_of_a_real_process_and_the_pcs_load():
 def test_vitals_nobody_knows_are_said_as_unknown():
     assert str(Vitals()) == "CPU time unknown, priority unknown; PC's CPU unknown"
     assert Vitals(load=95.0).busy and not Vitals(load=50.0).busy and not Vitals().busy
+
+
+BUSY_PC = ("YapTracker is recording. Its window is slow to open because your PC is very busy. "
+           "It should appear on its own.")  # fmt: skip
+
+
+def test_a_slow_start_on_a_busy_pc_is_said_once_and_the_message_closes_when_the_window_opens(
+    caplog,
+):
+    caplog.set_level(logging.INFO)
+    world = World({"loads_at": 365, "cpu": 0.002}, load=100.0)
+    world.window._tell = lambda text: (world.told_at.append(world.now), world.tell(text))[1]
+    world.told_at = []
+    world.run()
+    assert world.told == [BUSY_PC] and world.told_at == [pytest.approx(60, abs=1)]
+    assert world.closed == [(BUSY_PC, pytest.approx(365, abs=1))]
+    assert "it opened, so the message about it was closed" in caplog.text
+
+
+def test_a_slow_start_on_a_pc_that_isnt_busy_is_only_in_the_log():
+    world = World({"loads_at": 200})
+    world.run()
+    assert world.told == [] and world.closed == [] and world.window.state == "open"
+
+
+def test_a_pc_that_gets_busy_later_is_still_said():
+    world = World({"loads_at": 300})
+    wait = world.wait
+    world.window._wait = lambda s: (wait(s), world.now >= 100 and setattr(world, "load", 99.0))
+    world.run()
+    assert world.told == [BUSY_PC]
+
+
+def test_no_window_is_taken_back_too_when_it_opens_after_all():
+    world = World({}, {"loads_at": 337, "cpu": 0.0}, until=900.0)
+    world.run()
+    assert len(world.told) == 1 and world.closed == [(world.told[0], pytest.approx(457, abs=1))]
+
+
+def test_a_message_that_cant_be_closed_never_stops_the_window(caplog):
+    world = World({"loads_at": 100}, load=100.0)
+    world.window._tell = lambda text: lambda: 1 / 0
+    assert world.run().state == "open"
+    assert "couldn't close its message" in caplog.text
+
+
+def test_the_window_ending_as_the_app_quits_for_an_update_is_no_error(caplog):
+    """2026-12-25 19:31:50: the setup ended the window's process, exit code 4294967295."""
+    caplog.set_level(logging.INFO)
+    world = World({"loads_at": 3, "dies_at": 100, "code": 4294967295})
+    wait = world.wait
+    world.window._wait = lambda s: (
+        wait(s), world.now == 90.0 and world.window.quitting("for an update"))  # fmt: skip
+    window = world.run()
+    assert window.state == "closed" and not window.is_alive()
+    assert ("its process (pid 100) ended with exit code 4294967295 as YapTracker quits for an "
+            "update") in caplog.text  # fmt: skip
+    assert not [r for r in caplog.records if r.levelno >= logging.WARNING]
+
+
+def test_a_window_ending_by_itself_is_still_an_error(caplog):
+    world = World({"loads_at": 3, "dies_at": 100, "code": 4294967295})
+    world.run()
+    assert [r for r in caplog.records if r.levelno == logging.ERROR]
+
+
+@pytest.mark.parametrize("scripts", [({"dies_at": 30, "code": 1}, {}), ({}, {"dies_at": 50})])
+def test_a_window_ending_mid_start_as_the_app_quits_is_never_tried_again(scripts, caplog):
+    world = World(*scripts, {})
+    world.window.quitting("for an update")
+    window = world.run()
+    assert window.state == "closed" and world.told == []
+    assert not [r for r in caplog.records if r.levelno >= logging.ERROR and "ended" in r.message]
+
+
+def test_quitting_reaches_the_window_nicegui_started(monkeypatch):
+    world = World({"loads_at": 3})
+    monkeypatch.setattr(window_start, "_windows", [world.window])
+    window_start.quitting("for an update")
+    assert world.window._quitting == "for an update"
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="a Windows message box")
+def test_a_real_message_closes_when_asked_and_closing_twice_is_fine():
+    import threading
+
+    close = window_start.say("A test of YapTracker's own message. It closes by itself.")
+    box = next(t for t in threading.enumerate() if t.name == "window message")
+    time.sleep(1)  # usually up by now; closing asks until it is gone either way
+    close()
+    box.join(60)
+    assert not box.is_alive()
+    close()
