@@ -153,7 +153,8 @@ def build(lab):
             show(("", WAITING, ""), (0, 0))
             return
         if not lab.in_match:
-            typed = [m.id for m in lab.typed if m.role in ("me", "crew") and not m.flagged]
+            typed = [(m.id, m.text) for m in lab.typed
+                     if m.role in ("me", "crew") and not m.flagged]  # fmt: skip
             if state["typed"] != (lab.match_id, typed):  # what `load` will find next time
                 state["typed"] = lab.match_id, typed
                 own = lab.own_lines(lab.match_id, MOST) if typed else []
@@ -179,7 +180,7 @@ FEATURE = Feature(
     "mixtape",
     "Mixtape",
     "Your last chat on this map plays along. "
-    "What you or your crew typed comes up at the same second.",
+    "What you or your crew wrote comes up at the same second.",
     build,
     order=28,
     css=CSS,
