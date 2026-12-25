@@ -10,7 +10,7 @@ from random import Random
 from nicegui import ui
 
 from yaptracker.silly import Feature
-from yaptracker.ui.components import count, place_name
+from yaptracker.ui.components import place_name
 
 LEARNS = 200  # lines it looks at
 SENT = 25  # of them for the AI
@@ -87,8 +87,7 @@ def build(lab):
 
     def show(said: str, yaps: int) -> None:
         line.set_text(said or YOUNG)
-        known = count(yaps, "yap", "yaps")
-        small.set_text(f"your ghost, freshly made of {known}" if said else "")
+        small.set_text(f"your ghost, made of {yaps} of your yaps" if said else "")
         box.classes(add="yt-silly-ghost--boo")
 
     def say(said: str) -> None:

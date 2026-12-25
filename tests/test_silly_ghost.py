@@ -58,7 +58,7 @@ async def test_the_same_words_after_a_victory_and_a_defeat(rig, outcome):
     expected = ghost.babble(LINES, Random(f"ghost {rig.tracker.match_id}"))
     async with rig.live("ghost") as user:
         await user.should_see(expected, retries=40)
-        await user.should_see("made of 4 yaps")  # yours only: no name, crew, stranger or flag
+        await user.should_see("made of 4 of your yaps")  # yours only: no name, crew, stranger or flag
         rig.end(outcome)
         await user.should_see(expected)
 
@@ -77,7 +77,7 @@ async def test_it_reads_once_per_match(rig, monkeypatch):
     monkeypatch.setattr(_lab.Lab, "own_lines", lambda *a, **k: reads.append(1) or real(*a, **k))
     evening(rig)
     async with rig.live("ghost") as user:
-        await user.should_see("made of 4 yaps", retries=40)
+        await user.should_see("made of 4 of your yaps", retries=40)
         rig.say(ME, "one more yap")
         await user.should_see("one more yap", retries=40)
         assert len(reads) == 1
@@ -114,7 +114,7 @@ async def test_live_drawn_again_says_the_same_and_asks_nobody(rig, monkeypatch):
     lab.save({"match": lab.match_id, "said": "the wet bus fears me", "yaps": 7})
     rig.say(ME, "the wet bus fears me")  # typed after it was said
     async with rig.live("ghost") as user:
-        await user.should_see("made of 7 yaps", retries=40)
+        await user.should_see("made of 7 of your yaps", retries=40)
         await user.should_see("the wet bus fears me")
     assert sent == []
 
@@ -122,6 +122,6 @@ async def test_live_drawn_again_says_the_same_and_asks_nobody(rig, monkeypatch):
 async def test_what_it_said_is_kept_for_the_match(rig):
     evening(rig)
     async with rig.live("ghost") as user:
-        await user.should_see("made of 4 yaps", retries=40)
+        await user.should_see("made of 4 of your yaps", retries=40)
     kept = rig.lab("ghost").state
     assert kept["match"] == rig.tracker.match_id and ghost.is_new(kept["said"], LINES)
