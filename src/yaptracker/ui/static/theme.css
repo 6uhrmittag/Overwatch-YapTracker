@@ -485,7 +485,7 @@ html, body { background: var(--yt-night); }
 
   /* Silly Lab (#902): one box in Live's right column with its own scrollbar; nothing around it
      moves. Features style themselves (Feature.css), only while they're on. */
-  .yt-lab { flex: 0 1 auto; min-height: 0; overflow-y: auto; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-flow: dense; align-content: start; gap: 8px; }
+  .yt-lab { flex: 0 1 auto; min-height: 0; overflow-y: auto; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-flow: dense; grid-auto-rows: max-content; align-content: start; gap: 8px; }
   .yt-lab.yt-hidden { display: none; }
   .yt-lab-tile { grid-column: span 2; min-width: 0; overflow: hidden; padding: 10px 12px; border-radius: 14px; border: 1px solid var(--yt-line); background: var(--yt-panel); font-size: 15px; line-height: 1.35; overflow-wrap: anywhere; font-family: var(--yt-chat-font); }
   .yt-lab-tile--half { grid-column: span 1; }

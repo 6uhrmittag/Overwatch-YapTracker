@@ -2,20 +2,22 @@
 filled database in a temp folder, with the features you name switched on. Never your own data.
 
     python tools/silly_demo.py --on egg,snail                  # a match, http://localhost:8080
-    python tools/silly_demo.py --on all --scene queue --port 8091 --shot out.png --width 960
+    python tools/silly_demo.py --on all --scene queue --shot out.png --width 1500,960
 
-Scenes: match (6 minutes in), queue (just over, --result victory|defeat). --shot writes a picture
-with Chromium and exits (snap Chromium can't write to /tmp: use a folder under your home).
+Scenes: match (6 minutes in), queue (just over, --result victory|defeat). --shot takes
+pictures from WSL with Windows' Edge and exits.
 """
 
 import argparse
+import asyncio
+import contextlib
 import os
-import shutil
+import socket
 import subprocess
 import sys
 import tempfile
-import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 DAY = 86400.0
@@ -59,6 +61,7 @@ def fill(store, now: float, scene: str, result: str) -> None:
 
     config.save_setup_state("done")
     config.save_identity([ME], [DUO])
+    config.save_yapped_seen(time.localtime(now).tm_year)  # its banner isn't what we look at
     players: dict[str, int] = {}
 
     def say(match, ts, who, channel, hero, text):
@@ -102,17 +105,64 @@ def fill(store, now: float, scene: str, result: str) -> None:
         tracker.match_ended_at, tracker.match_outcome = now - 5, result
 
 
-def shoot(port: int, out: Path, width: int, height: int, view: str) -> None:
-    time.sleep(3)
-    browser = shutil.which("chromium") or shutil.which("google-chrome")
-    out.parent.mkdir(parents=True, exist_ok=True)
-    subprocess.run(
-        [browser, "--headless=new", "--disable-gpu", "--hide-scrollbars", "--timeout=7000",
-         "--virtual-time-budget=6000", f"--window-size={width},{height}", f"--screenshot={out}",
-         f"http://127.0.0.1:{port}/?show={view}"], check=False, timeout=90,
-        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)  # fmt: skip
-    print(f"wrote {out}" if out.exists() else "no picture: is the folder under your home?")
-    os._exit(0 if out.exists() else 1)
+EDGE = "/mnt/c/Program Files (x86)/Microsoft/Edge/Application/msedge.exe"
+CHAT = """(() => { const at = q => { const r = document.querySelector(q)?.getBoundingClientRect();
+  return r && [r.x, r.y, r.width, r.height].map(Math.round).join(' '); };
+  const lab = document.querySelector('.yt-lab'), chat = at('.yt-card--chat');
+  const found = {width: innerWidth, chat, lab: at('.yt-lab'),
+                 sideways: document.body.scrollWidth > innerWidth};
+  if (lab) { const was = lab.style.display; lab.style.display = 'none';
+             found.chat_moves = at('.yt-card--chat') !== chat; lab.style.display = was; }
+  return found; })()"""
+
+
+def windows(*command: str) -> str:
+    return subprocess.run(command, capture_output=True, text=True, check=True,
+                          cwd="/mnt/c").stdout.strip()  # fmt: skip
+
+
+def picture(port: int, out: Path, width: int, args: argparse.Namespace) -> None:
+    """One picture with Windows' Edge from WSL, in a throwaway profile: it reaches localhost, and
+    no Linux browser is needed."""
+    path = out.with_name(f"{out.stem}-{width}.png")
+    path.unlink(missing_ok=True)
+    temp = Path(windows("wslpath", "-u", windows("cmd.exe", "/c", "echo %TEMP%")))
+    with tempfile.TemporaryDirectory(dir=temp, prefix="silly-demo-",
+                                     ignore_cleanup_errors=True) as profile:  # fmt: skip
+        shot = Path(profile) / "shot.png"
+        subprocess.run(
+            [EDGE, "--headless=new", "--disable-gpu", "--no-first-run", "--hide-scrollbars",
+             f"--user-data-dir={windows('wslpath', '-w', profile)}",
+             f"--window-size={width},{args.height}",
+             f"--screenshot={windows('wslpath', '-w', profile)}\\shot.png",
+             f"http://localhost:{port}/?show={args.view}"], timeout=30, check=False,
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, cwd="/mnt/c")  # fmt: skip
+        if shot.exists():
+            path.write_bytes(shot.read_bytes())
+    print(f"wrote {path}" if path.exists() else f"no picture at {width} px", flush=True)
+
+
+def shoot(args: argparse.Namespace) -> None:
+    """The server as a child, one picture per width at the same time (out-960.png), and from the
+    page itself where the chat card is: the same with and without features."""
+    with socket.socket() as free:
+        free.bind(("", 0))
+        port = free.getsockname()[1]
+    args.shot = args.shot.resolve()
+    args.shot.parent.mkdir(parents=True, exist_ok=True)
+    server = subprocess.Popen(
+        [sys.executable, __file__, "--on", args.on, "--scene", args.scene, "--result",
+         args.result, "--port", str(port), "--measure", "--wait", str(args.wait)])  # fmt: skip
+    try:
+        for _ in range(100):
+            with contextlib.suppress(OSError), socket.create_connection(("127.0.0.1", port), 1):
+                break
+            time.sleep(0.2)
+        with ThreadPoolExecutor() as pool:
+            list(pool.map(lambda w: picture(port, args.shot, int(w), args), args.width.split(",")))
+    finally:
+        server.terminate()
+        server.wait(10)
 
 
 def main() -> None:
@@ -123,12 +173,18 @@ def main() -> None:
     parser.add_argument("--view", choices=["live", "settings"], default="live")
     parser.add_argument("--port", type=int, default=8080)
     parser.add_argument("--shot", type=Path)
-    parser.add_argument("--width", type=int, default=1500)
+    parser.add_argument("--width", default="1500", help="one or more, comma separated")
+    parser.add_argument("--wait", type=float, default=4.0, help="seconds before a picture")
+    parser.add_argument("--measure", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--height", type=int, default=950)
     args = parser.parse_args()
+    if args.shot:
+        shoot(args)
+        return
     data = tempfile.mkdtemp(prefix="silly-demo-")
     os.environ["XDG_DATA_HOME"] = os.environ["LOCALAPPDATA"] = data  # before any path is read
 
+    from fastapi import Response
     from nicegui import app as nicegui_app
     from nicegui import ui
 
@@ -152,13 +208,22 @@ def main() -> None:
         view = ui.context.client.request.query_params.get("show", "live")
         if view != "live":
             ui.context.client.yt_show(view)
+        if args.measure:
+            client = ui.context.client
+
+            async def measure() -> None:
+                print("measured", await client.run_javascript(CHAT, timeout=15), flush=True)
+
+            # Edge takes its picture once the page has loaded: this picture loads late on purpose
+            ui.add_body_html('<img src="/slow.svg" alt="" style="position:absolute;width:0">')
+            ui.timer(args.wait / 2, measure, once=True)
+
+    @nicegui_app.get("/slow.svg")
+    async def slow() -> Response:
+        await asyncio.sleep(args.wait)
+        return Response('<svg xmlns="http://www.w3.org/2000/svg"/>', media_type="image/svg+xml")
 
     shell.register_static_files()
-    if args.shot:
-        shot = args.shot.resolve()
-        nicegui_app.on_startup(lambda: threading.Thread(
-            target=shoot, args=(args.port, shot, args.width, args.height, args.view),
-            daemon=True).start())  # fmt: skip
     ui.run(page, host="0.0.0.0", port=args.port, show=False,
            **{**run_options(True), "reload": False})  # fmt: skip
 
