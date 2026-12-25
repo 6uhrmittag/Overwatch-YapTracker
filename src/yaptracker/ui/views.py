@@ -53,7 +53,7 @@ from yaptracker.ui.lookup import lookup_card
 from yaptracker.ui.name_marks import FRESH_S, NameMarks, system_name, update_mark
 from yaptracker.ui.picker import LinePicker
 from yaptracker.ui.picture_cap import picture_cap
-from yaptracker.ui.quick_verdict import CLICK_NOT_DRAG, changes, clickable_name
+from yaptracker.ui.quick_verdict import CLICK_NOT_DRAG, changes, clickable_name, link_name
 from yaptracker.ui.reading import reading_card
 from yaptracker.ui.setup import setup_wizard, startup_card
 from yaptracker.ui.silly_lab import LabArea, experimental_card
@@ -346,7 +346,7 @@ def _channel_picker(message, row: dict | None, picture, on_channel=None) -> None
 
 def fill_line(row: dict, message) -> None:
     shown = (message.speaker_raw, message.role, message.text, message.flagged, message.edited_at,
-             message.channel, message.ai_corrected_at)  # fmt: skip
+             message.channel, message.ai_corrected_at, message.player_id)  # fmt: skip
     if shown == row["shown"]:
         return
     row["shown"] = shown
@@ -362,6 +362,7 @@ def fill_line(row: dict, message) -> None:
     who = message.speaker_raw if message.channel != "system" else ""
     who = "you" if who and message.role == "me" else who
     row["name"].set_text(f"{who}:" if who else "")
+    link_name(row["name"], message)  # linked to somebody after it was drawn (#855)
     # Escaped text; an emoji or icon OCR couldn't spell shows as a ◇ chip (#128).
     chip = f'<span class="yt-glyph" title="An emoji or icon: click for the picture">{GLYPH}</span>'
     text = html.escape(with_emoji(message.text), quote=False).replace(GLYPH, chip)

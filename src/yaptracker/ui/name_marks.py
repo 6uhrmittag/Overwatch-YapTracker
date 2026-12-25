@@ -18,6 +18,7 @@ from yaptracker.familiar import card_for
 from yaptracker.identity import Identity
 from yaptracker.ui.components import VERDICTS
 from yaptracker.ui.familiar_cards import face_card, popover
+from yaptracker.ui.quick_verdict import link_name
 
 MET = "met"  # known, no verdict yet: a dot
 _ENDORSED = re.compile(r"^You endorsed (?P<name>.+?)!?$")
@@ -115,6 +116,7 @@ def set_kind(holder: dict, kind: str | None) -> None:
 def update_mark(row: dict, marks: NameMarks) -> None:
     """The mark of a chat line already shown, as `marks` sees its player now (#758): changed,
     hidden, or made for somebody who had none when the line was drawn."""
+    link_name(row["name"], row["message"])  # and its name's menu (#855)
     pid = marks.player(row["message"])
     if row["mark"]:
         row["mark"]["pid"] = pid or row["mark"]["pid"]
