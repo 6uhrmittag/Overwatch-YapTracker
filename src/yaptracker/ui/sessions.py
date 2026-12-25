@@ -25,7 +25,7 @@ from yaptracker.ui.components import (
 )
 from yaptracker.ui.heart import Heart
 from yaptracker.ui.name_marks import NameMarks, update_mark
-from yaptracker.ui.picker import VIDEO_LINES, LinePicker
+from yaptracker.ui.picker import VIDEO_LINES, LinePicker, visible_lines
 from yaptracker.ui.quick_verdict import changes
 from yaptracker.ui.receipt_dialog import HINT as RECEIPT_HINT
 from yaptracker.ui.receipt_dialog import receipt_dialog
@@ -231,17 +231,10 @@ def _match_list(key: str, back, open_match, state: dict, redraw) -> None:
     backlog.follow(badges, backlog.badge)
 
 
-def _visible_lines(messages: list) -> list:
-    """The rows a transcript shows: comms-wheel callouts only with the Callouts switch on
-    (#289)."""
-    callouts = config.show_callouts()
-    return [m for m in messages if callouts or not m.hero]
-
-
 def _video_lines(messages: list) -> list:
     """What a video takes of a match (a day's, or "All lines"): the chat its transcript
     shows, without the game's own rows."""
-    return [m for m in _visible_lines(messages) if m.channel != "system"]
+    return [m for m in visible_lines(messages) if m.channel != "system"]
 
 
 def _day_video(key: str, redraw) -> None:
@@ -372,7 +365,7 @@ def _transcript(match, number: int, back, line_id: int | None = None,
         picker.allow_video(store is not None and store.loved(match.id))
         hearted()
 
-    picker = LinePicker(open_snap, _visible_lines)
+    picker = LinePicker(open_snap, visible_lines)
     with ui.element("header").classes("yt-header"):
         button("\u2190 All matches", back, "quiet").mark("back-to-matches")
         ui.label(_title(match, number)).classes("yt-h1")
