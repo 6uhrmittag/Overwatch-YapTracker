@@ -147,9 +147,11 @@ def build(lab):
             if saved != state:
                 lab.save(saved)
             now["guy"] = next((g for g in guys if g.match == match), None) if over else None
+            now["nest"] = len(guys)
             draw_nest(guys)
         guy = now["guy"]
         scene = guy or (cracks(status.started_at, lab.now) if lab.in_match else "none")
+        lab.sleep(scene == "none" and not now["nest"], WAITING)
         if scene == now["scene"]:
             return
         now["scene"] = scene

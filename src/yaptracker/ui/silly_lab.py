@@ -2,6 +2,7 @@
 in Settings. The features are in yaptracker/silly/, one module each."""
 
 import random
+import time
 from collections.abc import Callable
 
 from nicegui import ui
@@ -11,7 +12,53 @@ from yaptracker.silly import Feature, Tick, _ai, _lab, features
 from yaptracker.ui.components import button, switch
 
 SURPRISE = 3
+CALM_S = 8.0  # a tile with nothing more to say stays this long before it lies down
 NO_KEY = "No OpenRouter key yet, so it shows its house version."
+
+
+class Tile:
+    """One feature's tile. Asleep (`lab.sleep`) it is one thin row below the awake ones: only
+    classes change, the feature's own elements stay as they are."""
+
+    def __init__(self, feature: Feature, moment: _lab.Moment) -> None:
+        self.feature, self.lab = feature, _lab.Lab(feature, moment)
+        self.tick: Tick | None = None
+        self.asleep = self.alone = False
+        self._awake_at: float | None = None  # None: just built, the first state counts at once
+        self.box = ui.element("div").classes("yt-lab-tile").mark(f"silly-{feature.id}")
+        if not feature.wide:
+            self.box.classes(add="yt-lab-tile--half")
+        self.box.props(f'title="{feature.title}"')
+        with self.box:
+            if feature.css:  # in the tile, so it goes with it
+                ui.html(f"<style>{feature.css}</style>", sanitize=False).classes("yt-lab-css")
+            self.tick = feature.build(self.lab)
+            with ui.element("div").classes("yt-lab-nap") as self._nap:
+                ui.label(feature.title).classes("yt-lab-nap-title")
+                self._words = ui.label().classes("yt-lab-nap-words")
+            self._nap.set_visibility(False)
+
+    def settle(self) -> None:
+        """After the tick: up at once, down only after CALM_S, so nothing jumps while you read."""
+        now, first = time.monotonic(), self._awake_at is None
+        if not self.lab.asleep:
+            self._awake_at = now
+        elif first:
+            self._awake_at = now - CALM_S
+        asleep = self.lab.asleep and now - self._awake_at >= CALM_S
+        self._words.set_text(self.lab.nap_words if asleep else "")
+        if asleep == self.asleep:
+            return
+        self.asleep = asleep
+        self._nap.set_visibility(asleep)
+        self.box.classes(**{"add" if asleep else "remove": "yt-lab-tile--asleep"})
+        self.box.classes(**{"remove" if asleep else "add": "yt-lab-tile--woke"})
+
+    def stretch(self, alone: bool) -> None:
+        """A half tile with no other half beside it takes the whole width: no hole."""
+        if alone != self.alone:
+            self.alone = alone
+            self.box.classes(**{"add" if alone else "remove": "yt-lab-tile--alone"})
 
 
 class LabArea:
@@ -23,47 +70,42 @@ class LabArea:
             pass
         self.box.props('aria-label="Experimental"')
         self._moment = _lab.Moment()
-        self._ticks: list[tuple[Feature, Tick]] = []
+        self._tiles: list[Tile] = []
         self._built: int | None = None
 
     def refresh(self) -> None:
         """Once a second from Live's own timer; never raises."""
         if self._built != _lab.version():
             self._build()
-        if not self._ticks:
+        if not self._tiles:
             return
         self._moment.next()
-        for feature, tick in self._ticks:
+        for tile in self._tiles:
             try:
-                tick()
+                if tile.tick is not None:
+                    tile.tick()
             except Exception:
-                _lab.crashed(feature)  # the next refresh builds the area without it
+                _lab.crashed(tile.feature)  # the next refresh builds the area without it
+            tile.settle()
+        halves = [t for t in self._tiles if not t.feature.wide and not t.asleep]
+        for n, tile in enumerate(halves):
+            tile.stretch(n == len(halves) - 1 and n % 2 == 0)
 
     def _build(self) -> None:
-        self._built, self._ticks = _lab.version(), []
+        self._built, self._tiles = _lab.version(), []
         self.box.clear()
         self._moment.next()
         for feature in _lab.active():
-            with self.box:
-                tile = ui.element("div").classes("yt-lab-tile").mark(f"silly-{feature.id}")
-            if not feature.wide:
-                tile.classes(add="yt-lab-tile--half")
-            tile.props(f'title="{feature.title}"')
+            slot = self.box.default_slot
+            before = len(slot.children)
             try:
-                with tile:
-                    if feature.css:  # in the tile, so it goes with it
-                        ui.html(f"<style>{feature.css}</style>", sanitize=False).classes(
-                            "yt-lab-css"
-                        )
-                    tick = feature.build(_lab.Lab(feature, self._moment))
+                with self.box:
+                    self._tiles.append(Tile(feature, self._moment))
             except Exception:
-                tile.delete()
+                for half_built in slot.children[before:]:
+                    half_built.delete()
                 _lab.crashed(feature)
-                continue
-            if tick is not None:
-                self._ticks.append((feature, tick))
-        shown = any(True for _ in self.box.default_slot.children)
-        self.box.classes(**{"remove" if shown else "add": "yt-hidden"})
+        self.box.classes(**{"remove" if self._tiles else "add": "yt-hidden"})
 
 
 def experimental_card() -> None:

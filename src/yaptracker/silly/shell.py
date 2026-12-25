@@ -100,6 +100,7 @@ def build(lab):
     def tick() -> None:
         place = lab.status.map_name if lab.status and lab.match_id is not None else None
         key = (lab.match_id, place) if place else None
+        lab.sleep(key is None, WAITING)
         if key == now["key"]:
             return
         now["key"] = key

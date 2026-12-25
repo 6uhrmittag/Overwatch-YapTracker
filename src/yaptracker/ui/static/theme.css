@@ -489,6 +489,15 @@ html, body { background: var(--yt-night); }
   .yt-lab.yt-hidden { display: none; }
   .yt-lab-tile { grid-column: span 2; min-width: 0; overflow: hidden; padding: 10px 12px; border-radius: 14px; border: 1px solid var(--yt-line); background: var(--yt-panel); font-size: 15px; line-height: 1.35; overflow-wrap: anywhere; font-family: var(--yt-chat-font); }
   .yt-lab-tile--half { grid-column: span 1; }
+  .yt-lab-tile--alone { grid-column: span 2; }
+  .yt-lab-tile--woke { animation: yt-lab-wake .3s ease-out; }
+  .yt-lab-tile--asleep { order: 1; grid-column: span 2; padding: 5px 12px; background: transparent; }
+  .yt-lab-tile--asleep > :not(.yt-lab-nap) { display: none !important; }
+  .yt-lab-nap { display: flex; align-items: baseline; gap: 8px; color: var(--yt-muted); }
+  .yt-lab-nap-title { flex: none; white-space: nowrap; font: italic 800 17px/1.2 var(--yt-display); text-transform: uppercase; }
+  .yt-lab-nap-words { min-width: 0; font-size: 14px; line-height: 1.2; }
+  @keyframes yt-lab-wake { from { opacity: 0; transform: translateY(10px); } }
+  @media (prefers-reduced-motion: reduce) { .yt-lab-tile--woke { animation: none; } }
   .yt-lab-css { display: none; }
   .yt-lab-switches { display: flex; flex-direction: column; gap: 14px; }
   .yt-lab-crashed { color: var(--yt-danger); }

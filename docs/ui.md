@@ -228,6 +228,9 @@ How to write one: the docstring of `silly/__init__.py`.
 - **Off by default, off means off:** no timer, thread, network or CSS of its own.
 - **One lab area** in Live's right column, with its own scrollbar. The chat, the "Look who's
   back!" strip and the layout never move, also with everything on.
+- **Sleepy tiles (#935):** a tile with nothing to show and nothing to press says so
+  (`lab.sleep(True, waiting line)`) and becomes one thin row below the awake ones. It wakes at
+  once and lies down after 8 s, so nothing jumps while somebody reads.
 - **At a glance.** In a match: one big thing, no click needed. Longer things wait for the queue.
 - **Kaomoji and emoji are allowed inside the lab's tiles** (font `--yt-chat-font`), the second
   exception to "no emoji" after chat content. Not in Settings, buttons or anywhere else.

@@ -131,6 +131,7 @@ def build(lab):
             seen[0] = lab.match_id
             before[:] = earlier(lab)
         found = held(lab.typed, before, gone) if lab.in_match else None
+        lab.sleep(found is None, WAITING)
         if found != shown[0]:
             shown[0] = found
             draw(found)
