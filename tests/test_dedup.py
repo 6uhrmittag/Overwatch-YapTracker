@@ -1,7 +1,10 @@
 """Each chat line once (#18): real frames replayed, plus the cases behind each rule."""
 
 import json
+from dataclasses import replace
 from pathlib import Path
+
+import pytest
 
 from yaptracker.capture.source import Region
 from yaptracker.dedup import Dedup
@@ -655,3 +658,86 @@ def test_another_short_line_by_an_unreadable_name_is_its_own_line():
     dedup = Dedup()  # two rows of one frame are two lines: only one is the stored one
     dedup.update(100.0, [yap("gg", "°")])
     assert len(dedup.update(101.0, [yap("gg", "?"), yap("gg", "?")])[0]) == 1
+
+
+# --- one chat row read differently from read to read is one line (#887) ---------------------
+def row(text, n, speaker="uwu", confidence=0.99, kind="message", channel="group"):
+    """A reading standing in row n of the chat box."""
+    box = Region(170, 700 + 60 * n, 500, 40)
+    return ChatLine(kind, channel, text, confidence, box, speaker=speaker, head=box)
+
+
+@pytest.mark.parametrize("channel", ["team", "match", "group"])
+def test_four_readings_of_one_kaomoji_row_are_one_line_with_the_best_read(channel):
+    """The table flip was read "(I)", "()l", "TITI"... within seconds, too far apart to be
+    one line by their text: stored four times. The row never moved, so it is one line."""
+    above = row("nice one", 0, "Pip", channel="match")
+    reads = [("(I)", 0.68), ("()l", 0.66), ("TITI", 0.65), ("(°°)~", 0.69), ("()", 0.97)]
+    dedup, stored, improved = Dedup(), [], []
+    for t, (text, confidence) in enumerate(reads):
+        flip = row(text, 1, "uwu", confidence, channel=channel)
+        new, better = dedup.update(float(t), [above, flip])
+        stored += new
+        improved += better
+    assert texts(stored) == ["nice one", "()"]  # the good reading is what it says now
+    assert stored[1] in improved and stored[1].best.channel == channel
+    assert stored[1].total() == 5
+
+
+def test_hello_twice_by_the_same_player_stays_two_lines():
+    """#654: a real repeat arrives in the row below, the first one still above it. Also when
+    the second one is read weakly."""
+    hello = [row("Hello!", n, "Bo", kind="comms", channel="team") for n in range(3)]
+    dedup = Dedup()
+    assert len(dedup.update(0.0, hello[:1])[0]) == 1
+    assert len(dedup.update(1.0, [hello[0], replace(hello[1], confidence=0.7)])[0]) == 1
+    assert len(dedup.update(2.0, hello)[0]) == 1
+    assert texts(dedup.recent) == ["Hello!"] * 3
+
+
+def test_a_new_line_in_the_row_of_a_weak_one_that_moved_up_is_its_own_line():
+    """A full box scrolls: the new line stands where the weak one stood a second ago."""
+    box = [row(f"line {n}", n, "Bo") for n in range(3)]
+    weak = row("hmm (I)", 3, "Cy", 0.7)
+    dedup = Dedup()
+    dedup.update(0.0, [*box, weak])
+    up = [replace(line, box=row("", n).box, head=row("", n).box)
+          for n, line in enumerate([*box[1:], weak])]  # fmt: skip
+    new, _ = dedup.update(1.0, [*up, row("so true", 3, "Di", 0.8)])
+    assert texts(new) == ["so true"]
+    # ...and in a frame that reads every line another way nothing shows the box stood still:
+    # the new line is never taken for the weak one that stood in its row
+    dedup = Dedup()
+    dedup.update(0.0, [row("first one here", 2, "Bo", 0.7), weak])
+    misread = [row("xx TITI ww", 2, "Gy", 0.7), row("so true", 3, "Di", 0.8)]
+    assert "so true" in texts(dedup.update(1.0, misread)[0])
+
+
+def test_only_a_fresh_weak_row_takes_another_reading():
+    dedup = Dedup()
+    dedup.update(0.0, [row("(I)", 0, confidence=0.68)])
+    assert dedup.update(2.0, [row("()l", 0, confidence=0.7)])[0] == []  # the same row, again
+    # alone in the box, nothing shows it stood still: another name's line is another line
+    lone = Dedup()
+    lone.update(0.0, [row("(I)", 0, "Cy", 0.68)])
+    assert texts(lone.update(2.0, [row("gg", 0, "Bo")])[0]) == ["gg"]
+    assert [y.best.speaker for y in lone.recent] == ["Cy", "Bo"]
+    # faded since: the next line in that spot is somebody else's
+    assert texts(dedup.update(9.0, [row("anyone here", 0, "Bo", 0.7)])[0]) == ["anyone here"]
+    # two good readings that differ are two lines, wherever they stand
+    dedup = Dedup()
+    dedup.update(0.0, [row("nice", 0, "Bo")])
+    assert texts(dedup.update(1.0, [row("well played all", 0, "Cy")])[0]) == ["well played all"]
+    # a callout and a typed line are never one row
+    dedup = Dedup()
+    dedup.update(0.0, [row("(I)", 0, confidence=0.68)])
+    assert len(dedup.update(1.0, [row("Hello!", 0, "Bo", 0.7, kind="comms")])[0]) == 1
+
+
+def test_in_an_opened_chat_the_row_is_the_same_line_however_old():
+    """Nothing fades while the chat is open: the incident's four reads were 19 s apart."""
+    prompt = ChatLine("input", "unknown", "[Group]", 0.99, Region(110, 900, 170, 40))
+    dedup, stored = Dedup(), []
+    for t, text in [(0.0, "(I)"), (5.0, "()l"), (10.0, "TITI"), (15.0, "(°°)~"), (19.0, "(I)")]:
+        stored += dedup.update(t, [row(text, 0, confidence=0.68), prompt])[0]
+    assert len(stored) == 1 and stored[0].total() == 5
