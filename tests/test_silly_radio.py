@@ -40,9 +40,9 @@ def test_what_does_not_move_it(rig):
 
 def test_in_words_too():
     assert radio.words(None, "team") == radio.WAITING
-    assert radio.words("team", None) == "they type in team."
-    assert radio.words("team", "team") == "they type in team. you too."
-    assert radio.words("match", "team") == "they type in match. your last one: team."
+    assert radio.words("team", None) == "they write in team."
+    assert radio.words("team", "team") == "they write in team. you too."
+    assert radio.words("match", "team") == "they write in match. your last one: team."
 
 
 async def test_live(rig):
@@ -50,7 +50,7 @@ async def test_live(rig):
     async with rig.live("radio") as user:
         await user.should_see(radio.WAITING)
         rig.say("tortillaTank", "hello", channel="match", ago=1)
-        await user.should_see("they type in match.", retries=40)
+        await user.should_see("they write in match.", retries=40)
         (box,) = user.find(marker="silly-radio-box").elements
         assert "yt-silly-radio--match" in box.classes and "yt-silly-radio--on" in box.classes
 
@@ -62,6 +62,6 @@ async def test_same_after_a_win_and_a_loss(rig, outcome):
     rig.say("tortillaTank", "gg", channel="match", ago=3)
     rig.end(outcome)
     async with rig.live("radio") as user:
-        await user.should_see("they type in match. your last one: team.")
+        await user.should_see("they write in match. your last one: team.")
         (box,) = user.find(marker="silly-radio-box").elements
         assert " ".join(box.classes) == radio.classes("match", "team")

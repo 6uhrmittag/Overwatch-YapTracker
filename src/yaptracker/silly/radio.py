@@ -1,4 +1,4 @@
-"""Old radio (#948): the needle stands on the channel other people type in right now, a small pin
+"""Old radio (#948): the needle stands on the channel other people write in right now, a small pin
 on the one you typed in last. Apart: your next line would go somewhere else than theirs."""
 
 from nicegui import ui
@@ -9,7 +9,7 @@ ON_AIR_S = 60.0
 CHANNELS = ("team", "match", "group")
 PLACES = dict(zip(CHANNELS, (138, 220, 302), strict=True))  # px on the dial
 OFF = 103  # where the needle rests
-WAITING = "radio off. nobody is typing."
+WAITING = "radio off. nobody is writing."
 
 
 def last_channel(lines) -> str | None:
@@ -17,7 +17,7 @@ def last_channel(lines) -> str | None:
 
 
 def tune(typed, now: float) -> tuple[str | None, str | None]:
-    """(the channel others typed in last, for a minute; the one you typed in last)."""
+    """(the channel others wrote in last, for a minute; the one you typed in last)."""
     lines = [m for m in typed if not m.flagged]
     others = [m for m in lines if m.role != "me" and now - m.ts < ON_AIR_S]
     return last_channel(others), last_channel([m for m in lines if m.role == "me"])
@@ -26,7 +26,7 @@ def tune(typed, now: float) -> tuple[str | None, str | None]:
 def words(theirs: str | None, yours: str | None) -> str:
     if theirs is None:
         return WAITING
-    said = f"they type in {theirs}."
+    said = f"they write in {theirs}."
     if yours is None:
         return said
     return f"{said} you too." if yours == theirs else f"{said} your last one: {yours}."
@@ -116,7 +116,7 @@ def build(lab):
 FEATURE = Feature(
     "radio",
     "Old radio",
-    "The needle shows the channel people type in right now. "
+    "The needle shows the channel people write in right now. "
     "The pin shows the one you typed in last.",
     build,
     order=22,
