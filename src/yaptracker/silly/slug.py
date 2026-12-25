@@ -184,8 +184,9 @@ def build(lab):
         if view == shown[0]:
             return
         shown[0] = view
-        says.set_text(READING if soon[0] else WAITING if now is None else WRITING if writing else
-                      f"page {at[0] + 1} of {len(pages)} tonight")  # fmt: skip
+        quiet = READING if soon[0] else WAITING if now is None else WRITING if writing else ""
+        lab.sleep(bool(quiet), quiet)
+        says.set_text(quiet or f"page {at[0] + 1} of {len(pages)} tonight")
         first, last = ending(now["text"] if now and not writing else "")
         page.set_text(first)
         end.set_text(last)

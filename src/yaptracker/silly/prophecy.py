@@ -149,6 +149,7 @@ def build(lab):
             return
         shown[0] = says
         whole = bool(now and now["text"]) and not opening
+        lab.sleep(not whole, says)
         text.set_text(says)
         text.classes(**{"remove" if whole else "add": "yt-silly-prophecy-text--soft"})
         line.set_text(f"once typed as: {now['line']}" if whole else "")

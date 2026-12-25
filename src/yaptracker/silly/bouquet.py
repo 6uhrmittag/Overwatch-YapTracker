@@ -107,6 +107,7 @@ def build(lab):
 
     def tick() -> None:
         over = lab.match_id if lab.match_id is not None and not lab.in_match else None
+        lab.sleep(over is None, WAITING)
         if over != now["match"]:
             now.update(match=over, players=None, names=[], copied=False, ai=None)
             copy.set_visibility(over is not None)

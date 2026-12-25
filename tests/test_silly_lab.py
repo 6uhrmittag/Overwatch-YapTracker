@@ -207,6 +207,127 @@ async def test_all_off_and_surprise_me(rig, monkeypatch):
         assert config.silly_on() == set()
 
 
+# Sleepy tiles (#935) --------------------------------------------------------------------------
+
+
+def _tile(user, feature: str) -> set[str]:
+    return set(next(iter(user.find(marker=f"silly-{feature}").elements)).classes)
+
+
+async def _until(condition) -> None:
+    for _ in range(80):
+        if condition():
+            return
+        await _pause()
+    raise AssertionError("it never happened")
+
+
+async def test_a_tile_with_nothing_to_say_lies_down_and_gets_up(rig, monkeypatch):
+    nothing = [True]
+
+    def sleepy(lab):
+        ui.label("the big thing")
+        return lambda: lab.sleep(nothing[0], "zzz nothing here")
+
+    install(
+        monkeypatch,
+        Feature("sleepy", "Sleepy", "A hint.", sleepy),
+        Feature("plain", "Plain", "A hint.", lambda lab: None),
+    )
+    async with rig.live("sleepy", "plain") as user:
+        await user.should_see("zzz nothing here", retries=40)  # just built: at once
+        assert "yt-lab-tile--asleep" in _tile(user, "sleepy")
+        assert _tile(user, "plain") == {"yt-lab-tile"}
+        nothing[0] = False
+        await _until(lambda: "yt-lab-tile--asleep" not in _tile(user, "sleepy"))
+        await user.should_not_see("zzz nothing here")
+        monkeypatch.setattr(silly_lab, "CALM_S", 0.0)
+        nothing[0] = True
+        await _until(lambda: "yt-lab-tile--asleep" in _tile(user, "sleepy"))
+        assert _tile(user, "plain") == {"yt-lab-tile"}
+
+
+def test_it_lies_down_only_after_a_calm_while(rig, monkeypatch):
+    clock = [100.0]
+    monkeypatch.setattr(silly_lab.time, "monotonic", lambda: clock[0])
+    tile = silly_lab.Tile.__new__(silly_lab.Tile)
+    tile.lab, tile.asleep, tile._awake_at = rig.lab("psst"), False, None
+    tile.box = tile._nap = tile._words = _Anything()
+    states = []
+    for at, nothing in ((0, 0), (1, 1), (5, 1), (8, 1), (9, 0), (10, 1), (17, 0), (18, 1), (25, 1)):
+        clock[0] = 100.0 + at
+        tile.lab.sleep(bool(nothing), "zzz")
+        tile.settle()
+        states.append(tile.asleep)
+    assert states == [False, False, False, True, False, False, False, False, True]
+
+
+class _Anything:
+    def __getattr__(self, name):
+        return lambda *args, **kwargs: self
+
+
+async def test_a_half_tile_alone_takes_the_whole_row(rig, monkeypatch):
+    nothing = [False]
+
+    def build(lab):
+        return lambda: lab.sleep(nothing[0], "zzz")
+
+    install(monkeypatch, *(
+        Feature(f"h{n}", f"H{n}", "A hint.", build if n == 1 else lambda lab: None, wide=False)
+        for n in range(3)
+    ))  # fmt: skip
+    monkeypatch.setattr(silly_lab, "CALM_S", 0.0)
+    async with rig.live("h0", "h1", "h2") as user:
+
+        def alone() -> list[int]:
+            return [n for n in range(3) if "yt-lab-tile--alone" in _tile(user, f"h{n}")]
+
+        await _until(lambda: alone() == [2])
+        nothing[0] = True
+        await _until(lambda: alone() == [])
+
+
+async def test_a_crash_while_asleep_switches_only_that_feature_off(rig, monkeypatch):
+    boom = [False]
+
+    def bad(lab):
+        def tick():
+            lab.sleep(True, "zzz")
+            if boom[0]:
+                raise RuntimeError("boom")
+
+        return tick
+
+    install(
+        monkeypatch,
+        Feature("bad", "Bad", "Breaks.", bad),
+        Feature("good", "Good", "Ok.", lambda lab: lab.sleep(True, "also asleep")),
+    )
+    from nicegui.testing import user_simulation
+
+    from yaptracker.ui import shell
+
+    _lab.switch("bad", True)
+    _lab.switch("good", True)
+    async with user_simulation(root=shell.root) as user:
+        await user.open("/")
+        await user.should_see("zzz", retries=40)
+        boom[0] = True
+        await _until(lambda: config.silly_crashed() == {"bad"} and not _found(user, "silly-bad"))
+        assert config.silly_on() == {"good"}
+        await user.should_see("also asleep", retries=40)
+
+
+async def test_before_the_first_match_nearly_every_real_tile_sleeps(rig):
+    ids = [f.id for f in silly.features()]
+    known = {"psst", "goldfish", "bento", "moths", "phrasebook", "snail", "shell", "bouquet",
+             "slug", "prophecy", "egg", "sourdough", "iou", "tea"}  # fmt: skip
+    async with rig.live(*ids) as user:
+        await _until(lambda: all("yt-lab-tile--asleep" in _tile(user, i) for i in known))
+        assert "yt-lab-tile--asleep" not in _tile(user, "paw")  # buttons
+
+
 # The AI ---------------------------------------------------------------------------------------
 
 

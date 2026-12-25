@@ -12,6 +12,9 @@ One feature = one module in this folder with a `FEATURE = Feature(...)`. Nothing
             words.set_text(f"{len(lab.messages)} yaps")
         return tick
 
+    # nothing to show and nothing to press right now? lab.sleep(True, "no yaps yet."): the tile is
+    # one thin row under the others until lab.sleep(False). Call it in every tick, it's cheap.
+
     FEATURE = Feature("yap_count", "Yap count", "Counts the yaps of this match.", build)
 
 Rules (docs/ui.md → Silly Lab): off means off, read-only database, own state only through

@@ -86,6 +86,8 @@ def build(lab):
         if what == "up" and not now["due"]:
             now["due"] = True
             lab.save(dict(now))
+        # in a match there is nothing to press
+        lab.sleep(what == "match", f"for later: {now['note']}" if now["note"] else EMPTY)
         if shown[0] == (what, now["note"]):
             return
         shown[0] = (what, now["note"])

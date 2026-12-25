@@ -80,6 +80,7 @@ def build(lab):
 
     def tick():
         found = newest(lab.typed, lab.now)
+        lab.sleep(found is None, WAITING)
         if found == shown[0]:
             return
         shown[0] = found

@@ -62,7 +62,13 @@ class Lab:
 
     def __init__(self, feature: Feature, shared: "Moment") -> None:
         self.feature, self._shared = feature, shared
+        self.asleep, self.nap_words = False, ""  # LabArea reads them after every tick
         self.ai = lab_ai  # .ask(job, task, facts, lines, demo_answer) / .answer(job)
+
+    def sleep(self, asleep: bool, words: str = "") -> None:
+        """True: nothing to show and nothing to press right now. The tile becomes one thin row
+        with these words (your waiting line), below the awake ones. False: back up at once."""
+        self.asleep, self.nap_words = bool(asleep), str(words) if asleep else ""
 
     @property
     def now(self) -> float:
