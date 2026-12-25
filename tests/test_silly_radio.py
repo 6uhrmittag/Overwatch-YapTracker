@@ -8,7 +8,7 @@ from yaptracker.silly import radio
 
 def tuned(rig) -> tuple:
     lab = rig.lab("radio")
-    return radio.tune(lab.typed, lab.now)
+    return radio.tune(lab.typed, lab.now, lab.in_match)
 
 
 def test_the_newest_line_of_others_and_yours(rig):
@@ -28,6 +28,15 @@ def test_off_after_a_minute(rig):
     assert tuned(rig) == (None, None)
 
 
+def test_after_the_match_the_last_one_stays(rig):
+    rig.start()
+    rig.say("tortillaTank", "hello", ago=200)
+    assert tuned(rig) == (None, None)
+    rig.end()
+    assert tuned(rig) == ("match", None)
+    assert radio.words("match", None, False) == "last heard: match."
+
+
 def test_what_does_not_move_it(rig):
     rig.start()
     rig.say("tortillaTank", "hello", channel="match", ago=30)
@@ -39,10 +48,10 @@ def test_what_does_not_move_it(rig):
 
 
 def test_in_words_too():
-    assert radio.words(None, "team") == radio.WAITING
-    assert radio.words("team", None) == "they write in team."
-    assert radio.words("team", "team") == "they write in team. you too."
-    assert radio.words("match", "team") == "they write in match. your last one: team."
+    assert radio.words(None, "team", True) == radio.WAITING
+    assert radio.words("team", None, True) == "they write in team."
+    assert radio.words("team", "team", True) == "they write in team. you too."
+    assert radio.words("match", "team", True) == "they write in match. your last one: team."
 
 
 async def test_live(rig):
@@ -62,6 +71,7 @@ async def test_same_after_a_win_and_a_loss(rig, outcome):
     rig.say("tortillaTank", "gg", channel="match", ago=3)
     rig.end(outcome)
     async with rig.live("radio") as user:
-        await user.should_see("they write in match. your last one: team.")
+        await user.should_see("last heard: match.")
         (box,) = user.find(marker="silly-radio-box").elements
-        assert " ".join(box.classes) == radio.classes("match", "team")
+        assert " ".join(box.classes) == radio.classes("match", "team", False)
+        assert "yt-silly-radio--over" in box.classes and "yt-silly-radio--on" not in box.classes

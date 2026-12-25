@@ -16,16 +16,19 @@ def last_channel(lines) -> str | None:
     return next((m.channel for m in reversed(lines) if m.channel in CHANNELS), None)
 
 
-def tune(typed, now: float) -> tuple[str | None, str | None]:
-    """(the channel others wrote in last, for a minute; the one you typed in last)."""
+def tune(typed, now: float, live: bool) -> tuple[str | None, str | None]:
+    """(the channel others wrote in last; the one you typed in last). In a match theirs
+    counts for a minute; after it the last one stays, as nothing is live any more."""
     lines = [m for m in typed if not m.flagged]
-    others = [m for m in lines if m.role != "me" and now - m.ts < ON_AIR_S]
+    others = [m for m in lines if m.role != "me" and not (live and now - m.ts >= ON_AIR_S)]
     return last_channel(others), last_channel([m for m in lines if m.role == "me"])
 
 
-def words(theirs: str | None, yours: str | None) -> str:
+def words(theirs: str | None, yours: str | None, live: bool) -> str:
     if theirs is None:
         return WAITING
+    if not live:
+        return f"last heard: {theirs}."
     said = f"they write in {theirs}."
     if yours is None:
         return said
@@ -74,6 +77,7 @@ CSS = (
 .yt-silly-radio svg .yt-silly-radio-station { font-size: 25px; letter-spacing: .5px; fill: #8d7a58; }
 .yt-silly-radio-light { opacity: 0; transition: opacity .3s; }
 .yt-silly-radio--on .yt-silly-radio-light { opacity: .16; }
+.yt-silly-radio--over .yt-silly-radio-station, .yt-silly-radio--over .yt-silly-radio-needle { opacity: .5; }
 .yt-silly-radio-needle { transition: transform .8s cubic-bezier(.3, 1.7, .5, 1); }
 .yt-silly-radio-pin { opacity: 0; transition: transform .4s ease-out; }
 .yt-silly-radio-what { margin-top: 3px; text-align: center; font-size: 15px; line-height: 1.2; font-weight: 700; color: var(--yt-text-soft); }
@@ -90,8 +94,9 @@ CSS = (
 )
 
 
-def classes(theirs: str | None, yours: str | None) -> str:
-    on = f" yt-silly-radio--on yt-silly-radio--{theirs}" if theirs else ""
+def classes(theirs: str | None, yours: str | None, live: bool) -> str:
+    on = f" yt-silly-radio--{theirs}" if theirs else ""
+    on += " yt-silly-radio--on" if theirs and live else "" if live else " yt-silly-radio--over"
     return "yt-silly-radio" + on + (f" yt-silly-radio--you-{yours}" if yours else "")
 
 
@@ -102,7 +107,7 @@ def build(lab):
     shown: list = [()]
 
     def tick() -> None:
-        now = tune(lab.typed, lab.now)
+        now = *tune(lab.typed, lab.now, lab.in_match), lab.in_match
         if now == shown[0]:
             return
         shown[0] = now
