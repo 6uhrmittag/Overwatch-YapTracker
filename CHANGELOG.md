@@ -4,6 +4,9 @@ What changed in YapTracker, newest first, in plain words. Every merge is a pre-r
 
 ## v1.4: on the way to v1.4.0
 
+### 2026-12-25 · A kaomoji the AI reads right is kept (#893)
+- When AI correction reads a kaomoji with letters or shapes the chat reader doesn't know, like `つ` or a table flip, that reading is now taken. Before, it was thrown away and the line kept digits and stray letters in their place.
+
 ### 2026-12-25 · A badly read line by nobody you met is not kept (#887)
 - A line that could hardly be read, by a name nobody in the match has, is no longer stored, and no player is made for it. It waits for a better reading while it's on screen; your own lines, your crew's and lines by people who already spoke are kept as before.
 - The evening's line in the log counts these under "seen but not stored".
