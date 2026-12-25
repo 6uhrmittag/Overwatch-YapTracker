@@ -112,9 +112,9 @@ def test_each_trigger():
 
 
 @pytest.mark.parametrize("text", ["(*", "*__*", "(I)", "()l", "^^", "(╯°□°)╯︵ ┻━┻", "◇ :)"])
-def test_a_kaomoji_is_mostly_symbols_and_never_sent_for_being_short(text):
+def test_a_kaomoji_is_mostly_symbols_and_is_sent_for_it(text):
     assert ai_correct.mostly_symbols(text)
-    assert "very short" not in triggers(text)
+    assert "symbols" in triggers(text)  # the AI may know characters the reader lacks (#893)
 
 
 @pytest.mark.parametrize("text", ["ok", "gg", "xD", ":3", "T_T", "gg :)", "Thanks! ◇", "◇", "42"])
@@ -280,6 +280,12 @@ def test_a_kaomoji_with_characters_ocr_cant_write_is_taken(tmp_path, ocr, ai):
     m = store.message(mid)
     assert glyphs.unnamed(m.text) == ai and m.original_text == ocr and w.corrected == 1
     store.close()
+
+
+@pytest.mark.parametrize(("ocr", "ai"), [("gg wp", "wp ❤"), ("no u r", "no ❤")])
+def test_short_words_arent_pieces_of_a_kaomoji(ocr, ai):
+    """Review: one unknown character in the answer must not let "gg" go."""
+    assert ai_correct.worse_text(ocr, ai) is not None
 
 
 def test_real_words_are_still_never_dropped_for_a_kaomoji(tmp_path):
