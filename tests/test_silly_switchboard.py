@@ -85,6 +85,13 @@ def test_people_keep_their_jack():
     assert svg.count("yt-silly-switchboard-cable--new") == 1 and svg.count("#ffd98a") == 2
 
 
+def test_your_cable_is_the_thick_one():
+    seats = [sb.YOU, 2, 3, None, None, None]
+    yours = sb.drawing([call(1, sb.YOU, 2)], seats, set())
+    theirs = sb.drawing([call(1, 2, 3)], seats, set())
+    assert 'stroke-width="10"/>' in yours and 'stroke-width="10"/>' not in theirs
+
+
 async def test_the_board_live(rig):
     rig.start()
     async with rig.live("switchboard") as user:

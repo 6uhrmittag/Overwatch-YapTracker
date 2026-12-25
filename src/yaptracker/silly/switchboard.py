@@ -20,7 +20,7 @@ JACKS = [(x, y) for y in (20, 58) for x in (59, 176, 293)]  # two rows of three
 YOU = "me"
 WAITING = "the operator is knitting. nobody is talking."
 NOW = "who is talking with whom"
-AFTER = "most calls of this match"
+AFTER = "the cables of this match"
 CHANNELS = ("team", "match", "group")
 
 
@@ -103,6 +103,7 @@ def drawing(cables: list[Call], seats: list, fresh: set[int]) -> str:
         deep = max(y1, y2) + 26 + 7 * n
         path = f"M{x1} {y1} C{x1} {deep} {x2} {deep} {x2} {y2}"
         colour = f"var(--yt-{call.channel if call.channel in CHANNELS else 'chat'})"
+        wide = 10 if YOU in call.pair else 5  # you find yours first
         plugs = "".join(
             f'<circle cx="{x}" cy="{y}" r="8" fill="{colour}" stroke="#0b0d12" stroke-width="2"/>'
             f'<circle cx="{x - 2}" cy="{y - 2.5}" r="2.2" fill="#fff" opacity=".75"/>'
@@ -111,8 +112,8 @@ def drawing(cables: list[Call], seats: list, fresh: set[int]) -> str:
         new = " yt-silly-switchboard-cable--new" if call.id in fresh else ""
         ropes += (
             f'<g class="yt-silly-switchboard-cable{new}"><g fill="none" stroke-linecap="round">'
-            f'<path d="{path}" stroke="#0b0d12" stroke-width="10" opacity=".55"/>'
-            f'<path d="{path}" stroke="{colour}" stroke-width="6"/>'
+            f'<path d="{path}" stroke="#0b0d12" stroke-width="{wide + 4}" opacity=".55"/>'
+            f'<path d="{path}" stroke="{colour}" stroke-width="{wide}"/>'
             f'<path d="{path}" stroke="#fff" stroke-width="1.6" stroke-dasharray="5 7" '
             f'opacity=".45"/></g>{plugs}</g>'
         )
