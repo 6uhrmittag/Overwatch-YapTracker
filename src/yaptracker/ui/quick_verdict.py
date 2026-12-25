@@ -15,6 +15,11 @@ UNDO_S = 5.0
 OWN_CLICK = "(e) => { e.stopPropagation(); emit(); }"
 # A click that ends a text selection isn't a click on the name (#221).
 CLICK_NOT_DRAG = "(e) => { e.stopPropagation(); if (window.getSelection().isCollapsed) emit(); }"
+WHO = "yt-line-name--who"  # a name with a menu; without it the click is the line's (picture, pick)
+NAME_CLICK = (
+    f"(e) => {{ if (!e.currentTarget.classList.contains('{WHO}')) return; "
+    "e.stopPropagation(); if (window.getSelection().isCollapsed) emit(); }"
+)
 # Stickers given or taken anywhere in the UI, and merges: the lines shown (#758, #854) and the
 # who-wrote strip (#752) look at this. Never call store.set_verdict from the UI: keep_verdict.
 _changes = [0]
@@ -163,9 +168,30 @@ def who_menu(anchor: ui.element, player_id: int) -> None:
     menu.open()
 
 
+def _menu_player(message) -> int | None:
+    """Whose menu a line's name opens: other players only, not you, crew or system lines."""
+    if message.role in ("me", "crew") or message.channel == "system":
+        return None
+    return message.player_id
+
+
 def clickable_name(name: ui.element, message) -> None:
-    """Names of other players in Live and transcripts open the menu; not you, crew or system."""
-    if message.player_id is None or message.role in ("me", "crew") or message.channel == "system":
-        return
-    name.classes(add="yt-line-name--who").props('title="Verdict, note, profile"')
-    name.on("click", lambda: who_menu(name, message.player_id), js_handler=CLICK_NOT_DRAG)
+    """Names of other players in Live and transcripts open the menu, of whoever the line belongs
+    to when it's clicked: it can be linked to somebody else after it was drawn (#855)."""
+
+    def clicked() -> None:
+        now = runtime.store.message(message.id) if runtime.store else None
+        player_id = _menu_player(now or message)
+        if player_id is not None:
+            who_menu(name, player_id)
+
+    name.on("click", clicked, js_handler=NAME_CLICK)
+    link_name(name, message)
+
+
+def link_name(name: ui.element, message) -> None:
+    """Show whether the name opens a menu, as the line is linked now (#855)."""
+    if _menu_player(message) is None:
+        name.classes(remove=WHO).props(remove="title")
+    else:
+        name.classes(add=WHO).props('title="Verdict, note, profile"')
