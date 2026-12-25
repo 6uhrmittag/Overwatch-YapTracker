@@ -240,7 +240,8 @@ def test_the_same_reading_changes_nothing(tmp_path):
 
 
 @pytest.mark.parametrize(("channel", "ocr", "ai"), [
-    ("match", "(*", "(*_^)"), ("group", "(I)", "(╯°□°)╯︵ ┻━┻"), ("team", "*__*", "*_*")])  # fmt: skip
+    ("match", "(*", "(*_^)"), ("group", "(I)", "(╯°□°)╯︵ ┻━┻"), ("team", "*__*", "*_*"),
+])  # fmt: skip
 def test_a_kaomoji_keeps_ocrs_text_but_a_misread_name_is_still_fixed(tmp_path, caplog, channel,
                                                                       ocr, ai):  # fmt: skip
     """The AI made "(*_^)" of an OCR "(*" (#887): for a line of symbols OCR's text stays."""
