@@ -16,8 +16,8 @@ OWN_CLICK = "(e) => { e.stopPropagation(); emit(); }"
 # A click that ends a text selection isn't a click on the name (#221).
 CLICK_NOT_DRAG = "(e) => { e.stopPropagation(); if (window.getSelection().isCollapsed) emit(); }"
 WHO = "yt-line-name--who"  # a name with a menu; without it the click is the line's (picture, pick)
-NAME_CLICK = (
-    f"(e) => {{ if (!e.currentTarget.classList.contains('{WHO}')) return; "
+NAME_CLICK = (  # WHO, written out
+    "(e) => { if (!e.currentTarget.classList.contains('yt-line-name--who')) return; "
     "e.stopPropagation(); if (window.getSelection().isCollapsed) emit(); }"
 )
 # Stickers given or taken anywhere in the UI, and merges: the lines shown (#758, #854) and the
