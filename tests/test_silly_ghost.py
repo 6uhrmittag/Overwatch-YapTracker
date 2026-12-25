@@ -58,7 +58,7 @@ async def test_the_same_words_after_a_victory_and_a_defeat(rig, outcome):
     expected = ghost.babble(LINES, Random(f"ghost {rig.tracker.match_id}"))
     async with rig.live("ghost") as user:
         await user.should_see(expected, retries=40)
-        await user.should_see("made of 4 of your yaps")  # yours only: no name, crew, stranger or flag
+        await user.should_see("made of 4 of your yaps")  # no name, crew, flag
         rig.end(outcome)
         await user.should_see(expected)
 
