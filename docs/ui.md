@@ -231,6 +231,8 @@ How to write one: the docstring of `silly/__init__.py`.
 - **Sleepy tiles (#935):** a tile with nothing to show and nothing to press says so
   (`lab.sleep(True, waiting line)`) and becomes one thin row below the awake ones. It wakes at
   once and lies down after 8 s, so nothing jumps while somebody reads.
+- **Surprise me every evening (#936):** off by default. The evening's first match swaps its last 3
+  picks for 3 new ones; what was switched on or off by hand stays that way.
 - **At a glance.** In a match: one big thing, no click needed. Longer things wait for the queue.
 - **Kaomoji and emoji are allowed inside the lab's tiles** (font `--yt-chat-font`), the second
   exception to "no emoji" after chat content. Not in Settings, buttons or anywhere else.

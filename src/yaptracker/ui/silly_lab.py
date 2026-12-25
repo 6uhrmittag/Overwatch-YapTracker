@@ -1,18 +1,21 @@
 """The Silly Lab in the UI (#901): the lab area in Live's right column and the card "Experimental"
 in Settings. The features are in yaptracker/silly/, one module each."""
 
+import logging
 import random
 import time
 from collections.abc import Callable
 
 from nicegui import ui
 
-from yaptracker import config
+from yaptracker import config, days
 from yaptracker.silly import Feature, Tick, _ai, _lab, features
 from yaptracker.ui.components import button, switch
 
-SURPRISE = 3
+log = logging.getLogger(__name__)
+
 CALM_S = 8.0  # a tile with nothing more to say stays this long before it lies down
+EVENING = "The evening's first match swaps in 3 random ones and keeps what you chose."
 NO_KEY = "No OpenRouter key yet, so it shows its house version."
 
 
@@ -72,14 +75,17 @@ class LabArea:
         self._moment = _lab.Moment()
         self._tiles: list[Tile] = []
         self._built: int | None = None
+        self._last_pick: str | None = None  # None: no "Surprise me every evening"
 
     def refresh(self) -> None:
         """Once a second from Live's own timer; never raises."""
         if self._built != _lab.version():
             self._build()
-        if not self._tiles:
+        if not self._tiles and self._last_pick is None:
             return
         self._moment.next()
+        if self._last_pick is not None and self._surprise():
+            self._build()
         for tile in self._tiles:
             try:
                 if tile.tick is not None:
@@ -91,8 +97,27 @@ class LabArea:
         for n, tile in enumerate(halves):
             tile.stretch(n == len(halves) - 1 and n % 2 == 0)
 
+    def _surprise(self) -> bool:
+        """A match runs and it is the first of its evening: 3 new features (#936)."""
+        try:
+            status = self._moment.status
+            if self._moment.match_id is None or status is None or status.ended:
+                return False
+            evening = days.day_of(self._moment.now)
+            if evening == self._last_pick:
+                return False
+            if days.day_of(status.started_at or self._moment.now) != evening:
+                return False  # an older evening's match whose end nobody saw
+            self._last_pick = evening  # also when it fails: not again every second
+            _lab.evening_surprise(evening)
+        except Exception:
+            log.exception("silly: no surprise this evening")
+        return self._built != _lab.version()
+
     def _build(self) -> None:
         self._built, self._tiles = _lab.version(), []
+        on, last = config.silly_evening()
+        self._last_pick = last if on else None
         self.box.clear()
         self._moment.next()
         for feature in _lab.active():
@@ -124,9 +149,14 @@ def experimental_card() -> None:
                 "Small silly things for the right side of Live. They are all off at first. "
                 "Surprise me switches on 3 of them."
             ).classes("yt-hint")
+            evening = ui.element("div")
             rows = ui.element("div").classes("yt-lab-switches")
 
     def draw() -> None:
+        evening.clear()
+        with evening:
+            switch("Surprise me every evening", config.silly_evening()[0], _lab.switch_evening,
+                   hint=EVENING).mark("silly-evening")  # fmt: skip
         rows.clear()
         on, broken = config.silly_on(), config.silly_crashed()
         with rows:
@@ -157,5 +187,5 @@ def surprise() -> None:
     """3 more that need no key, among those that are off (fewer when fewer are left)."""
     on = config.silly_on()
     off = [f.id for f in features() if not f.ai and f.id not in on]
-    for feature_id in random.sample(off, min(SURPRISE, len(off))):
+    for feature_id in random.sample(off, min(_lab.SURPRISE, len(off))):
         _lab.switch(feature_id, True)

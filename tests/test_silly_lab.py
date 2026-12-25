@@ -328,6 +328,112 @@ async def test_before_the_first_match_nearly_every_real_tile_sleeps(rig):
         assert "yt-lab-tile--asleep" not in _tile(user, "paw")  # buttons
 
 
+# Surprise me every evening (#936) -------------------------------------------------------------
+
+
+def _many(monkeypatch, count: int = 12) -> None:
+    made = [Feature(f"f{n}", f"F{n}", "A hint.", lambda lab: None) for n in range(count)]
+    install(
+        monkeypatch, *made, Feature("robot", "Robot", "Sends numbers.", lambda lab: None, ai=True)
+    )
+
+
+def test_every_evening_swaps_only_its_own_picks(rig, monkeypatch):
+    _many(monkeypatch)
+    _lab.switch("f0", True)
+    _lab.evening_surprise("2026-12-01")
+    assert config.silly_on() == {"f0"}  # off by default
+    _lab.switch_evening(True)
+    _lab.evening_surprise("2026-12-01")
+    first = config.silly_on() - {"f0"}
+    assert len(first) == 3 and "robot" not in first
+    _lab.evening_surprise("2026-12-01")
+    assert config.silly_on() == first | {"f0"}  # once per evening
+    _lab.evening_surprise("2026-12-02")
+    second = config.silly_on() - {"f0"}
+    assert len(second) == 3 and not second & first
+    kept = min(second)
+    _lab.switch(kept, False)
+    _lab.switch(kept, True)  # now it is yours
+    _lab.evening_surprise("2026-12-03")
+    assert {"f0", kept} <= config.silly_on() and len(config.silly_on()) == 5
+
+
+def test_what_you_switched_off_tonight_or_crashed_is_not_picked(rig, monkeypatch):
+    _many(monkeypatch, 5)
+    evening = _lab.days.day_of(time.time())
+    _lab.switch("f0", True)
+    _lab.switch("f0", False)
+    _lab.crashed(Feature("f1", "F1", "A hint.", lambda lab: None))
+    _lab.switch_evening(True)
+    _lab.evening_surprise(evening)
+    assert config.silly_on() == {"f2", "f3", "f4"} and config.silly_crashed() == {"f1"}
+    _lab.evening_surprise("2099-01-01")  # another evening: only the crash still counts
+    assert "f0" in config.silly_on() and "f1" not in config.silly_on()
+
+
+def test_all_off_is_all_off(rig, monkeypatch):
+    _many(monkeypatch)
+    _lab.switch_evening(True)
+    _lab.evening_surprise("2026-12-01")
+    _lab.all_off()
+    _lab.evening_surprise("2026-12-02")
+    assert config.silly_on() == set() and not config.silly_evening()[0]
+
+
+async def test_the_first_match_brings_the_surprise(rig, monkeypatch):
+    _many(monkeypatch)
+    async with rig.live() as user:
+        user.find(marker="nav-settings").click()
+        await user.should_see(silly_lab.EVENING)
+        user.find(marker="silly-evening").click()
+        assert config.silly_evening() == (True, "") and config.silly_on() == set()
+        user.find(marker="nav-live").click()
+        rig.start(ago=5)
+        await _until(lambda: len(config.silly_on()) == 3)
+        for name in config.silly_on():
+            await user.should_see(marker=f"silly-{name}", retries=40)
+        tonight = config.silly_on()
+        rig.end()
+        rig.start(ago=1)
+        for _ in range(25):
+            await _pause()
+        assert config.silly_on() == tonight
+
+
+async def test_an_old_match_without_an_end_is_no_first_match(rig, monkeypatch):
+    _many(monkeypatch)
+    _lab.switch_evening(True)
+    rig.start(ago=2 * 86400)
+    async with rig.live():
+        for _ in range(25):
+            await _pause()
+        assert config.silly_on() == set()
+        rig.start(ago=1)
+        await _until(lambda: len(config.silly_on()) == 3)
+
+
+async def test_a_broken_surprise_never_hurts_live(rig, monkeypatch):
+    calls = []
+
+    def broken(evening):
+        calls.append(evening)
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(_lab, "evening_surprise", broken)
+    install(
+        monkeypatch, Feature("good", "Good", "Ok.", lambda lab: ui.label("still here") and None)
+    )
+    _lab.switch_evening(True)
+    rig.start()
+    async with rig.live("good") as user:
+        await user.should_see("still here", retries=40)
+        await _until(lambda: calls)
+        for _ in range(25):
+            await _pause()
+        assert len(calls) == 1 and config.silly_on() == {"good"}
+
+
 # The AI ---------------------------------------------------------------------------------------
 
 
