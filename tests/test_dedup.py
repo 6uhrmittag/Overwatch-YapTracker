@@ -717,6 +717,11 @@ def test_only_a_fresh_weak_row_takes_another_reading():
     dedup = Dedup()
     dedup.update(0.0, [row("(I)", 0, confidence=0.68)])
     assert dedup.update(2.0, [row("()l", 0, confidence=0.7)])[0] == []  # the same row, again
+    # alone in the box, nothing shows it stood still: another name's line is another line
+    lone = Dedup()
+    lone.update(0.0, [row("(I)", 0, "Cy", 0.68)])
+    assert texts(lone.update(2.0, [row("gg", 0, "Bo")])[0]) == ["gg"]
+    assert [y.best.speaker for y in lone.recent] == ["Cy", "Bo"]
     # faded since: the next line in that spot is somebody else's
     assert texts(dedup.update(9.0, [row("anyone here", 0, "Bo", 0.7)])[0]) == ["anyone here"]
     # two good readings that differ are two lines, wherever they stand

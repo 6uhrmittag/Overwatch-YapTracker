@@ -456,7 +456,7 @@ class Dedup:
                         holed.whole = key(holed.best)
                     holed.match_keys.add(match_key(line))
                 continue
-            same = self._same_row(line, ts, on_screen, chat_open) if steady else None
+            same = self._same_row(line, ts, on_screen, chat_open, steady) if steady else None
             if same is not None:  # that line read another way (#887): never a second line
                 before = _stored(same.best)
                 same.add(line)
@@ -475,24 +475,27 @@ class Dedup:
         self.unstored = self._unstored(ts, rows, known)
         return [yap for _, yap in missed] + new, improved
 
-    def _steady(self, ts: float, lines: list[ChatLine], pairs: list[tuple[int, int]]) -> bool:
+    def _steady(self, ts: float, lines: list[ChatLine], pairs: list[tuple[int, int]]) -> int:
         """The box hasn't scrolled since the read before (#887): as many rows as then, and
-        every known line of this read stands where it stood. One of them at least has to show
-        it, unless the box holds a single row: a frame in which every line was misread proves
-        nothing. A new line makes one row more, or moves the others up in a full box."""
+        every known line of this read stands where it stood. 2: a known line shows it. 1: the
+        box holds a single row and nothing else to go by; there the name has to fit too. 0:
+        it moved, or a frame in which every line was misread proves nothing. A new line makes
+        one row more, or moves the others up in a full box."""
         if self._read is None or ts - self._read[0] > SAME_ROW_S or len(lines) != self._read[1]:
-            return False
+            return 0
         known = [(lines[i], self.recent[j].last) for i, j in pairs]
-        if not known and len(lines) != 1:
-            return False
-        return all(was is not None and _same_place(line, was) for line, was in known)
+        if not known:
+            return 1 if len(lines) == 1 else 0
+        return 2 if all(was is not None and _same_place(line, was) for line, was in known) else 0
 
     def _same_row(self, line: ChatLine, ts: float, on_screen: AbstractSet[int],
-                  chat_open: bool) -> "Yap | None":  # fmt: skip
+                  chat_open: bool, steady: int = 2) -> "Yap | None":  # fmt: skip
         """The fresh line a new-looking row is another reading of (#887): it stood in this very
         row, isn't on screen anywhere else in this read, and is too young to have faded (in an
         opened chat nothing fades: there, read a moment ago). Only where one of the two readings
-        is weak: two good readings that differ are two lines. Call only in a steady box."""
+        is weak: two good readings that differ are two lines. Call only in a steady box; where
+        no other line shows that it stood still (`steady` 1), only by a name that may be the
+        same: the weak line may have moved up unread while a new one took its row."""
         for yap in reversed(self.recent):
             said, was = yap.best, yap.last
             if yap.id in on_screen or was is None or said.kind != line.kind:
@@ -500,6 +503,8 @@ class Dedup:
             read = yap.seen if yap.seen is not None else yap.first_seen
             there = ts - yap.first_seen <= SAME_ROW_S or (chat_open and ts - read <= SAME_ROW_S)
             if not there or not _same_place(line, was):
+                continue
+            if steady < 2 and not _near(said.speaker, line.speaker):
                 continue
             if line.quality < GOOD or said.quality < GOOD:
                 return yap
