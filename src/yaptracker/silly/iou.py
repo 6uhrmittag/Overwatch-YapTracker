@@ -114,7 +114,7 @@ CSS = """
 .yt-silly-iou-why { margin-top: 7px; font-weight: 700; line-height: 1.2; color: var(--yt-muted); }
 .yt-silly-iou-buttons { display: flex; gap: 4px; margin: 3px 0 0 -8px; }
 .yt-silly-iou-btn { height: 32px; padding: 0 8px; font-size: 15px; }
-.yt-silly-iou-waiting { font-weight: 700; color: var(--yt-muted); }
+.yt-silly-iou-waiting { padding-left: 16px; font-weight: 700; color: var(--yt-muted); }
 """
 
 
