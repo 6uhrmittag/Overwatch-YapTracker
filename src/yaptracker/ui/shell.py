@@ -77,6 +77,7 @@ def _too_new(why: str) -> None:
 
 log = logging.getLogger(__name__)
 _loads = {"n": 0}
+_connects = {"n": 0}
 
 
 def _connected(page: Client) -> None:
@@ -84,6 +85,7 @@ def _connected(page: Client) -> None:
     stall doesn't cost the page (#562), a page the window has replaced would otherwise run its
     timers (Live's refresh, What's new) for minutes with nobody looking."""
     page.yt_connected = True
+    _connects["n"] += 1
     for other in list(Client.instances.values()):
         stale = getattr(other, "yt_connected", False) and not other.has_socket_connection
         if other is page or not stale:
@@ -94,6 +96,11 @@ def _connected(page: Client) -> None:
         waiting.clear()
         with contextlib.suppress(KeyError):  # gone already
             other.delete()
+
+
+def connects() -> int:
+    """How often a page was up (built, loaded and connected) since the start (#896)."""
+    return _connects["n"]
 
 
 def loads() -> int:
