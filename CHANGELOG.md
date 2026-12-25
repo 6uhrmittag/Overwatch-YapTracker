@@ -4,6 +4,29 @@ What changed in YapTracker, newest first, in plain words. Every merge is a pre-r
 
 ## v1.4: on the way to v1.4.0
 
+### 2026-12-26 · Faces and names open quicker (#960)
+- A familiar face, a click on a name, a sticker and a profile come up faster when you've met a lot of people.
+
+### 2026-12-26 · Shift-click in Live leaves hidden callouts alone (#867)
+- Picking lines in Live takes only what you see, as in a match's transcript: shift-click skips hidden callouts, and switching Callouts off un-picks them.
+
+### 2026-12-26 · Mixtape shows corrected lines (#941)
+- In the queue the tape shows the corrected text when one of your lines is fixed after the match.
+
+### 2026-12-26 · Silly Lab: Switchboard: who is talking with whom (#940)
+- New in Settings → Experimental: an old telephone switchboard. When somebody writes right after somebody else, or writes their name, a cable goes between the two.
+- In the queue it shows the cables of the match. Yours is the thick one.
+
+### 2026-12-26 · Silly Lab: a word nobody ever typed here before (#957)
+- New in Settings → Experimental: when you type a word that is nowhere in your whole chat history, it shows up big.
+
+### 2026-12-26 · Silly Lab: surprise me every evening (#936)
+- New switch in Settings → Experimental: the evening's first match swaps in 3 random features. What you switched on yourself stays on.
+
+### 2026-12-26 · Silly Lab: Old radio: which channel is on air (#948)
+- New in Settings → Experimental: an old radio. Its needle swings to the channel people write in right now, and a small pin shows where you typed last.
+- After the match the dial is dim and says which channel was heard last.
+
 ### 2026-12-26 · Silly Lab: shorter slug pages (#955)
 - The slug's diary pages are shorter now, so one fits in a glance.
 
