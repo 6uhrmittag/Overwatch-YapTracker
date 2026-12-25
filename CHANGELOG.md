@@ -4,6 +4,12 @@ What changed in YapTracker, newest first, in plain words. Every merge is a pre-r
 
 ## v1.4: on the way to v1.4.0
 
+### 2026-12-25 · IOU goblin: keeps the promises you typed (#930)
+- A small, serious goblin holds up a promise you typed, like "next time i play mercy", until the match is over. When somebody who chatted in that match writes again, he holds it up again. "Done" or "Not a promise" sends it away for good. Switch it on in Settings → Experimental.
+
+### 2026-12-25 · Tea timer: how long the queue usually takes (#931)
+- New in Settings → Experimental: in the queue a cup of tea says "usually about 3 min · enough for 1 tea". It is the middle one of your own last 20 waits in this queue. Under 5 waits it says that it doesn't know yet.
+
 ### 2026-12-25 · Sourdough: a jar that rises every evening (#915)
 - New in Settings → Experimental: a sourdough jar rises one line every evening you play and never shrinks. Its bubbles are words you typed tonight.
 - After 10 evenings it is a loaf with a face on your shelf, and a new jar starts.
