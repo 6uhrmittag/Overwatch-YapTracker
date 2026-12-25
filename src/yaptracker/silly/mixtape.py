@@ -140,6 +140,7 @@ def build(lab):
     state: dict = {"key": None, "tape": None, "reels": (0, 0), "typed": None, "texts": []}
 
     def show(said: tuple[str, str, str], reels: tuple[int, int], spin: bool = False) -> None:
+        lab.sleep(not said[0], said[1])  # only a waiting line has nothing on top
         for label, text in zip((top, big, below), said, strict=True):
             label.set_text(text)  # sent only when it changed
         if reels != state["reels"]:

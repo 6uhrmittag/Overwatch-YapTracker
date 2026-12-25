@@ -108,6 +108,7 @@ def build(lab):
 
     def tick() -> None:
         now = *tune(lab.typed, lab.now, lab.in_match), lab.in_match
+        lab.sleep(now[0] is None, WAITING)
         if now == shown[0]:
             return
         shown[0] = now

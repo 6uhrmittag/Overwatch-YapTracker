@@ -73,6 +73,7 @@ def build(lab):
     def show(new: dict | None) -> None:
         box.classes(**{"add" if new else "remove": "yt-silly-first--new"})
         if new:
+            lab.sleep(False)
             big.set_text(new["word"])
             small.set_text(f"you typed it first, in {count(now['yaps'], 'yap', 'yaps')}")
             return
@@ -85,6 +86,7 @@ def build(lab):
             small.set_text(f"last find: {old[-1]['word']} ({when(old[-1]['ts'], lab.now)})")
         else:
             small.set_text("")
+        lab.sleep(True, small.text or WAITING)
 
     def tick() -> None:
         fresh = lab.match_id != now["match"]

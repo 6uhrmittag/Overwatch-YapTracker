@@ -104,6 +104,7 @@ def build(lab):
         others = [i for i, m in rows if not on or m != key(on)]
         picture.set_content(sky(others, here, lab.match_id))
         total = len(rows) + (lab.match_id is not None)
+        lab.sleep(not total, EMPTY)
         if on:
             name.set_text(constellation(on))
             small.set_text(f"{place_name(on)} · {count(len(here) + 1, 'star', 'stars')}, "

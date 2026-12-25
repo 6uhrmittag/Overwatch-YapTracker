@@ -322,7 +322,8 @@ async def test_a_crash_while_asleep_switches_only_that_feature_off(rig, monkeypa
 async def test_before_the_first_match_nearly_every_real_tile_sleeps(rig):
     ids = [f.id for f in silly.features()]
     known = {"psst", "goldfish", "bento", "moths", "phrasebook", "snail", "shell", "bouquet",
-             "slug", "prophecy", "egg", "sourdough", "iou", "tea"}  # fmt: skip
+             "slug", "prophecy", "egg", "sourdough", "iou", "tea",
+             "ghost", "stars", "mixtape", "switchboard", "radio", "first"}  # fmt: skip
     async with rig.live(*ids) as user:
         await _until(lambda: all("yt-lab-tile--asleep" in _tile(user, i) for i in known))
         assert "yt-lab-tile--asleep" not in _tile(user, "paw")  # buttons
