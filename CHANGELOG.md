@@ -4,6 +4,13 @@ What changed in YapTracker, newest first, in plain words. Every merge is a pre-r
 
 ## v1.4: on the way to v1.4.0
 
+### 2026-12-25 · A kaomoji no longer turns a chat line upside down (#887)
+- A line with a table flip or another kaomoji in it is read as it stands. Before, such a row could be read upside down: the name came out backwards and the line was stored with a made-up player.
+- Brackets after a name are a hero only when Overwatch has that hero. A "(...)" in what somebody typed stays in the text and no longer makes a team callout by a made-up hero.
+
+### 2026-12-25 · AI correction leaves kaomoji alone (#887)
+- A line that is mostly symbols, like a kaomoji or an emoticon, keeps the text that was read: the AI no longer makes up a kaomoji of its own. A misread name on such a line is still fixed.
+
 ### 2026-12-24 · YAPPED video: the number is there from the first frame (#884)
 - A slide with a big number shows it right away, together with the line above it: no screenshot or first look without it.
 - The hook's number now says what it counts, "chat lines logged in 2026": everybody's lines, not only the ones you typed.
