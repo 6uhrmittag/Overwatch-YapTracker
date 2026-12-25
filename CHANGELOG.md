@@ -4,6 +4,39 @@ What changed in YapTracker, newest first, in plain words. Every merge is a pre-r
 
 ## v1.4: on the way to v1.4.0
 
+### 2026-12-26 · Silly Lab: shorter slug pages (#955)
+- The slug's diary pages are shorter now, so one fits in a glance.
+
+### 2026-12-26 · One count of yaps everywhere (#765)
+- Sessions, the match header, Live and the receipt now count the same yaps: lines somebody typed. Comms wheel callouts and the game's own lines are still there, just not counted, so some old numbers get smaller.
+- A day with nothing typed no longer offers "Print the receipt".
+
+### 2026-12-26 · Silly Lab: Mixtape: your last chat on this map plays along (#941)
+- New in Settings → Experimental: a cassette of your last match on this map. What you or your crew typed back then comes up at the same second of this match.
+- It says when the next line comes, and in the queue what is on tape for next time.
+
+### 2026-12-26 · Silly Lab: a star map of all your matches (#944)
+- New in Settings → Experimental: every match you played is a star. The map you play now joins its stars into a constellation with its own silly name.
+
+### 2026-12-26 · Silly Lab: your ghost learned to talk from your own yaps (#939)
+- New in Settings → Experimental: your ghost mixes your newest yaps into one new thing per match. With your OpenRouter key an AI writes it.
+
+### 2026-12-26 · The newest hero is known (#891)
+- Hudson is in the hero list now, so callouts with that name are recognized and a misread name is put right.
+
+### 2026-12-26 · A quicker first look at who's who (#943)
+- After a start, the first familiar face, profile or Yappers list comes up much faster when you've met a lot of people.
+
+### 2026-12-26 · Yappers opens right away, however many you've met (#942)
+- The list shows the first 100 people and a button for 100 more. Search, filters and sorting still look at everyone.
+
+### 2026-12-26 · A name in the chat opens the right player (#855)
+- When a line turns out to be somebody else's, a click on its name opens the menu of the player it belongs to now, in Live and in a match's transcript.
+
+### 2026-12-26 · Silly Lab: sleepy tiles (#935)
+- Experimental tiles with nothing to say right now lie down: one thin row below the others, so what matters is on top.
+- They get up again the moment something happens.
+
 ### 2026-12-25 · The private-names check knows one more common word (#900)
 - Behind the scenes: the check that keeps player names out of the public code no longer trips over a common word.
 
