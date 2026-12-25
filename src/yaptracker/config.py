@@ -747,3 +747,35 @@ def save_read_languages(codes: set[str], path: Path | None = None) -> None:
     data = _load(path)
     data["read_languages"] = sorted(codes)
     _save(path, data)
+
+
+def silly_on(path: Path | None = None) -> set[str]:
+    """The Silly Lab's features that are on (#902), by id; none by default."""
+    return set(_silly(_load(path or paths.config_file())).get("on", []))
+
+
+def silly_crashed(path: Path | None = None) -> set[str]:
+    """Those YapTracker switched off itself because they crashed."""
+    return set(_silly(_load(path or paths.config_file())).get("crashed", []))
+
+
+def _silly(data: dict) -> dict:
+    saved = data.get("silly")
+    return saved if isinstance(saved, dict) else {}
+
+
+def save_silly(feature: str, on: bool, crashed: bool = False, path: Path | None = None) -> None:
+    path = path or paths.config_file()
+    data = _load(path)
+    now, broken = set(_silly(data).get("on", [])), set(_silly(data).get("crashed", []))
+    (now.add if on else now.discard)(feature)
+    (broken.add if crashed else broken.discard)(feature)
+    data["silly"] = {"on": sorted(now), "crashed": sorted(broken)}
+    _save(path, data)
+
+
+def save_silly_off(path: Path | None = None) -> None:
+    path = path or paths.config_file()
+    data = _load(path)
+    data["silly"] = {"on": [], "crashed": sorted(_silly(data).get("crashed", []))}
+    _save(path, data)

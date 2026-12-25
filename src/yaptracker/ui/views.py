@@ -56,6 +56,7 @@ from yaptracker.ui.picture_cap import picture_cap
 from yaptracker.ui.quick_verdict import CLICK_NOT_DRAG, changes, clickable_name
 from yaptracker.ui.reading import reading_card
 from yaptracker.ui.setup import setup_wizard, startup_card
+from yaptracker.ui.silly_lab import LabArea, experimental_card
 from yaptracker.ui.snap_dialog import snap_dialog
 from yaptracker.ui.translate_card import translate_card
 from yaptracker.ui.updates import update_banner, update_section
@@ -493,6 +494,7 @@ def _live() -> None:
                         button("Hide", lambda: toggle_preview(False), "quiet").mark("preview-hide")
                     picture = ui.image().classes("yt-crop").props("no-spinner no-transition")
                     picture_info = ui.label().classes("yt-meta")
+            lab = LabArea()  # the Silly Lab's features that are on (#902)
             ui.element("div").classes("yt-grow")
             lookup = lookup_card()  # bottom right, as in the Live mockup (#27)
     ui.context.client.yt_focus_lookup = lambda: lookup.run_method("focus")
@@ -603,6 +605,7 @@ def _live() -> None:
         update_refresh()
         yapped_refresh()
         _show_preview(w, watcher, state, check_size)
+        lab.refresh()
 
     ui.timer(1.0, refresh)
     refresh()
@@ -949,6 +952,7 @@ def settings() -> None:  # noqa: C901 - a page builder: its handlers need the pa
             chat_colours_card()
             startup_card()
             hotkeys_card()
+            experimental_card()  # the Silly Lab (#902)
             with ui.element("section").classes("yt-card").mark("data"):
                 with ui.element("div").classes("yt-card-head"):
                     ui.label("Your data").classes("yt-h2")

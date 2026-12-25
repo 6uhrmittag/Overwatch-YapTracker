@@ -483,6 +483,16 @@ html, body { background: var(--yt-night); }
   .yt-anyway-facts { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
   .yt-anyway-meta { font-size: 15px; font-weight: 700; color: var(--yt-muted); overflow-wrap: anywhere; }
 
+  /* Silly Lab (#902): one box in Live's right column with its own scrollbar; nothing around it
+     moves. Features style themselves (Feature.css), only while they're on. */
+  .yt-lab { flex: 0 1 auto; min-height: 0; overflow-y: auto; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-flow: dense; align-content: start; gap: 8px; }
+  .yt-lab.yt-hidden { display: none; }
+  .yt-lab-tile { grid-column: span 2; min-width: 0; overflow: hidden; padding: 10px 12px; border-radius: 14px; border: 1px solid var(--yt-line); background: var(--yt-panel); font-size: 15px; line-height: 1.35; overflow-wrap: anywhere; font-family: var(--yt-chat-font); }
+  .yt-lab-tile--half { grid-column: span 1; }
+  .yt-lab-css { display: none; }
+  .yt-lab-switches { display: flex; flex-direction: column; gap: 14px; }
+  .yt-lab-crashed { color: var(--yt-danger); }
+
   /* Narrow windows (#226): half of a 1920 screen next to OverLooker is normal; works from 720 px. */
   @media (max-width: 1199px) {
     .yt-status-meta { display: none; }  /* fps: in the status pill's tooltip */
@@ -494,6 +504,7 @@ html, body { background: var(--yt-night); }
     .yt-face-chip-name { flex: none; }
     .yt-face-chip .yt-sticker--mini > div:last-child { display: none; }  /* its icon: colour and shape */
     .yt-aside > .yt-grow { display: none; }
+    .yt-lab { flex: none; max-height: 50vh; }  /* under the chat, capped: it never grows upward */
     .yt-card--chat { height: 60vh; min-height: 360px; flex-grow: 0; }
     .yt-profile-yaps { width: auto; }
     .yt-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }

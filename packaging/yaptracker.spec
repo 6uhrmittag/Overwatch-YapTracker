@@ -38,8 +38,12 @@ a = Analysis(
         # OCR models (.onnx) and config.yaml
         *collect_data_files("rapidocr_onnxruntime"),
     ],
-    # Both pick their implementation at runtime via importlib.
-    hiddenimports=collect_submodules("uvicorn") + collect_submodules("engineio.async_drivers"),
+    # All pick their modules at runtime via importlib; the Silly Lab's features find themselves
+    # (#902), checked in the built app by the smoke test.
+    hiddenimports=collect_submodules("uvicorn") + collect_submodules("engineio.async_drivers")
+    + ["yaptracker.silly", *(f"yaptracker.silly.{f.stem}"
+                             for f in sorted((SRC / "yaptracker" / "silly").glob("*.py"))
+                             if f.stem != "__init__")],
     excludes=["PIL._avif"],  # Pillow's AVIF plugin copes without it (ImportError -> not supported)
 )
 a.binaries = [b for b in a.binaries if not Path(b[0]).name.lower().startswith(UNUSED_BINARIES)]
