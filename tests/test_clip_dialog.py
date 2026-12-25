@@ -547,7 +547,7 @@ async def open_day(user):
     await user.open("/")
     user.find(marker="nav-sessions").click()
     user.find(marker="day").click()
-    await user.should_see(marker="print-receipt")
+    await user.should_see(marker="matches-hint")
 
 
 async def exported(user, monkeypatch) -> list:

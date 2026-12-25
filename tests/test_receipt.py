@@ -176,3 +176,41 @@ async def test_a_day_without_yaps_has_no_receipt(user: User, store, monkeypatch)
     user.find(marker="day").click()
     await user.should_see("Match 1")
     await user.should_not_see("Print the receipt")
+
+
+async def test_every_count_of_an_evening_is_the_same(user: User, store, monkeypatch):
+    """#765: the day row, the match rows, the transcript's header and the receipt."""
+    config.save_setup_state("done")
+    evening(store)
+    monkeypatch.setattr(runtime, "store", store)
+    matches = store.played_matches(KEY)
+    assert [m.yaps for m in matches] == [4, 3, 1]
+    assert receipt.tally(matches, receipt.lines(store, matches)).yaps == 8
+    assert store.sessions()[0].yaps == 8
+    await user.open("/")
+    user.find(marker="nav-sessions").click()
+    await user.should_see("3 matches \u00b7 8 yaps")
+    user.find(marker="day").click()
+    await user.should_see("4 yaps")
+    user.find(marker=f"match-{matches[0].id}").click()
+    await user.should_see("4 yaps \u00b7 3 yappers")
+
+
+async def test_a_day_of_callouts_and_system_lines_has_no_receipt(user: User, store, monkeypatch):
+    """#765: no yap, no total to print. The match and its end stay as they were."""
+    config.save_setup_state("done")
+    config.save_show_callouts(True)
+    match = store.start_match(store.start_session(at(0)), at(1), "heroselect")
+    store.add_message(ts=at(2), channel="team", text="Hello!", hero="Ana", speaker_raw="Biscuit",
+                      match_id=match)  # fmt: skip
+    store.add_message(ts=at(9), channel="system", text="You endorsed Biscuit!", match_id=match)
+    store.set_loved(match, at(10))
+    (row,) = store.played_matches(KEY)
+    assert (row.yaps, row.last_yap) == (0, at(9))
+    monkeypatch.setattr(runtime, "store", store)
+    await user.open("/")
+    user.find(marker="nav-sessions").click()
+    user.find(marker="day").click()
+    await user.should_see("0 yaps")
+    await user.should_not_see("Print the receipt")
+    await user.should_see("Make a video")  # callouts are shown, so they can be in a video
