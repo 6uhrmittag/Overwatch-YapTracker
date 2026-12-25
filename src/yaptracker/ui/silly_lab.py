@@ -55,7 +55,7 @@ class Tile:
         self.asleep = asleep
         self._nap.set_visibility(asleep)
         self.box.classes(**{"add" if asleep else "remove": "yt-lab-tile--asleep"})
-        self.box.classes(**{"remove" if asleep else "add": "yt-lab-tile--woke"})
+        self.box.classes(**{"remove" if asleep else "add": "yt-lab-tile--up"})
 
     def stretch(self, alone: bool) -> None:
         """A half tile with no other half beside it takes the whole width: no hole."""
