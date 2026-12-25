@@ -40,7 +40,9 @@ PART_MIN = 4  # letters: a shorter reading isn't taken for the beginning of anot
 # One chat row read differently from one read to the next (#887): a table flip came out as four
 # readings too far apart to be one line by their text, and was stored four times. A line is on
 # screen for ~9 s, so one first seen this recently is still there; in a box that hasn't
-# scrolled, the row at its place is that line.
+# scrolled, the row at its place is that line. Six seconds, not nine: a line is first read up
+# to a read's gap (~3 s) after it appeared, and past its fade the next line may stand in the
+# very same spot. Missing a merge leaves a repeat; a wrong one loses a line (#654).
 SAME_ROW_S = 6.0
 ROW_PLACE = 0.35  # row heights up or down: the same row
 ROW_START = 2.0  # row heights left or right: OCR starts a misread row a little off
