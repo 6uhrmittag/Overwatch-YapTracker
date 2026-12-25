@@ -48,6 +48,7 @@ _COMMS = re.compile(
     r"(?:\s+to\s+(?P<target>you|[^\s()]+)(?:\s*\((?P<target_hero>[^)]+)\))?)?"
     r"(?:" + _COLON + r"(?P<text>.*)|\s+(?P<action>wants to .*))$"
 )
+_NEW_HERO = re.compile(r"^[A-Z\u00c0-\u00de][\w.:' -]{2,}$")  # "Newhero", never "l" or "o_o"
 _COMMS_START = re.compile(r"^[^\s\[\]()]+\s*\((?P<hero>[^)]+)\)")
 _SYSTEM_NAMED = re.compile(r"^\[(?P<name>[^\]]+)\]\s+(?P<text>[^:：\s].*)$")
 # The few system lines with a [Name] in front (#13, #184). Any other "[Name] text" is typed
@@ -146,16 +147,18 @@ def _comms(text: str) -> re.Match | None:
     """The comms-wheel line this text is (#887). The "(...)" after the name is a hero only when
     it is one of the game's, give or take a misread letter: a typed line read without its
     brackets, with a kaomoji or any "(...)" in it, was taken for a callout by a made-up hero,
-    in team chat. A hero the bundled list doesn't know yet (a new season) still counts where
-    the line says a wheel phrase."""
+    in team chat. A hero the bundled list doesn't know yet (a new season) still counts when it
+    is written like a name and the line is to somebody or says a wheel phrase."""
     m = _COMMS.match(text)
     if m is None:
         return None
     # "Name (Hero) to Other (Hero):": one real hero of the two is enough, the other may be new
     if any(game_lists.hero_like(hero) for hero in (m["hero"], m["target_hero"])):
         return m
+    if not _NEW_HERO.match(m["hero"]):
+        return None
     said = (m["text"] or m["action"] or "").strip()
-    return m if said and callouts.is_phrase(said) else None
+    return m if m["target"] or (said and callouts.is_phrase(said)) else None
 
 
 def _comms_start(text: str) -> bool:

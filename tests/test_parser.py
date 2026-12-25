@@ -282,6 +282,18 @@ def test_a_kaomoji_stays_in_the_typed_text(said):
     assert (line.kind, line.speaker, line.hero, line.text) == ("message", "Bo", None, said)
 
 
+def test_a_new_heros_callout_still_starts_its_own_line():
+    """Two heroes the bundled list doesn't know, the text on the next row: still a line of its
+    own, not a wrap of the yap above."""
+    above, line = parse([_line("[A]: hi there", 10), _line("Bo (Newhero) to Cy (Alsonew):", 39),
+                         _line("Thanks!", 68)])  # fmt: skip
+    assert (above.speaker, above.text) == ("A", "hi there")
+    assert (line.kind, line.speaker, line.hero, line.target, line.text) == (
+        "comms", "Bo", "Newhero", "Cy", "Thanks! ◇")  # fmt: skip
+    (alone,) = parse([_line("Bo (Newhero) to you:", 10)])
+    assert alone.kind == "cut"  # said nothing yet (#424), as for a known hero
+
+
 def test_a_wrap_row_with_brackets_in_it_stays_a_wrap():
     """Before, "lol (jk): sure" started a callout by "lol" and the line above lost its end."""
     (line,) = parse([_line("[A]: this is long", 10), _line("lol (jk): sure", 39)])
