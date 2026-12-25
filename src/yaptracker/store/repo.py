@@ -485,12 +485,16 @@ class Store:
 
     def players(self) -> list[PlayerRow]:
         """Every player with how often you met them and how much they said."""
+        return self._player_rows()
+
+    def _player_rows(self, where: str = "", params: tuple = ()) -> list[PlayerRow]:
         rows = self._read(
             "SELECT p.id, p.display_name, p.verdict, p.notes, p.first_seen, p.last_seen, "
             # yaps are typed lines; comms-wheel callouts (the lines with a hero) apart (#182)
             "COUNT(DISTINCT c.match_id), COUNT(c.id) - COUNT(c.hero), COUNT(c.flagged), "
             "COUNT(c.hero) "
-            "FROM players p LEFT JOIN live_messages c ON c.player_id = p.id GROUP BY p.id"
+            f"FROM players p LEFT JOIN live_messages c ON c.player_id = p.id {where}GROUP BY p.id",
+            params,
         )
         return self._with_switches([PlayerRow(*row) for row in rows])
 
@@ -550,7 +554,8 @@ class Store:
         return out
 
     def player(self, player_id: int) -> PlayerRow | None:
-        found = [p for p in self.players() if p.id == player_id]
+        """The same row as in players(), read for them alone (#960)."""
+        found = self._player_rows("WHERE p.id = ? ", (player_id,))
         return found[0] if found else None
 
     def aliases(self, player_id: int) -> list[str]:
