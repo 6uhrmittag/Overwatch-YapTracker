@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 
 from yaptracker import window_start
-from yaptracker.window_start import Memory, Window
+from yaptracker.window_start import Memory, Vitals, Window
 
 GB = 2**30
 PLENTY = Memory(40 * GB, 93 * GB, 30 * GB, 200 * GB)
@@ -20,10 +20,14 @@ LOW = Memory(1 * GB, 93 * GB, 20 * GB, GB // 2)
 
 
 class Proc:
-    """A window process: `loads_at` / `dies_at` seconds after its start, or neither (hangs)."""
+    """A window process: `loads_at` / `dies_at` seconds after its start, or neither (hangs).
+    `cpu`: the CPU seconds it uses each second (one that will load works, one that hangs
+    doesn't); `cpu_until`: then it stops using any."""
 
-    def __init__(self, world, pid, loads_at=None, dies_at=None, code=1):
+    def __init__(self, world, pid, loads_at=None, dies_at=None, code=1, cpu=None, cpu_until=None):
         self.world, self.pid, self.code = world, pid, code
+        self.cpu = (0.2 if loads_at is not None else 0.0) if cpu is None else cpu
+        self.cpu_until = cpu_until
         self.loads_at, self.dies_at, self.late_load = loads_at, dies_at, 0
         self.started = self.exitcode = self.ended = None
         self.killed = False
@@ -33,6 +37,10 @@ class Proc:
 
     def age(self):
         return self.world.now - self.started
+
+    def cpu_s(self):
+        age = self.age() if self.cpu_until is None else min(self.age(), self.cpu_until)
+        return self.cpu * age
 
     def is_alive(self):
         if self.exitcode is None and self.dies_at is not None and self.age() >= self.dies_at:
@@ -56,8 +64,9 @@ class Proc:
 class World:
     """Runs a Window through scripted processes on a fake clock, until `until` seconds."""
 
-    def __init__(self, *scripts, memory=PLENTY, until=600.0):
+    def __init__(self, *scripts, memory=PLENTY, until=600.0, load=50.0, cpu_known=True):
         self.now, self.until, self.memory = 0.0, until, memory
+        self.load, self.cpu_known = load, cpu_known
         self.procs = [Proc(self, 100 + n, **script) for n, script in enumerate(scripts)]
         self.made, self.told, self.always_alive = [], [], True
         self.extra_loads, self.up_at, self.asked = 0, 0.0, []
@@ -65,8 +74,15 @@ class World:
         self.window = Window(self.make, self.loads, server_up=lambda: self.now >= self.up_at,
                              tell=self.told.append, memory=lambda: self.memory,
                              own_log=lambda: "WebView2 said no", clock=lambda: self.now,
+                             vitals=self.vitals,
                              lowered=lambda pid, yes: self.priorities.append((pid, yes, self.now)),
                              wait=self.wait)  # fmt: skip
+
+    def vitals(self, pid=None):
+        if pid is None or not self.cpu_known:
+            return Vitals(load=self.load if self.cpu_known else None)
+        proc = next(p for p in self.made if p.pid == pid)
+        return Vitals(proc.cpu_s(), "normal", self.load)
 
     def loads(self):
         return self.extra_loads + sum(p.loaded() for p in self.made)
@@ -113,14 +129,84 @@ def test_a_start_that_fails_is_tried_once_more_and_the_app_lives_on(caplog):
     assert "its own log says: WebView2 said no" in caplog.text
 
 
-def test_a_start_that_hangs_is_ended_after_a_minute_and_tried_once_more(caplog):
+def test_a_start_that_is_stuck_is_ended_and_tried_once_more(caplog):
+    """Stuck: two minutes without any CPU time or a step of the start (#897)."""
     world = World({}, {"loads_at": 4})
     window = world.run()
     first, second = world.made
-    assert first.killed and not second.killed and second.started == pytest.approx(60, abs=1)
+    assert first.killed and not second.killed and second.started == pytest.approx(120, abs=1)
     assert window.state == "open" and world.always_alive and world.told == []
-    assert "no page after 60 s, its process (pid 100) still runs" in caplog.text
+    assert "no page after 120 s, its process (pid 100) still runs but got nowhere for 120 s" in (
+        caplog.text)  # fmt: skip
     assert "window not on screen" in caplog.text
+    assert "its process: CPU time 0.0 s, priority normal; PC's CPU 50 %" in caplog.text
+
+
+def test_a_slow_start_that_gets_somewhere_is_never_started_from_zero(caplog):
+    """2026-12-25, a PC at 100 % CPU: 0.3 s of CPU in three minutes, the page after six. Each
+    try was ended after a minute then; now the first one is left to open."""
+    caplog.set_level(logging.INFO)
+    world = World({"loads_at": 365, "cpu": 0.002, "dies_at": 500, "code": 0}, {}, load=100.0)
+    window = world.run()
+    assert len(world.made) == 1 and not world.made[0].killed and world.told == []
+    assert window.state == "closed" and world.always_alive
+    assert "page loaded after 365.0 s (pid 100)" in caplog.text
+    slow = [r.getMessage() for r in caplog.records if "left to open" in r.getMessage()]
+    assert len(slow) == 6 and all(r.levelno == logging.WARNING for r in caplog.records
+                                  if "left to open" in r.getMessage())  # fmt: skip
+    assert "no page after 60 s, window not on screen; its process (pid 100) is slow but gets" in (
+        slow[0])  # fmt: skip
+    assert "RAM 30.0 GB, disk 200.0 GB; its process: CPU time 0.1 s, priority normal; " in slow[0]
+    assert "PC's CPU 100 %" in slow[0]
+
+
+def test_a_start_that_stops_getting_anywhere_is_stuck_from_then_on():
+    world = World({"cpu": 1.0, "cpu_until": 200}, {"loads_at": 4})
+    world.run()
+    first, second = world.made
+    assert first.killed and second.started == pytest.approx(200 + 120, abs=6)
+
+
+def test_a_busy_pc_gets_more_patience_before_a_start_counts_as_stuck():
+    """A process that gets no CPU on a PC at 100 % isn't stuck, it waits its turn."""
+    world = World({}, {"loads_at": 4}, load=100.0)
+    world.run()
+    assert world.made[1].started == pytest.approx(300, abs=1)
+
+
+def test_cpu_time_windows_wont_say_gets_the_long_patience_too():
+    world = World({}, {"loads_at": 4}, cpu_known=False)
+    world.run()
+    assert world.made[1].started == pytest.approx(300, abs=1)
+
+
+def test_a_dead_process_is_retried_at_once_however_busy_the_pc(caplog):
+    world = World({"dies_at": 30, "code": 3, "cpu": 0.5}, {"loads_at": 4}, load=100.0)
+    window = world.run()
+    assert world.made[1].started == pytest.approx(30, abs=1) and window.state == "open"
+
+
+def test_the_steps_of_a_start_count_as_getting_somewhere():
+    """Python up in the process (its own log), then the window on screen: no CPU time needed."""
+    world = World({"loads_at": 250, "cpu": 0.0}, {})
+    world.window._own_log = lambda: "window process runs (pid 100)" if world.now >= 100 else ""
+    world.window._on_screen = lambda: world.now >= 200
+    world.run()
+    assert len(world.made) == 1 and world.window.state == "open"
+
+
+def test_opening_yaptracker_again_doesnt_end_a_slow_start_that_got_going(caplog):
+    """The last try looked stuck and was left to itself; it got CPU time later. Opening
+    YapTracker again ended it on 2026-12-25 and started from zero."""
+    caplog.set_level(logging.INFO)
+    hung_then_works = {"loads_at": 400}
+    world = World({"dies_at": 1, "code": 3}, hung_then_works, {}, until=900.0)
+    world.procs[1].cpu_s = lambda: 0.0 if world.now < 200 else (world.now - 200) * 0.1
+    wait = world.wait
+    world.window._wait = lambda s: (wait(s), world.now == 300.0 and world.window.again())
+    window = world.run()
+    assert len(world.made) == 2 and not world.made[1].killed and window.state == "open"
+    assert "opened again; its window is slow but on its way (pid 101), left to open" in caplog.text
 
 
 def test_no_window_after_two_tries_is_said_once_and_recording_goes_on(caplog):
@@ -147,10 +233,11 @@ def test_low_memory_is_said_in_the_message(caplog):
 
 
 def test_a_window_that_comes_late_still_counts_and_closing_it_ends_the_app(caplog):
-    world = World({}, {"loads_at": 337, "dies_at": 500, "code": 0}, until=900.0)
+    stuck_then_there = {"loads_at": 337, "dies_at": 500, "code": 0, "cpu": 0.0}
+    world = World({}, stuck_then_there, until=900.0)
     window = world.run()
     assert len(world.told) == 1 and world.always_alive
-    assert "opened after all, 397 s after the start" in caplog.text
+    assert "opened after all, 457 s after the start" in caplog.text
     assert window.state == "closed" and not window.is_alive()
 
 
@@ -183,7 +270,7 @@ def test_an_earlier_tries_page_load_doesnt_count_for_the_next_one(caplog):
     assert window.state == "none" and len(world.told) == 1  # the second try was still watched
 
 
-def test_the_minute_counts_from_when_the_server_is_up(caplog):
+def test_the_clock_runs_from_when_the_server_is_up(caplog):
     world = World({"loads_at": 135})  # the app itself took 130 s to start (a migration)
     world.up_at = 130.0
     window = world.run()
@@ -191,7 +278,7 @@ def test_the_minute_counts_from_when_the_server_is_up(caplog):
     slow = World({}, {"loads_at": 1})
     slow.up_at = 130.0
     slow.run()
-    assert slow.made[1].started == pytest.approx(190, abs=1)
+    assert slow.made[1].started == pytest.approx(130 + 120, abs=1)
 
 
 def test_an_empty_window_closed_by_hand_ends_the_app(caplog):
@@ -271,9 +358,7 @@ def test_real_processes_a_failed_start_is_tried_again_without_ending_the_app(tmp
         made.append(context.Process(target=target, args=args, daemon=True))
         return made[-1]
 
-    window = Window(
-        make, lambda: int(marker.exists()), tell=None, memory=lambda: None, timeout_s=120
-    )
+    window = Window(make, lambda: int(marker.exists()), tell=None, memory=lambda: None)
     window.start()
     deadline = time.monotonic() + 120
     while window.is_alive() and time.monotonic() < deadline:
@@ -427,7 +512,7 @@ def test_every_try_starts_at_normal_priority_and_only_the_one_that_opens_is_lowe
 def test_a_window_that_comes_late_is_lowered_then_and_not_before():
     world = World({}, {"loads_at": 200, "dies_at": 400, "code": 0})
     world.run()
-    assert world.priorities[-1] == (101, True, pytest.approx(200 + 60, abs=2))
+    assert world.priorities[-1] == (101, True, pytest.approx(200 + 120, abs=2))
     assert [yes for _, yes, _ in world.priorities] == [False, False, True]
 
 
@@ -436,3 +521,28 @@ def test_a_priority_that_cant_be_set_never_stops_the_window(caplog):
     world.window._lowered = lambda pid, yes: 1 / 0
     assert world.run().state == "closed"
     assert "couldn't set its process's priority" in caplog.text
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="CPU times from Windows")
+def test_the_vitals_of_a_real_process_and_the_pcs_load():
+    import subprocess
+
+    looks = window_start.Looks()
+    child = subprocess.Popen([sys.executable, "-c", "while True: pass"])
+    try:
+        deadline, found = time.monotonic() + 60, looks(child.pid)
+        while time.monotonic() < deadline and not (found.cpu_s and found.cpu_s >= 0.2):
+            time.sleep(0.2)
+            found = looks(child.pid)
+        assert found.cpu_s >= 0.2 and found.priority == "normal"
+        assert found.load is not None and 0 < found.load <= 100
+        assert str(found).startswith("CPU time 0.") and "priority normal; PC's CPU " in str(found)
+    finally:
+        child.kill()
+        child.wait()
+    assert looks().cpu_s is None and looks(None).priority is None  # only the PC's load
+
+
+def test_vitals_nobody_knows_are_said_as_unknown():
+    assert str(Vitals()) == "CPU time unknown, priority unknown; PC's CPU unknown"
+    assert Vitals(load=95.0).busy and not Vitals(load=50.0).busy and not Vitals().busy
