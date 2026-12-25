@@ -613,9 +613,10 @@ class Worker:
         for part, why in found.refused:
             self._refuse(message.id, part, why)
         speaker, text = found.speaker, found.text
-        if (mostly_symbols(message.text) and glyphs.unnamed(text) != glyphs.unnamed(message.text)
-                and glyphs.unnamed(text).replace(GLYPH, "").strip()):  # fmt: skip
-            # never a made-up kaomoji (#887); an icon OCR read as a mark is still named
+        if (mostly_symbols(message.text) and mostly_symbols(text)
+                and glyphs.unnamed(text) != glyphs.unnamed(message.text)):  # fmt: skip
+            # Never a made-up kaomoji (#887). Words where OCR read marks, or an icon it read
+            # as a mark, are still taken: those the AI can read.
             self._refuse(message.id, "text", "symbols")
             text = message.text
         if (speaker, glyphs.unnamed(text)) == (message.speaker_raw, glyphs.unnamed(message.text)):

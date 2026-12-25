@@ -258,6 +258,14 @@ def test_a_kaomoji_keeps_ocrs_text_but_a_misread_name_is_still_fixed(tmp_path, c
     store.close()
 
 
+def test_words_where_ocr_read_marks_are_still_corrected(tmp_path):
+    store, mid = stored(tmp_path, text="|||", speaker="Pip")
+    w = worker(tmp_path, store, "[Pip]: lll")
+    w.handle(ai_correct.Waiting(mid, 100.0, frozenset({"readings disagree"}), 0.0))
+    assert store.message(mid).text == "lll" and w.corrected == 1
+    store.close()
+
+
 def test_a_kaomoji_with_the_right_name_is_left_alone(tmp_path):
     store, mid = stored(tmp_path, text="(*", speaker="Pip")
     w = worker(tmp_path, store, "[Pip]: (*_^)")
