@@ -50,12 +50,12 @@ def test_no_name_no_flagged_line_no_other_evening(rig):
 async def test_the_tile_rises_once_whatever_the_result(rig):
     async with rig.live("sourdough") as user:
         await user.should_see(sourdough.WAITING, retries=40)
-        await user.should_see("line 0 of 10")
+        await user.should_see("evening 0 of 10")
         rig.start(ago=0)
-        await user.should_see("line 1 of 10", retries=40)
+        await user.should_see("evening 1 of 10", retries=40)
         rig.say(ME, "why is the payload wet", ago=0)
         for outcome in ("victory", "defeat"):
-            await user.should_see("line 1 of 10", retries=40)
+            await user.should_see("evening 1 of 10", retries=40)
             await user.should_see("payload", retries=40)
             rig.end(outcome, ago=0)
             await user.should_see(f"Last match · {outcome.capitalize()}", retries=40)

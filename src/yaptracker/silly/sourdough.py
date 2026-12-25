@@ -73,11 +73,11 @@ def loaf_svg(number: int, width: int) -> str:
 
 
 def jar_svg(lines: int) -> str:
-    top = 84 - 6.4 * lines
-    marks = "".join(f'<path d="M58 {84 - 6.4 * n:.1f}h8"/>' for n in range(1, FULL + 1))
+    top = 70 - 5.4 * lines  # the face fits under line 1
+    marks = "".join(f'<path d="M58 {70 - 5.4 * n:.1f}h8"/>' for n in range(1, FULL + 1))
     dough = (
         f'<path d="M9 84V{top:.1f}q7 -6 15 0t15 0t15 0t3 0V84q0 4 -4 4H13q-4 0 -4 -4z" '
-        f'fill="#f0dcb4"/>{face(Random("jar"), 32, 79)}'
+        f'fill="#f0dcb4"/>{face(Random("jar"), 32, 75)}'
     )
     return (
         '<svg viewBox="0 0 72 94" width="72" height="94" aria-hidden="true">'
@@ -102,7 +102,7 @@ def build(lab):
         lines, loaves = jar(int(now["state"].get("evenings") or 0))
         full = lines == FULL
         picture.set_content(loaf_svg(loaves, 88) if full else jar_svg(lines))
-        big.set_text("it's a loaf!" if full else f"line {lines} of {FULL}")
+        big.set_text("it's a loaf!" if full else f"evening {lines} of {FULL}")
         shelf.clear()
         shelf.set_visibility(loaves > 0)
         with shelf:
