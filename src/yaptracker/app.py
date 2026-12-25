@@ -472,7 +472,7 @@ def _watch_window_start(smoke_test: bool) -> None:
             single_instance.focus_own_window()
 
     window_start.install(shell.loads, server_up=lambda: app.is_started, on_screen=on_screen,
-                         to_front=to_front,
+                         to_front=to_front, ready=shell.connects,
                          tell=None if smoke_test else window_start.say)  # fmt: skip
     if sys.platform == "win32" and not smoke_test:  # opened again: a window, please (#878)
         from yaptracker import single_instance

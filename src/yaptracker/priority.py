@@ -206,34 +206,75 @@ def own_state() -> str:
     return f"priority {class_of(os.getpid()) or 'unknown'}, efficiency mode {eco}"
 
 
-def webviews(pid: int) -> list[int]:
-    """The WebView2 processes started by process `pid` (its browser process)."""
+def webviews(pid: int, deep: bool = False) -> list[int]:
+    """The WebView2 processes started by process `pid` (its browser process); `deep`: and all
+    that those started (GPU, renderer, utility)."""
     if sys.platform != "win32":
         return []
     kernel32 = _kernel32()
     snapshot = kernel32.CreateToolhelp32Snapshot(_SNAPSHOT_PROCESSES, 0)
     if not snapshot or snapshot == wintypes.HANDLE(-1).value:
         return []
-    found = []
+    children: dict[int, list[int]] = {}
     try:
         entry = _ProcessEntry()
         entry.size = ctypes.sizeof(_ProcessEntry)
         more = kernel32.Process32FirstW(snapshot, ctypes.byref(entry))
         while more:
-            if entry.parent == pid and entry.exe.lower() == WEBVIEW:
-                found.append(entry.pid)
+            if entry.exe.lower() == WEBVIEW:
+                children.setdefault(entry.parent, []).append(entry.pid)
             more = kernel32.Process32NextW(snapshot, ctypes.byref(entry))
     finally:
         kernel32.CloseHandle(snapshot)
+    found = list(children.get(pid, []))
+    for child in found if deep else ():  # grows as it goes: the whole tree
+        found += [other for other in children.get(child, []) if other not in found]
     return found
 
 
-def _set_other(kernel32, pid: int, lowered: bool, efficiency: bool | None) -> bool:
+class _UnicodeString(ctypes.Structure):
+    _fields_ = [("length", wintypes.USHORT), ("room", wintypes.USHORT),
+                ("text", ctypes.c_void_p)]  # fmt: skip
+
+
+_COMMAND_LINE = 60  # NtQueryInformationProcess: ProcessCommandLineInformation
+
+
+def command_line(pid: int) -> str | None:
+    """What a process was started with, as Windows keeps it (asked of Windows, nothing is
+    read from the process); None when it won't say. Only ever asked of WebView2 processes."""
+    if sys.platform != "win32":
+        return None
+    kernel32 = _kernel32()
+    ntdll = ctypes.WinDLL("ntdll")
+    ntdll.NtQueryInformationProcess.argtypes = [
+        wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.ULONG,
+        ctypes.POINTER(wintypes.ULONG)]  # fmt: skip
+    ntdll.NtQueryInformationProcess.restype = wintypes.LONG
+    handle = kernel32.OpenProcess(_PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
+    if not handle:
+        return None
+    try:
+        size = wintypes.ULONG(0)
+        ntdll.NtQueryInformationProcess(handle, _COMMAND_LINE, None, 0, ctypes.byref(size))
+        if not size.value:
+            return None
+        room = ctypes.create_string_buffer(size.value)
+        if ntdll.NtQueryInformationProcess(handle, _COMMAND_LINE, room, size, ctypes.byref(size)):
+            return None
+        found = _UnicodeString.from_buffer(room)  # its text lies behind it, in `room`
+        return ctypes.wstring_at(found.text, found.length // 2) if found.text else ""
+    finally:
+        kernel32.CloseHandle(handle)
+
+
+def _set_other(kernel32, pid: int, lowered: bool | None, efficiency: bool | None) -> bool:
+    """Class (None: as it is) and efficiency mode (None: as it is) of another process."""
     handle = kernel32.OpenProcess(_PROCESS_SET_INFORMATION, False, pid)
     if not handle:
         return False
     try:
-        done = bool(kernel32.SetPriorityClass(
+        done = lowered is None or bool(kernel32.SetPriorityClass(
             handle, BELOW_NORMAL_PRIORITY_CLASS if lowered else NORMAL_PRIORITY_CLASS))  # fmt: skip
         if efficiency is not None:  # by name, also "off": Windows mustn't decide (see above)
             state = _PowerThrottling(1, _THROTTLE_EXECUTION_SPEED,
@@ -245,15 +286,24 @@ def _set_other(kernel32, pid: int, lowered: bool, efficiency: bool | None) -> bo
         kernel32.CloseHandle(handle)
 
 
-def window(pid: int, lowered: bool) -> None:
-    """The window's process, set from the main one (#896). Not lowered, while it starts:
-    normal priority and no efficiency mode, whatever the main process runs at. A child of a
-    below-normal process is born below normal, before a line of ours runs in it, and on a PC
-    at 100 % CPU such a start got 0.3 s of CPU in three minutes (2026-12-25). Its WebView2
-    processes are born as it is. Lowered, once the page has loaded: as ever in a match (#187),
-    below normal and in efficiency mode, and its WebView2 browser process below normal too,
-    which every WebView2 process started from then on is born with (the renderer and the GPU
-    process have the class Chromium gives them)."""
+_CHROMIUMS_OWN = ("--type=gpu-process", "--type=renderer")  # Chromium sets their class itself
+
+
+def window(pid: int, lowered: bool, earlier: tuple[int, ...] = (), quiet: bool = False) -> None:
+    """The window's process, set from the main one (#896).
+
+    Not lowered, while it starts: normal priority and no efficiency mode, whatever the main
+    process runs at. A child of a below-normal process is born below normal, before a line of
+    ours runs in it, and on a PC at 100 % CPU such a start got 0.3 s of CPU in three minutes
+    (2026-12-25). Its WebView2 processes are born with its class; efficiency mode is switched
+    off for them by name (Windows gives it to processes without a window on its own). They
+    come one by one, so this is called again while the start goes on (`quiet`: not logged).
+
+    Lowered, once the page is up: as ever in a match (#187). The process below normal and in
+    efficiency mode; its WebView2 processes below normal, as they were born before #896,
+    except the renderer and the GPU process, whose class Chromium sets itself. `earlier`:
+    window processes of tries before this one; a WebView2 browser one of them started can
+    live on and serve this one."""
     if sys.platform != "win32":
         return
     kernel32 = _kernel32()
@@ -262,10 +312,20 @@ def window(pid: int, lowered: bool) -> None:
                     "below normal" if lowered else "normal")  # fmt: skip
         return
     if not lowered:
-        log.info("priority: window's process (pid %s) at normal priority, efficiency mode off, "
-                 "until its page has loaded", pid)  # fmt: skip
+        for child in webviews(pid, deep=True):
+            _set_other(kernel32, child, None, efficiency=False)
+        if not quiet:
+            log.info("priority: window's process (pid %s) at normal priority, efficiency mode "
+                     "off (its WebView2 processes too), until its page is up", pid)  # fmt: skip
         return
-    browsers = [child for child in webviews(pid) if _set_other(kernel32, child, True, None)]
+    done = []
+    for root in (pid, *earlier):
+        for child in webviews(root, deep=True):
+            started_with = command_line(child)
+            if started_with is None or any(own in started_with for own in _CHROMIUMS_OWN):
+                continue
+            if _set_other(kernel32, child, True, None):
+                done.append(child)
     log.info("priority: window's process (pid %s) below normal, efficiency mode on, now that "
-             "its page has loaded; WebView2 (pid %s) below normal", pid,
-             ", ".join(map(str, browsers)) or "not found")  # fmt: skip
+             "its page is up; WebView2 (pid %s) below normal", pid,
+             ", ".join(map(str, done)) or "not found")  # fmt: skip
