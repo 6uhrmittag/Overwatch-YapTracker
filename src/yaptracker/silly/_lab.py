@@ -3,10 +3,12 @@ crashes: it's logged, switched off and says so in Settings. Live and the chat ne
 """
 
 import contextlib
+import functools
+import inspect
 import logging
 import sqlite3
 import time
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from functools import cached_property
 
 from yaptracker import config, identity, paths, runtime, yapped, yapped_ai
@@ -121,8 +123,9 @@ class Lab:
         _files.save(self.feature.id, data)
 
     def own_lines(self, match_id: int | None = None, limit: int = 5) -> list[OwnLine]:
-        """The newest lines typed by you and your crew (of one match), oldest first, that may go
-        to the AI: none with a name I know, whoever wrote it, and none that is flagged."""
+        """The newest lines typed by you and your crew (of one match), oldest first: none that is
+        flagged and none with a player's name. Before one goes to the AI, `ask` checks it again
+        against every name in the chat (_ai.nameless; too slow for the UI's thread)."""
         me = self.identity
         where, params = ("AND match_id = ? ", (match_id,)) if match_id is not None else ("", ())
         rows = self.read(
@@ -133,8 +136,8 @@ class Lab:
             return []
         own = {identity.clean(n).casefold(): "crew" for n in me.crew}
         own |= {identity.clean(n).casefold(): "you" for n in me.me}
-        with contextlib.closing(self._connect()) as conn:
-            keys = {yapped.name_key(n) for n in (*yapped.names(conn), *own)} - {""}
+        names = self.read("SELECT display_name FROM players UNION SELECT alias FROM player_aliases")
+        keys = {yapped.name_key(n) for n in (*own, *(name for (name,) in names if name))} - {""}
         found: list[OwnLine] = []
         for speaker, text in rows:
             who, plain = own.get(identity.clean(speaker or "").casefold()), outgoing(text or "")
@@ -145,13 +148,24 @@ class Lab:
         return found[::-1]
 
     def safe(self, action: Callable) -> Callable:
-        """Wrap every click handler in this: a crash there switches the feature off too."""
+        """Wrap every click handler in this, async ones too: a crash there switches the feature
+        off, and the handler sees the app as it is now."""
 
-        def run(*args):
+        async def finish(waiting: Awaitable) -> None:
             try:
-                return action(*args)
+                await waiting
             except Exception:
                 crashed(self.feature)
+
+        @functools.wraps(action)  # NiceGUI passes the event only when the signature takes one
+        def run(*args):
+            try:
+                self._shared.next()
+                result = action(*args)
+            except Exception:
+                crashed(self.feature)
+                return None
+            return finish(result) if inspect.isawaitable(result) else result
 
         return run
 

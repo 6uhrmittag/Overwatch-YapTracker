@@ -151,6 +151,46 @@ def test_a_click_that_crashes_counts_too(rig):
     assert config.silly_on() == set() and config.silly_crashed() == {"oops"}
 
 
+async def test_clicks_get_their_event_and_an_async_crash_counts(rig, monkeypatch):
+    seen = []
+
+    async def boom():
+        raise RuntimeError("boom")
+
+    def build(lab):  # no tick: a click still sees the match that runs now
+        ui.button("event", on_click=lab.safe(lambda e: seen.append((e.sender, lab.match_id))))
+        ui.button("plain", on_click=lab.safe(lambda: seen.append(1)))
+        ui.button("async", on_click=lab.safe(boom))
+
+    install(monkeypatch, Feature("clicks", "Clicks", "A hint.", build))
+    rig.start()
+    _lab.switch("clicks", True)
+    from nicegui.testing import user_simulation
+
+    from yaptracker.ui import shell
+
+    async with user_simulation(root=shell.root) as user:
+        await user.open("/")
+        second = rig.start()
+        user.find("event").click()
+        user.find("plain").click()
+        assert seen[0][1] == second and seen[1] == 1 and not config.silly_crashed()
+        user.find("async").click()
+        for _ in range(40):
+            if config.silly_crashed():
+                break
+            await _pause()
+        assert config.silly_crashed() == {"clicks"}
+
+
+async def test_no_features_no_card(rig, monkeypatch):
+    install(monkeypatch)
+    async with rig.live() as user:
+        user.find(marker="nav-settings").click()
+        await user.should_see("Hotkeys")
+        await user.should_not_see("Experimental")
+
+
 async def test_all_off_and_surprise_me(rig, monkeypatch):
     made = [Feature(f"f{n}", f"F{n}", "A hint.", lambda lab: None) for n in range(5)]
     install(
@@ -190,20 +230,40 @@ def sent(monkeypatch):
     return bodies
 
 
-def test_only_allowed_data_can_leave(sent):
-    for facts in ({"name": "tortillaTank"}, {"line": "hi"}, {"map": ["x"]}):
+@pytest.fixture(autouse=True)
+def _tasks(monkeypatch):
+    """The jobs here belong to no real module: these are their constants."""
+    monkeypatch.setattr(_ai, "_constants", lambda feature: ["say hi", "hi"])
+
+
+def test_only_allowed_data_can_leave(sent, rig):
+    for facts in ({"name": "tortillaTank"}, {"tortillaTank": 7}, {"map": ["x"]}, {"yaps": "x"}):
         with pytest.raises(ValueError):
             _ai.lab_ai.ask("x:1", "say hi", facts)
     with pytest.raises(ValueError):
         _ai.lab_ai.ask("x:1", "say hi", {}, ["tortillaTank said hi"])
+    with pytest.raises(ValueError):
+        _ai.lab_ai.ask("x:1", "write about tortillaTank", {})
     assert sent == [] and _ai.lab_ai.used() == 0
-    assert _ai.lab_ai.ask(
-        "x:1", "say hi", {"map": "Ilios", "minutes": 7}, [_ai.OwnLine("you", "omw")]
-    )
+    facts = {"map": "Ilios", "mode": "tortillaTank", "result": "tortillaTank", "minutes": 7,
+             "yaps": None}  # fmt: skip
+    assert _ai.lab_ai.ask("x:1", "say hi", facts, [_ai.OwnLine("you", "omw")])
     assert wait_for("x:1") == "uwu"
     assert sent[0]["provider"] == ai_translate.PROVIDER and sent[0]["model"] == _ai.MODEL
-    assert "omw" in sent[0]["messages"][1]["content"]
+    said = sent[0]["messages"][1]["content"]
+    assert "omw" in said and "Ilios" in said and "tortilla" not in said
     assert _ai.lab_ai._spend().used() == pytest.approx(0.001)
+
+
+def test_a_name_only_the_chat_knows_stays_here_too(sent, rig):
+    """In no player list, only in one of the game's own rows: found right before sending."""
+    rig.start()
+    rig.say("Mothball", "[Mothball] started playing Overwatch.", channel="system")
+    lines = [_ai.OwnLine("you", "mothball is back"), _ai.OwnLine("you", "i am the door")]
+    assert _ai.lab_ai.ask("x:1", "hi", {}, lines) and wait_for("x:1") == "uwu"
+    assert "door" in str(sent[0]) and "mothball" not in str(sent[0]).lower()
+    assert _ai.lab_ai.ask("x:2", "hi", {}, lines[:1]) and wait_for("x:2") == ""
+    assert len(sent) == 1
 
 
 def test_own_lines_are_only_yours_and_your_crews_without_names(rig):

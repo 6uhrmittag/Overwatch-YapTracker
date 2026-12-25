@@ -67,7 +67,10 @@ class LabArea:
 
 
 def experimental_card() -> None:
-    """Settings → Experimental: one switch per feature, each with its own hint."""
+    """Settings → Experimental: one switch per feature, each with its own hint. No features in
+    this build: no card."""
+    if not features():
+        return
     with ui.element("section").classes("yt-card").mark("experimental"):
         with ui.element("div").classes("yt-card-head"):
             ui.label("Experimental").classes("yt-h2")
