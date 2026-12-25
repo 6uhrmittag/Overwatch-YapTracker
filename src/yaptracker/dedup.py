@@ -37,6 +37,15 @@ FADE_S = 10.0  # a line is visible for ~9 s after it first appears (measured on 
 HISTORY_S = 20.0
 KEEP = 40  # recent lines to match against; an open chat box shows about 8
 PART_MIN = 4  # letters: a shorter reading isn't taken for the beginning of another line (#432)
+# One chat row read differently from one read to the next (#887): a table flip came out as four
+# readings too far apart to be one line by their text, and was stored four times. A line is on
+# screen for ~9 s, so one first seen this recently is still there; in a box that hasn't
+# scrolled, the row at its place is that line. Six seconds, not nine: a line is first read up
+# to a read's gap (~3 s) after it appeared, and past its fade the next line may stand in the
+# very same spot. Missing a merge leaves a repeat; a wrong one loses a line (#654).
+SAME_ROW_S = 6.0
+ROW_PLACE = 0.35  # row heights up or down: the same row
+ROW_START = 2.0  # row heights left or right: OCR starts a misread row a little off
 UNSTORED_S = 60.0  # a row seen-but-not-stored is forgotten after this long out of sight (#425)
 
 
@@ -211,6 +220,14 @@ def marks_name(speaker: str | None) -> bool:
     return not any(ch.isalnum() for ch in speaker)
 
 
+def _same_place(a: ChatLine, b: ChatLine) -> bool:
+    """Two readings stand in the same row of the box, by their first rows."""
+    one, other = a.head or a.box, b.head or b.box
+    height = max(1, min(one.height, other.height))
+    middle = abs((one.y + one.height / 2) - (other.y + other.height / 2))
+    return middle <= ROW_PLACE * height and abs(one.x - other.x) <= ROW_START * height
+
+
 def _plain(text: str) -> str:
     """The text without its "◇" marks, to compare readings of one line."""
     return " ".join(text.replace(GLYPH, " ").split())
@@ -236,6 +253,7 @@ class Yap:
     cut: str | None = None  # folded text of a cut reading a longer one completed (#587)
     whole: str | None = None  # key() of a reading seen twice later that completes it (#609)
     name: str | None = None  # a name of marks, as first stored: later "[]"/"[°]" readings keep it
+    seen: float | None = None  # when it was last read in the live box (#887)
 
     @property
     def best(self) -> ChatLine:
@@ -365,6 +383,7 @@ class Dedup:
         # seen): where adopt() puts them (#602).
         self._where: dict[int, tuple[Yap, int, float]] = {}
         self._on_screen: set[int] = set()  # the known lines this read matched
+        self._read: tuple[float, int] | None = None  # the read before: when, and its rows
 
     def on_screen(self) -> list[Yap]:
         """The known lines the last read matched."""
@@ -384,11 +403,14 @@ class Dedup:
         faded = sum(1 for _, j in pairs if ts - self.recent[j].first_seen > self._fade_s)
         history = len(pairs) >= 3 and faded >= 2
         pairs = [p for n, p in enumerate(pairs) if self._valid(ts, pairs, n, chat_open or history)]
+        steady = self._steady(ts, lines, pairs)  # before the lines get this read's boxes
+        self._read = (ts, len(lines))
         improved = []
         for i, j in pairs:
             yap = self.recent[j]
             before = _stored(yap.best)
             yap.add(lines[i])
+            yap.seen = ts
             if _stored(yap.best) != before:
                 improved.append(yap)
         on_screen = {self.recent[j].id for _, j in pairs}  # before _between moves the indexes
@@ -434,7 +456,16 @@ class Dedup:
                         holed.whole = key(holed.best)
                     holed.match_keys.add(match_key(line))
                 continue
-            yap = Yap(next(self.ids), ts)
+            same = self._same_row(line, ts, on_screen, chat_open, steady) if steady else None
+            if same is not None:  # that line read another way (#887): never a second line
+                before = _stored(same.best)
+                same.add(line)
+                same.seen = ts
+                on_screen.add(same.id)
+                if _stored(same.best) != before and same not in improved:
+                    improved.append(same)
+                continue
+            yap = Yap(next(self.ids), ts, seen=ts)
             yap.add(line)
             new.append(yap)
         self.recent = (self.recent + new)[-self._keep :]
@@ -443,6 +474,41 @@ class Dedup:
         rows = [(i, line) for i, line in enumerate(lines) if i not in used]
         self.unstored = self._unstored(ts, rows, known)
         return [yap for _, yap in missed] + new, improved
+
+    def _steady(self, ts: float, lines: list[ChatLine], pairs: list[tuple[int, int]]) -> int:
+        """The box hasn't scrolled since the read before (#887): as many rows as then, and
+        every known line of this read stands where it stood. 2: a known line shows it. 1: the
+        box holds a single row and nothing else to go by; there the name has to fit too. 0:
+        it moved, or a frame in which every line was misread proves nothing. A new line makes
+        one row more, or moves the others up in a full box."""
+        if self._read is None or ts - self._read[0] > SAME_ROW_S or len(lines) != self._read[1]:
+            return 0
+        known = [(lines[i], self.recent[j].last) for i, j in pairs]
+        if not known:
+            return 1 if len(lines) == 1 else 0
+        return 2 if all(was is not None and _same_place(line, was) for line, was in known) else 0
+
+    def _same_row(self, line: ChatLine, ts: float, on_screen: AbstractSet[int],
+                  chat_open: bool, steady: int = 2) -> "Yap | None":  # fmt: skip
+        """The fresh line a new-looking row is another reading of (#887): it stood in this very
+        row, isn't on screen anywhere else in this read, and is too young to have faded (in an
+        opened chat nothing fades: there, read a moment ago). Only where one of the two readings
+        is weak: two good readings that differ are two lines. Call only in a steady box; where
+        no other line shows that it stood still (`steady` 1), only by a name that may be the
+        same: the weak line may have moved up unread while a new one took its row."""
+        for yap in reversed(self.recent):
+            said, was = yap.best, yap.last
+            if yap.id in on_screen or was is None or said.kind != line.kind:
+                continue
+            read = yap.seen if yap.seen is not None else yap.first_seen
+            there = ts - yap.first_seen <= SAME_ROW_S or (chat_open and ts - read <= SAME_ROW_S)
+            if not there or not _same_place(line, was):
+                continue
+            if steady < 2 and not _near(said.speaker, line.speaker):
+                continue
+            if line.quality < GOOD or said.quality < GOOD:
+                return yap
+        return None
 
     def _unstored(self, ts: float, rows: list[tuple[int, ChatLine]],
                   known: list[tuple[int, Yap]]) -> list[ChatLine]:  # fmt: skip

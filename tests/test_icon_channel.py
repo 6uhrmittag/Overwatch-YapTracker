@@ -191,3 +191,16 @@ def test_classify_on_background_keeps_only_the_sure_shapes():
     got = {name: channels.classify_on_background(stats) for name, stats in real.items()}
     assert got == {"diamond": "match", "three people": "team", "diamond on camouflage": None,
                    "two people": None}  # fmt: skip
+
+
+def test_a_kaomoji_line_keeps_the_channel_of_its_icon():
+    """Group, team and match chat with a table flip (#887), and the same group row read upside
+    down ("Tl(l) :[...]"): that one was a callout by "Tl", so Team whatever its icon was. Now
+    it is no line, and never a channel the icon doesn't show."""
+    flip = "[Moon]: (╯°□°)╯︵ ┻━┻"
+    assert channels_drawn([
+        ("group", flip, GREEN, False),
+        ("team", flip, MAGENTA, False),
+        ("diamond", flip, ORANGE, False),
+    ]) == ["group", "team", "match"]  # fmt: skip
+    assert channels_drawn([("group", "Tl(l) :[Wuoowqeppl]", GREEN, False)]) == ["unknown"]

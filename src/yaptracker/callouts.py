@@ -57,6 +57,11 @@ def normalise(text: str) -> str | None:
     return plain
 
 
+def is_phrase(text: str) -> bool:
+    """The text is one of the wheel's phrases, however it was read (#887)."""
+    return _known(" ".join(text.replace(GLYPH, " ").split())) is not None
+
+
 def _known(plain: str) -> str | None:
     """The wheel's phrase this reading is, or None."""
     if m := _ULT.match(plain):
