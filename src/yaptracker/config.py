@@ -764,18 +764,83 @@ def _silly(data: dict) -> dict:
     return saved if isinstance(saved, dict) else {}
 
 
-def save_silly(feature: str, on: bool, crashed: bool = False, path: Path | None = None) -> None:
+def _silly_ids(data: dict, key: str) -> set[str]:
+    saved = _silly(data).get(key)
+    return {i for i in saved if isinstance(i, str)} if isinstance(saved, list) else set()
+
+
+def _silly_refused(data: dict, evening: str) -> set[str]:
+    """What you switched off this evening (#936); an older evening's is forgotten."""
+    fits = _silly(data).get("refused_on") == evening
+    return _silly_ids(data, "refused") if fits else set()
+
+
+def save_silly(
+    feature: str, on: bool, crashed: bool = False, evening: str = "", path: Path | None = None
+) -> None:
+    """A switch by hand (`evening`: days.day_of now, so it isn't picked again tonight) or a
+    crash. Either way it is no pick of "Surprise me every evening" any more."""
     path = path or paths.config_file()
     data = _load(path)
     now, broken = set(_silly(data).get("on", [])), set(_silly(data).get("crashed", []))
     (now.add if on else now.discard)(feature)
     (broken.add if crashed else broken.discard)(feature)
-    data["silly"] = {"on": sorted(now), "crashed": sorted(broken)}
+    changed = {
+        "on": sorted(now),
+        "crashed": sorted(broken),
+        "picked": sorted(_silly_ids(data, "picked") - {feature}),
+    }
+    if evening:
+        refused = _silly_refused(data, evening)
+        (refused.discard if on else refused.add)(feature)
+        changed |= {"refused": sorted(refused), "refused_on": evening}
+    data["silly"] = {**_silly(data), **changed}
     _save(path, data)
 
 
-def save_silly_off(path: Path | None = None) -> None:
+def save_silly_off(evening: str = "", path: Path | None = None) -> None:
+    """All off, the evening surprise too."""
     path = path or paths.config_file()
     data = _load(path)
-    data["silly"] = {"on": [], "crashed": sorted(_silly(data).get("crashed", []))}
+    refused = _silly_refused(data, evening) | set(_silly(data).get("on", []))
+    data["silly"] = {
+        "on": [],
+        "crashed": sorted(_silly(data).get("crashed", [])),
+        "refused": sorted(refused),
+        "refused_on": evening,
+        "picked_on": _silly(data).get("picked_on", ""),
+    }
+    _save(path, data)
+
+
+def silly_evening(path: Path | None = None) -> tuple[bool, str]:
+    """ "Surprise me every evening" (#936): (on, the evening it last picked). Off by default."""
+    saved = _silly(_load(path or paths.config_file()))
+    return saved.get("evening") is True, str(saved.get("picked_on") or "")
+
+
+def save_silly_evening(on: bool, path: Path | None = None) -> None:
+    path = path or paths.config_file()
+    data = _load(path)
+    data["silly"] = {**_silly(data), "evening": on}
+    _save(path, data)
+
+
+def silly_picks(evening: str, path: Path | None = None) -> tuple[set[str], set[str]]:
+    """(its own earlier picks that are still on, what you switched off this evening)"""
+    data = _load(path or paths.config_file())
+    return _silly_ids(data, "picked"), _silly_refused(data, evening)
+
+
+def save_silly_picks(evening: str, picks: list[str], path: Path | None = None) -> None:
+    """The evening's new picks instead of the earlier ones; the rest stays as it is."""
+    path = path or paths.config_file()
+    data = _load(path)
+    kept = set(_silly(data).get("on", [])) - _silly_ids(data, "picked")
+    data["silly"] = {
+        **_silly(data),
+        "on": sorted(kept | set(picks)),
+        "picked": sorted(picks),
+        "picked_on": evening,
+    }
     _save(path, data)

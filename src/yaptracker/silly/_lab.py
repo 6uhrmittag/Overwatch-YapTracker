@@ -6,12 +6,13 @@ import contextlib
 import functools
 import inspect
 import logging
+import random
 import sqlite3
 import time
 from collections.abc import Awaitable, Callable
 from functools import cached_property
 
-from yaptracker import config, identity, paths, runtime, yapped, yapped_ai
+from yaptracker import config, days, identity, paths, runtime, yapped, yapped_ai
 from yaptracker.auto_translate import outgoing
 from yaptracker.familiar import Card
 from yaptracker.identity import Identity
@@ -23,6 +24,7 @@ from yaptracker.store.repo import Message
 log = logging.getLogger(__name__)
 
 CRASHED = "It crashed, so I switched it off. The reason is in the log."
+SURPRISE = 3
 _version = [0]  # up with every switch: an open Live builds its lab again
 
 
@@ -40,12 +42,34 @@ def active() -> list[Feature]:
 
 
 def switch(feature_id: str, on: bool) -> None:
-    config.save_silly(feature_id, on)  # a crash note goes with either
+    """By hand. A crash note goes with either."""
+    config.save_silly(feature_id, on, evening=days.day_of(time.time()))
     _version[0] += 1
 
 
 def all_off() -> None:
-    config.save_silly_off()
+    config.save_silly_off(days.day_of(time.time()))
+    _version[0] += 1
+
+
+def switch_evening(on: bool) -> None:
+    config.save_silly_evening(on)
+    _version[0] += 1  # an open Live looks at the switch again
+
+
+def evening_surprise(evening: str) -> None:
+    """The evening's 3 instead of its last 3 (#936), once per evening. Not among them: what is on
+    by hand, what you switched off this evening, what crashed, and what needs a key. Last time's
+    only when there is nothing else."""
+    on, last = config.silly_evening()
+    if not on or last == evening:
+        return
+    before, refused = config.silly_picks(evening)
+    out = (config.silly_on() - before) | refused | config.silly_crashed()
+    free = [f.id for f in features() if not f.ai and f.id not in out]
+    random.shuffle(free)
+    free.sort(key=lambda i: i in before)
+    config.save_silly_picks(evening, free[:SURPRISE])
     _version[0] += 1
 
 
