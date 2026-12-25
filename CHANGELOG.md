@@ -4,6 +4,9 @@ What changed in YapTracker, newest first, in plain words. Every merge is a pre-r
 
 ## v1.4: on the way to v1.4.0
 
+### 2026-12-25 · The private-names check knows one more common word (#900)
+- Behind the scenes: the check that keeps player names out of the public code no longer trips over a common word.
+
 ### 2026-12-25 · IOU goblin: keeps the promises you typed (#930)
 - A small, serious goblin holds up a promise you typed, like "next time i play mercy", until the match is over. When somebody who chatted in that match writes again, he holds it up again. "Done" or "Not a promise" sends it away for good. Switch it on in Settings → Experimental.
 
