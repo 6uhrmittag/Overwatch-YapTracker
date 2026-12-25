@@ -852,3 +852,16 @@ def test_a_line_given_up_is_still_stored_when_the_opened_chat_shows_it_read_well
     stored, tracker = weak_reader(store, frames, caplog)
     assert stored == [["hello there"], [], ["gg wp all"]]
     assert [m.speaker_raw for m in store.messages(tracker.match_id)] == ["Pickle", "Cy"]
+
+
+def test_a_waiting_row_read_well_another_way_is_stored_once_at_its_first_time(store, caplog):
+    """With the same-row merge (#890): the weak reading waits, the good one of the same row
+    is that line, not a second one."""
+    hello = line("[Pickle]: hello there", 10)
+    frames = [(0, [hello, line("[Cy]: (I) lol", 50, confidence=0.65)]),
+              (1, [hello, line("[Cy]: nice one all", 50, confidence=0.97)]), (30, [])]  # fmt: skip
+    stored, tracker = weak_reader(store, frames, caplog)
+    assert stored == [["hello there"], ["nice one all"], []]
+    cy = [m for m in store.messages(tracker.match_id) if m.speaker_raw == "Cy"]
+    assert [(m.text, m.ts) for m in cy] == [("nice one all", 1000.0)]
+    assert "seen but not stored" not in caplog.text
