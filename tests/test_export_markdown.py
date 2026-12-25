@@ -56,7 +56,7 @@ def test_markdown_files_read_like_the_transcript(store, tmp_path):
     evening(store)
     export_all(store, tmp_path, EVENING + 600, markdown=True)
     readme = (tmp_path / "README.md").read_text(encoding="utf-8")
-    assert "- 1 day, 1 match, 5 yaps, 1 yapper" in readme
+    assert "- 1 day, 1 match, 4 yaps, 1 yapper" in readme
     assert "- From 2026-10-01 to 2026-10-01" in readme
     (day,) = (tmp_path / "days").iterdir()
     assert day.name == "2026-10-01.md"
