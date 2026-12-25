@@ -86,6 +86,7 @@ def build(lab):
     now: dict = {"match": None, "lines": [], "waits": False}
 
     def show(said: str, yaps: int) -> None:
+        lab.sleep(not said, YOUNG)
         line.set_text(said or YOUNG)
         small.set_text(f"your ghost, made of {yaps} of your yaps" if said else "")
         box.classes(add="yt-silly-ghost--boo")
@@ -101,7 +102,9 @@ def build(lab):
 
     def tick() -> None:
         if lab.match_id is None:
-            return  # asleep, or the last line stays
+            if now["match"] is None:
+                lab.sleep(True, ASLEEP)
+            return  # else the last line stays
         job = f"ghost:{lab.match_id}"
         if lab.match_id != now["match"]:
             kept = lab.state
@@ -116,6 +119,7 @@ def build(lab):
             place = place_name(status.map_name) if status and status.map_name else None
             if own and lab.ai.ask(job, TASK, {"map": place}, own[-SENT:], DEMO):
                 now["waits"] = True
+                lab.sleep(False)
                 line.set_text(THINKING)
                 small.set_text("")
             else:

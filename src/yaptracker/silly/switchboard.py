@@ -158,6 +158,7 @@ def build(lab):
             state["lines"], state["calls"] = lines, calls(typed, lab.identity.me)
         found, names = state["calls"]
         cables = running(found, lab.now) if lab.in_match else busiest(found)
+        lab.sleep(not cables, WAITING)
         shown = cables, names, lab.in_match
         if shown == state["shown"]:
             return
