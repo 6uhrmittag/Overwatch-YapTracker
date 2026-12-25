@@ -124,7 +124,7 @@ def build(lab):
     def tick() -> None:
         status = lab.status if lab.match_id is not None else None
         if status is None or status.started_at is None:
-            lab.sleep(True, WAITING)
+            lab.sleep(not now["state"].get("evenings"), WAITING)  # a jar with dough shows it
             draw_words([], WAITING)
             return
         lab.sleep(False)

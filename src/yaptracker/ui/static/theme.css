@@ -493,9 +493,9 @@ html, body { background: var(--yt-night); }
   .yt-lab-tile--woke { animation: yt-lab-wake .3s ease-out; }
   .yt-lab-tile--asleep { order: 1; grid-column: span 2; padding: 5px 12px; background: transparent; }
   .yt-lab-tile--asleep > :not(.yt-lab-nap) { display: none !important; }
-  .yt-lab-nap { display: flex; align-items: baseline; gap: 8px; white-space: nowrap; color: var(--yt-muted); }
-  .yt-lab-nap-title { flex: none; font: italic 800 17px/1.2 var(--yt-display); text-transform: uppercase; }
-  .yt-lab-nap-words { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: 14px; line-height: 1.2; }
+  .yt-lab-nap { display: flex; align-items: baseline; gap: 8px; color: var(--yt-muted); }
+  .yt-lab-nap-title { flex: none; white-space: nowrap; font: italic 800 17px/1.2 var(--yt-display); text-transform: uppercase; }
+  .yt-lab-nap-words { min-width: 0; font-size: 14px; line-height: 1.2; }
   @keyframes yt-lab-wake { from { opacity: 0; transform: translateY(10px); } }
   @media (prefers-reduced-motion: reduce) { .yt-lab-tile--woke { animation: none; } }
   .yt-lab-css { display: none; }
