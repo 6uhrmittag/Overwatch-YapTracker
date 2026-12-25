@@ -250,7 +250,7 @@ def test_a_friend_notice_about_an_unreadable_name_is_a_system_line():
 FLIP = "(╯°□°)╯︵ ┻━┻"
 
 
-@pytest.mark.parametrize("read", ["Tl(l) :[Mwedeuuinwn]", "T( l) :[Mweueuinwn]",
+@pytest.mark.parametrize("read", ["Tl(l) :[Wuoowqeppl]", "T( l) :[Wuoowqepl]",
                                   "Bo (lol) to Cy (xD): we go", "Bo (o_o): nice"])  # fmt: skip
 def test_brackets_that_are_no_hero_make_no_callout(read):
     """A typed row read upside down came out as "Tl(l) :[...]": stored as a team callout by

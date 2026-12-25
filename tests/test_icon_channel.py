@@ -203,4 +203,4 @@ def test_a_kaomoji_line_keeps_the_channel_of_its_icon():
         ("team", flip, MAGENTA, False),
         ("diamond", flip, ORANGE, False),
     ]) == ["group", "team", "match"]  # fmt: skip
-    assert channels_drawn([("group", "Tl(l) :[Mwedeuuinwn]", GREEN, False)]) == ["unknown"]
+    assert channels_drawn([("group", "Tl(l) :[Wuoowqeppl]", GREEN, False)]) == ["unknown"]
