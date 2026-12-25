@@ -1,5 +1,7 @@
 """Mixtape (#941): your last chat on this map comes up at the same second of this match."""
 
+import time
+
 import pytest
 
 from silly_rig import DUO, ME
@@ -96,3 +98,16 @@ async def test_same_after_a_win_and_a_loss(rig, then, now):
         (line,) = user.find(marker="mixtape-line").elements
         assert line.text == "1 line from Ilios"
         await user.should_see("“the well again”")  # never the one with a name
+
+
+async def test_a_line_corrected_after_the_match(rig):
+    rig.start()
+    line = rig.say(ME, "the wel again", ago=100)
+    rig.end()
+    async with rig.live("mixtape") as user:
+        await user.should_see("“the wel again”")
+        rig.store.edit_message(line, "the well again", time.time())
+        await user.should_see("“the well again”", retries=40)
+        rig.store.add_player("tortillaTank", time.time())
+        rig.store.edit_message(line, "tortillaTank again", time.time())
+        await user.should_see("blank tape. next side!", retries=40)
