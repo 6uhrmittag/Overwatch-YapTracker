@@ -4,6 +4,9 @@ What changed in YapTracker, newest first, in plain words. Every merge is a pre-r
 
 ## v1.4: on the way to v1.4.0
 
+### 2026-12-25 · The window opens on a busy PC too (#896)
+- YapTracker's window now starts at normal priority and only steps back for the game once its page is up. Before, it started behind everything else, and on a PC at full load it could take minutes to appear.
+
 ### 2026-12-25 · A kaomoji the AI reads right is kept (#893)
 - When AI correction reads a kaomoji with letters or shapes the chat reader doesn't know, like `つ` or a table flip, that reading is now taken. Before, it was thrown away and the line kept digits and stray letters in their place.
 
