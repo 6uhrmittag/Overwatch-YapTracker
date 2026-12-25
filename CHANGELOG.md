@@ -4,6 +4,9 @@ What changed in YapTracker, newest first, in plain words. Every merge is a pre-r
 
 ## v1.4: on the way to v1.4.0
 
+### 2026-12-25 · One chat row read in different ways is one line (#887)
+- A line that is hard to read, like a kaomoji, is stored once: when the same row of the chat box is read differently from one moment to the next, the readings become one line with the best one as its text. Before, each reading could become a line of its own.
+
 ### 2026-12-25 · A kaomoji no longer turns a chat line upside down (#887)
 - A line with a table flip or another kaomoji in it is read as it stands. Before, such a row could be read upside down: the name came out backwards and the line was stored with a made-up player.
 - Brackets after a name are a hero only when Overwatch has that hero. A "(...)" in what somebody typed stays in the text and no longer makes a team callout by a made-up hero.
