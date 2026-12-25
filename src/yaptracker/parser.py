@@ -7,6 +7,8 @@ Shapes seen on real 2560x1440 screenshots (brackets wrap the name, not the chann
   Name (Hero) to you: text              ... with a target
   Name (Hero) to Other (Hero): text
   Name (Hero) wants to stop the robot!  ... without a colon
+                                        (Hero) is one of the game's heroes: any other "(...)"
+                                        belongs to the text, e.g. a kaomoji (#887)
   [Name] started playing Overwatch.     system (bracketed name, no colon; a few known phrases)
   [Name] text                           any other phrase: typed chat, OCR lost the colon
   You have joined a group!              system without a name (_NAMELESS_SYSTEM)
@@ -46,7 +48,7 @@ _COMMS = re.compile(
     r"(?:\s+to\s+(?P<target>you|[^\s()]+)(?:\s*\((?P<target_hero>[^)]+)\))?)?"
     r"(?:" + _COLON + r"(?P<text>.*)|\s+(?P<action>wants to .*))$"
 )
-_COMMS_START = re.compile(r"^[^\s\[\]()]+\s*\([^)]+\)")
+_COMMS_START = re.compile(r"^[^\s\[\]()]+\s*\((?P<hero>[^)]+)\)")
 _SYSTEM_NAMED = re.compile(r"^\[(?P<name>[^\]]+)\]\s+(?P<text>[^:：\s].*)$")
 # The few system lines with a [Name] in front (#13, #184). Any other "[Name] text" is typed
 # chat whose colon OCR lost ("[Name] WW", "[Name] fun game :3").
@@ -140,14 +142,39 @@ def _without_report_answer(text: str) -> str:
     return before
 
 
+def _comms(text: str) -> re.Match | None:
+    """The comms-wheel line this text is (#887). The "(...)" after the name is a hero only when
+    it is one of the game's, give or take a misread letter: a typed line read without its
+    brackets, with a kaomoji or any "(...)" in it, was taken for a callout by a made-up hero,
+    in team chat. A hero the bundled list doesn't know yet (a new season) still counts where
+    the line says a wheel phrase."""
+    m = _COMMS.match(text)
+    if m is None:
+        return None
+    # "Name (Hero) to Other (Hero):": one real hero of the two is enough, the other may be new
+    if any(game_lists.hero_like(hero) for hero in (m["hero"], m["target_hero"])):
+        return m
+    said = (m["text"] or m["action"] or "").strip()
+    return m if said and callouts.is_phrase(said) else None
+
+
+def _comms_start(text: str) -> bool:
+    """A wheel line's beginning, as far as it's read: "Name (Hero)" with a real hero."""
+    m = _COMMS_START.match(text)
+    if m is None:
+        return False
+    return game_lists.hero_like(m["hero"]) or _comms(text) is not None
+
+
 def _starts_line(text: str) -> bool:
     if hero_switches.line(text):  # "Name switched to Ashe (was Sierra)." (#262)
         return True
     if _report_answer(text):  # its own row, never a wrap of the line above (#755)
         return True
+    if _comms_start(text):
+        return True
     return any(p.match(text) for p in (_TYPED, _TYPED_NO_BRACKET, _TYPED_MISREAD, _TYPED_UNREAD,
-                                       _COMMS_START, _SYSTEM_NAMED, _SYSTEM_PLAIN,
-                                       _INPUT))  # fmt: skip
+                                       _SYSTEM_NAMED, _SYSTEM_PLAIN, _INPUT))  # fmt: skip
 
 
 # The channel icon read as a word: empty (" Name (Hero): Hello!") or a mark or digit
@@ -209,7 +236,7 @@ def _classify(text: str, confidence: float, box: Region) -> ChatLine:
     line = ChatLine("unknown", "unknown", text, confidence, box, flagged=flagged)
     if _INPUT.match(text) or _misread_prompt(text) or is_input_hint(text):
         return replace(line, kind="input")
-    if m := _COMMS.match(text):
+    if m := _comms(text):
         # Text can be empty: "Name (Hero) to Other (Hero):" with the message on the next line.
         said = (m["text"] or m["action"] or "").strip()
         if said:  # as the wheel says it (#290); a fragment ("My", "/ Enemy") is no line

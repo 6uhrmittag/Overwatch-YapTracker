@@ -289,6 +289,10 @@ class RapidOcrEngine:
         # CPU doing it (measured, #108): a spike on all cores while the game is running.
         options = {"intra_op_num_threads": 1, "inter_op_num_threads": 1}
         self._ocr = RapidOCR(**options)
+        # No turning rows by 180 degrees (#887): chat is never upside down, and RapidOCR's
+        # direction check turned a row with a table-flip kaomoji in it, so the name came out
+        # backwards at 0.68 ("Tl(l) :[Mwedeuuinwn]"); read as it stands, the same row is 0.94.
+        self._ocr.use_cls = False
         latin = RapidOCR(rec_model_path=str(LATIN_REC), rec_keys_path=str(LATIN_KEYS), **options)
         self._ocr.text_rec = _ReadTwice(self._ocr.text_rec, latin.text_rec)
         from rapidocr_onnxruntime.ch_ppocr_det.utils import DetPreProcess

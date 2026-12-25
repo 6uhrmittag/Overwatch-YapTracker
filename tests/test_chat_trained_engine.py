@@ -100,3 +100,15 @@ def test_it_can_be_chosen_and_rapidocr_stays_the_default(tmp_path):
     assert "chat" in ocr.available() and ocr.LABELS["chat"] == "Chat-trained"
     config.save_ocr_engine("chat", path)
     assert config.ocr_engine(path) == "chat"
+
+
+def test_no_row_is_turned_upside_down(engine, monkeypatch):
+    """Chat is never upside down (#887): RapidOCR's direction check turned a row with a table
+    flip in it by 180 degrees and the name came out backwards. It isn't asked any more."""
+
+    def turned(*args, **kwargs):
+        raise AssertionError("the direction check ran")
+
+    monkeypatch.setattr(engine._ocr, "text_cls", turned)
+    assert engine.read(_demo_chat())
+    assert engine.read_chars(_demo_chat())
