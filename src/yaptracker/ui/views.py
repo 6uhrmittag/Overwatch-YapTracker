@@ -51,7 +51,7 @@ from yaptracker.ui.line_actions import (
 )
 from yaptracker.ui.lookup import lookup_card
 from yaptracker.ui.name_marks import FRESH_S, NameMarks, system_name, update_mark
-from yaptracker.ui.picker import LinePicker
+from yaptracker.ui.picker import LinePicker, visible_lines
 from yaptracker.ui.picture_cap import picture_cap
 from yaptracker.ui.quick_verdict import CLICK_NOT_DRAG, changes, clickable_name, link_name
 from yaptracker.ui.reading import reading_card
@@ -464,7 +464,9 @@ def _live() -> None:
                 heart = Heart(lambda match_id: match_heart_title())  # (#282)
                 who = WhoWrote()  # "80 yaps · 11 yappers": opens who wrote (#752)
                 ui.element("div").classes("yt-grow")
-                picker = LinePicker(lambda chosen: open_snap(chosen))  # snaps from Live (#325)
+                picker = LinePicker(
+                    lambda chosen: open_snap(chosen), visible_lines
+                )  # snaps from Live (#325)
                 snap_these = button("Snap these", lambda: open_snap(chat["selected"]), "quiet")
                 snap_these.classes("yt-hidden").mark("snap-these")
                 picker.start_button()
@@ -486,7 +488,9 @@ def _live() -> None:
                 ui.label("New yaps \u2193").classes("yt-new-yaps yt-hidden").mark("new-yaps")
                 hint = ui.label("Waiting for Overwatch. I'll be right here.").classes("yt-hint")
             with toggle_slot:
-                count_callouts = callout_toggle(lines)  # hidden by default (#289)
+                count_callouts = callout_toggle(
+                    lines, picker.drop_hidden
+                )  # hidden by default (#289)
         with ui.element("aside").classes("yt-aside"):
             with ui.element("section").classes("yt-card yt-hidden").mark("preview") as preview:
                 with ui.element("div").classes("yt-card-body"):
