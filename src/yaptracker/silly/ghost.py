@@ -85,18 +85,31 @@ def build(lab):
             small = ui.label().classes("yt-silly-ghost-small")
     now: dict = {"match": None, "lines": [], "waits": False}
 
-    def show(said: str) -> None:
+    def show(said: str, yaps: int) -> None:
         line.set_text(said or YOUNG)
-        known = count(len(now["lines"]), "yap", "yaps")
+        known = count(yaps, "yap", "yaps")
         small.set_text(f"your ghost, freshly made of {known}" if said else "")
         box.classes(add="yt-silly-ghost--boo")
 
-    def house() -> None:
-        show(babble(now["lines"], Random(f"ghost {now['match']}")))
+    def say(said: str) -> None:
+        """Once per match: what it said is kept, also when Live is drawn again or after a
+        restart."""
+        said = said or babble(now["lines"], Random(f"ghost {now['match']}"))
+        yaps = len(now["lines"])
+        if said:
+            lab.save({"match": now["match"], "said": said, "yaps": yaps})
+        show(said, yaps)
 
     def tick() -> None:
+        if lab.match_id is None:
+            return  # asleep, or the last line stays
         job = f"ghost:{lab.match_id}"
         if lab.match_id != now["match"]:
+            kept = lab.state
+            if kept.get("match") == lab.match_id:
+                now.update(match=lab.match_id, lines=[], waits=False)
+                show(str(kept.get("said") or ""), int(kept.get("yaps") or 0))
+                return
             own = [o for o in lab.own_lines(limit=LEARNS) if o.who == "you"]
             now.update(match=lab.match_id, lines=[o.text for o in own], waits=False)
             box.classes(remove="yt-silly-ghost--boo")
@@ -107,11 +120,10 @@ def build(lab):
                 line.set_text(THINKING)
                 small.set_text("")
             else:
-                house()
+                say("")
         if now["waits"] and (answer := lab.ai.answer(job)) is not None:
             now["waits"] = False
-            said = usable(answer, now["lines"])
-            show(said) if said else house()
+            say(usable(answer, now["lines"]))
 
     return tick
 

@@ -103,3 +103,25 @@ async def test_the_ai_gets_only_your_lines_and_its_echo_is_not_shown(rig, monkey
     assert "King's Row" in asked and all(f"you: {line}" in asked for line in LINES)
     for never in ("tortilla", "crewword", "strangerword", "flagword", ME, DUO, "defeat"):
         assert never.lower() not in sent[0].lower()
+
+
+async def test_live_drawn_again_says_the_same_and_asks_nobody(rig, monkeypatch):
+    sent = []
+    monkeypatch.setattr(ai_translate, "_open", lambda *a: sent.append(1) or {})
+    evening(rig)
+    config.save_openrouter_key("k")
+    lab = rig.lab("ghost")
+    lab.save({"match": lab.match_id, "said": "the wet bus fears me", "yaps": 7})
+    rig.say(ME, "the wet bus fears me")  # typed after it was said
+    async with rig.live("ghost") as user:
+        await user.should_see("made of 7 yaps", retries=40)
+        await user.should_see("the wet bus fears me")
+    assert sent == []
+
+
+async def test_what_it_said_is_kept_for_the_match(rig):
+    evening(rig)
+    async with rig.live("ghost") as user:
+        await user.should_see("made of 4 yaps", retries=40)
+    kept = rig.lab("ghost").state
+    assert kept["match"] == rig.tracker.match_id and ghost.is_new(kept["said"], LINES)
