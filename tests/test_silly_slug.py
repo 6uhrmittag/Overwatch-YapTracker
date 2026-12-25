@@ -162,3 +162,15 @@ async def test_without_a_line_of_yours_the_ai_isnt_asked(rig, sent):
     async with rig.live("slug") as user:
         await sees(user, slug.house(match, "Ilios", 5, []))
     assert sent == []
+
+
+def test_a_page_is_never_long():
+    sentence = "the big one typed omw and i moved a bit. "
+    page = slug.tidy(sentence * 7)
+    assert len(page) <= slug.LONGEST and page.endswith("bit.")
+    words = slug.tidy("leaf " * 60)
+    assert len(words) <= slug.LONGEST and words.endswith("leaf...")
+    assert slug.tidy(sentence * 20) == ""  # no page at all: the house page
+    for match in range(60):
+        house = slug.house(match, "Watchpoint: Gibraltar", 14, ["x" * 60])
+        assert len(house) <= slug.LONGEST
