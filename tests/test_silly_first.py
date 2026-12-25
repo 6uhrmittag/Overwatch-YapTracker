@@ -54,7 +54,7 @@ async def test_a_new_word_shows_up_and_stays_the_same_after_the_end(rig, monkeyp
         rig.say(ME, "tortillaTank gremlin", ago=7)  # names
         rig.store.set_flag(rig.say(ME, "flagword", ago=7), "manual")
         rig.say(ME, "skrungle time", ago=5)  # "time" is new, "skrungle" was typed before
-        await user.should_see("first time ever, in 5 yaps", retries=40)
+        await user.should_see("you typed it first, in 5 yaps", retries=40)
         await word(user, "time")
         rig.end(outcome)
         rig.say("tortillaTank", "gg", ago=1)

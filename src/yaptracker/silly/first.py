@@ -20,8 +20,8 @@ _TYPED = "hero IS NULL AND channel != 'system'"
 STAR = (
     '<svg viewBox="0 0 60 60" width="60" height="60" aria-hidden="true">'
     '<path fill="var(--yt-accent)" d="M30 1l7 9 10-5 2 11 11 2-5 10 5 9-10 5-1 11-11-2-8 9-8-9-11 '
-    '2-1-11-10-5 5-9-5-10 11-2 2-11 10 5z"/><text x="30" y="39" text-anchor="middle" '
-    'font-size="26" font-weight="800" fill="#12151c">1st</text></svg>'
+    '2-1-11-10-5 5-9-5-10 11-2 2-11 10 5z"/><text x="30" y="37" text-anchor="middle" '
+    'font-size="20" font-weight="800" fill="#12151c">1st</text></svg>'
 )
 
 
@@ -74,7 +74,7 @@ def build(lab):
         box.classes(**{"add" if new else "remove": "yt-silly-first--new"})
         if new:
             big.set_text(new["word"])
-            small.set_text(f"first time ever, in {count(now['yaps'], 'yap', 'yaps')}")
+            small.set_text(f"you typed it first, in {count(now['yaps'], 'yap', 'yaps')}")
             return
         big.set_text(WAITING)
         old = finds(lab.state)
