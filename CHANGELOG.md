@@ -4,6 +4,45 @@ What changed in YapTracker, newest first, in plain words. Every merge is a pre-r
 
 ## v1.4: on the way to v1.4.0
 
+### 2026-12-25 · Sourdough: a jar that rises every evening (#915)
+- New in Settings → Experimental: a sourdough jar rises one line every evening you play and never shrinks. Its bubbles are words you typed tonight.
+- After 10 evenings it is a loaf with a face on your shelf, and a new jar starts.
+
+### 2026-12-25 · The egg: cracks once a minute (#914)
+- New in Settings → Experimental: every match gets an egg, with a new crack every minute. When the match is over a tiny pixel guy hatches, and this evening's guys sit in the nest.
+
+### 2026-12-25 · PSST plate: somebody wrote your name (#903)
+- New in Settings → Experimental: when somebody writes your name, a tile turns orange and says YOU! until you type or 60 s are over.
+- Nobody calls? Then it shows the newest question nobody has answered yet.
+
+### 2026-12-25 · Haunted shell: your old lines whisper (#910)
+- New in Settings → Experimental: a hermit crab with one shell per map. It counts your visits and whispers something you typed on this map before, with a Copy button.
+
+### 2026-12-25 · Prophecy: something you typed becomes an ancient scroll (#913)
+- In the queue one of your or your crew's own lines turns into scripture: "omw" becomes "and lo, they were upon the way". With a copy button. Switch it on in Settings → Experimental.
+- With an OpenRouter key the AI writes the scroll and gets only that one line. Without a key the house oracle does it.
+
+### 2026-12-25 · Barcode snail: a match clock with the chat on her trail (#909)
+- A snail crosses the tile in 15 minutes, with a stripe on her trail for every yap. Between matches she shows how long you wait. Switch it on in Settings → Experimental.
+
+### 2026-12-25 · Pocket phrasebook: three tiny phrases in their language (#908)
+- Somebody writes Spanish, French, Portuguese, Italian, Polish, Dutch, German or Turkish: you get 3 short phrases to type back, each with what it means. Never for a language you read. Switch it on in Settings → Experimental.
+
+### 2026-12-25 · Slug diary: one diary page per match (#912)
+- A slug writes one silly diary page about each match, ready in the queue. Flip back through tonight's pages and copy the best one. Switch it on in Settings → Experimental.
+- With an OpenRouter key the AI writes it from the map, mode, length and up to 5 of your and your crew's own lines, never from the result. Without a key the slug writes her own.
+
+### 2026-12-25 · Goodbye bouquet: a gg to copy (#911)
+- New in Settings → Experimental: when the match is over you get one gg line with a Copy button. It says bye to people you gave Bestie or Fun, if they wrote in this match.
+- With your OpenRouter key an AI writes the line. It gets the map and your own old gg lines, never a name.
+
+### 2026-12-25 · Lamp moths: every yap is a moth round the lamp (#906)
+- Every new yap lands as a moth in its chat colour and leaves after 60 s. A dark lamp means you missed nothing. Switch it on in Settings → Experimental.
+
+### 2026-12-25 · Hero bento: who pinged what (#905)
+- New in Settings → Experimental: a lunch box with the last 3 heroes heard in chat, what they pinged, how often and how long ago.
+- Somebody swapped? It shows "Genji → Sombra".
+
 ### 2026-12-25 · Goldfish: one giant sign with the last thing the chat said to do (#904)
 - A goldfish holds up the last important word from chat: SWAP?, GROUP UP, PUSH, WAIT, HEAL?, GG or GLHF. It sinks after 30 s. Switch it on in Settings → Experimental.
 
