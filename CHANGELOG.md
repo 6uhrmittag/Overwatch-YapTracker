@@ -4,6 +4,16 @@ What changed in YapTracker, newest first, in plain words. Every merge is a pre-r
 
 ## v1.4: on the way to v1.4.0
 
+### 2026-12-25 · Goldfish: one giant sign with the last thing the chat said to do (#904)
+- A goldfish holds up the last important word from chat: SWAP?, GROUP UP, PUSH, WAIT, HEAL?, GG or GLHF. It sinks after 30 s. Switch it on in Settings → Experimental.
+
+### 2026-12-25 · Sticky paw: your own note comes back (#907)
+- New in Settings → Experimental: in the queue you give a paw a note, like WATER or your own words. When the next match is over it holds the note up until you press Done.
+
+### 2026-12-25 · Silly Lab: a card for experiments (#902)
+- Settings has a new card, Experimental: small silly things for the right side of Live, each with its own switch. All of them are off until you switch them on.
+- "Surprise me" switches on 3 of them, "All off" ends the party.
+
 ### 2026-12-25 · The window opens on a busy PC too (#896)
 - YapTracker's window now starts at normal priority and only steps back for the game once its page is up. Before, it started behind everything else, and on a PC at full load it could take minutes to appear.
 
