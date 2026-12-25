@@ -80,7 +80,10 @@ def test_the_end_of_an_evening_writes_its_line(store, log_file, tmp_path, caplog
     an_evening(tracker, store)
     with log_file.open("a", encoding="utf-8") as log:  # (#425)
         log.write(f"{clock(T0 + 200)} INFO yaptracker.reader: chat reading: 2 line(s) seen twice "
-                  "but never stored: Pip: hi; Bo: yo\n")  # fmt: skip
+                  "but never stored: Pip: hi; Bo: yo\n"
+                  # a weak reading by a name nobody here has, given up (#887)
+                  f"{clock(T0 + 205)} INFO yaptracker.reader: chat reading: 1 line(s) seen but "
+                  "not stored (a weak reading by a name nobody here has): Tl: xx\n")  # fmt: skip
     with log_file.open("a", encoding="utf-8") as log:  # (#437)
         log.write(f"{clock(T0 + 210)} INFO yaptracker.matches: match 1: round 2 (same map, no "
                   f"result yet)\n{clock(T0 + 220)} INFO yaptracker.familiar: familiar face: "
@@ -96,7 +99,7 @@ def test_the_end_of_an_evening_writes_its_line(store, log_file, tmp_path, caplog
     pip = store.add_player("Pip", T0)
     store.set_notes(pip, "nice Ana")
     tracker.stop()  # YapTracker quits
-    assert "· whole app 15 % of a core · seen but not stored 2" in caplog.text
+    assert "· whole app 15 % of a core · seen but not stored 3" in caplog.text
     assert ("· competitive 0 (rounds merged 1) · familiar faces 2 (after the match 1) · players "
             "with notes 1 · translated 4 (auto 3, clicked 1)" in caplog.text)  # fmt: skip
     assert (

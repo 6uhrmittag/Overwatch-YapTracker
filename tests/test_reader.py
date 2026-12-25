@@ -781,3 +781,63 @@ def test_a_reading_with_another_speakers_row_glued_on_reopens_nothing(store):
         store, "[MoanPabble]: hope this roadtrip is fun [Bo]: thanks a lot"
     )
     assert now.text == "hope this roadtri" and now.ai_corrected_at is not None
+
+
+# --- a weak reading by a name nobody here has isn't stored (#887) ---------------------------
+def weak_reader(store, frames, caplog, **kwargs):
+    """Reads the frames [(seconds, OCR rows)]; returns the texts each one stored."""
+    caplog.set_level(logging.INFO, "yaptracker.reader")
+    shots = [(t, BLACK.copy(), rows) for t, rows in frames]
+    reader, tracker = reader_for(store, {id(image): rows for _, image, rows in shots}, **kwargs)
+    stored = [[y.best.text for y in reader.read_frame(1000.0 + t, image)]
+              for t, image, _ in shots]  # fmt: skip
+    return stored, tracker
+
+
+def test_a_weak_line_by_a_name_nobody_here_has_isnt_stored_and_is_counted(store, caplog):
+    """The table flip read upside down: by "Tl" at 0.68, the lowest of the day, and stored."""
+    hello = line("[Pickle]: hello there", 10)
+    flip = line("[Tl]: Wuoowqeppl", 50, confidence=0.68)
+    stored, tracker = weak_reader(store, [(0, [hello, flip]), (1, [hello, flip])], caplog)
+    assert stored == [["hello there"], []]
+    assert [m.speaker_raw for m in store.messages(tracker.match_id)] == ["Pickle"]
+    assert "seen but not stored" not in caplog.text  # still on screen: it may get better
+
+
+def test_a_weak_line_given_up_is_counted_once(store, caplog):
+    from yaptracker.players import PlayerMatcher
+
+    flip = line("[Tl]: Wuoowqeppl", 50, confidence=0.68)
+    stored, _ = weak_reader(store, [(0, [flip]), (1, [flip]), (30, []), (31, [])], caplog,
+                            players=PlayerMatcher(store, lambda: Identity()))  # fmt: skip
+    assert stored == [[], [], [], []] and store.players() == []  # no player made for "Tl"
+    assert caplog.text.count("chat reading: 1 line(s) seen but not stored (a weak reading by a "
+                             "name nobody here has): Tl: Wuoowqeppl") == 1  # fmt: skip
+
+
+@pytest.mark.parametrize("weak", ["[Pickle]: (I)", "[Plckle]: *__*", "Pickle (Ana): Hello!"])
+def test_a_weak_line_by_somebody_of_the_match_is_stored(store, caplog, weak):
+    """Also by a name read a letter off, and a callout: Pickle has spoken here."""
+    hello = line("[Pickle]: hello there", 10)
+    frames = [(0, [hello]), (1, [hello, line(weak, 50, confidence=0.66)])]
+    stored, tracker = weak_reader(store, frames, caplog)
+    assert len(stored[1]) == 1 and len(store.messages(tracker.match_id)) == 2
+
+
+def test_my_own_and_my_crews_weak_lines_are_stored(store, caplog):
+    me = Identity(me=("Pip",), crew=("Void",))
+    rows = [line("[Pip]: (I)", 10, confidence=0.66), line("[Void]: ^^", 50, confidence=0.6),
+            line("You endorsed Bo!", 90, confidence=0.6)]  # fmt: skip
+    stored, _ = weak_reader(store, [(0, rows)], caplog, identity=lambda: me)
+    assert stored == [["(I)", "^^", "You endorsed Bo!"]]  # a system line has nobody to go by
+
+
+def test_a_weak_line_is_stored_once_it_is_read_better(store, caplog):
+    """The same words at 0.65, then at 0.95: stored with the second read, at its first time."""
+    frames = [(0, [line("[Cy]: gg wp all", 10, confidence=0.65)]),
+              (1, [line("[Cy]: gg wp all", 10, confidence=0.95)]), (30, [])]  # fmt: skip
+    stored, tracker = weak_reader(store, frames, caplog)
+    assert stored == [[], ["gg wp all"], []]
+    (message,) = store.messages(tracker.match_id)
+    assert (message.speaker_raw, message.ts) == ("Cy", 1000.0)
+    assert "seen but not stored" not in caplog.text
