@@ -32,7 +32,10 @@ SLOW_S = 60.0  # said in the log, every minute; a start takes 3 s, the slowest o
 STUCK_S = 120.0  # without CPU time or a step
 STUCK_BUSY_S = 300.0  # the same on a PC whose CPU is fully used
 BUSY = 90.0  # percent of all cores
-STEP_CPU_S = 0.05  # this much more CPU time is getting somewhere (three ticks of Windows' clock)
+# This much more CPU time is getting somewhere. More than a window that only waits uses in that
+# time (NiceGUI's window process looks for work every 16 ms: about 0.15 s in two minutes), less
+# than the starved start of 2026-12-25 got (0.1 s a minute, 0.5 s in the busy patience).
+STEP_CPU_S = 0.5
 LOOK_S = 5.0  # how often CPU time is looked at (a walk through the process list)
 POLL_S = 0.5
 UP_S = 120.0  # a page asked for is taken as up after this, connected or not
@@ -146,27 +149,32 @@ class _Progress:
         self.since = now  # the last time it got somewhere
         self._cpu: float | None = None
         self._looked = float("-inf")
+        self._patient = False  # the PC was busy (or didn't say) at some look since `since`
         self.vitals = Vitals()
 
     def step(self, now: float) -> None:
-        self.since = now
+        self.since, self._patient = now, False
 
     def look(self, now: float) -> None:
         if now - self._looked < LOOK_S:
             return
         self._looked = now
         self.vitals = found = self._look(self._pid)
+        # One busy look is enough for the long patience: a dip below full load at the end of
+        # a busy stretch mustn't end a start that got no CPU all the while.
+        if found.cpu_s is None or found.load is None or found.busy:
+            self._patient = True
         if found.cpu_s is None:
             return
-        if self._cpu is None:
-            self._cpu = found.cpu_s
+        if self._cpu is None or found.cpu_s < self._cpu:
+            self._cpu = found.cpu_s  # less than before: a WebView2 process ended, count from here
         elif found.cpu_s - self._cpu >= STEP_CPU_S:
-            self._cpu, self.since = found.cpu_s, now
+            self._cpu = found.cpu_s
+            self.step(now)
 
     def stuck(self, now: float) -> float:
         """For how many seconds it got nowhere, once that is too long; else 0."""
-        known = self.vitals.cpu_s is not None and self.vitals.load is not None
-        patience = STUCK_S if known and not self.vitals.busy else STUCK_BUSY_S
+        patience = STUCK_BUSY_S if self._patient or self._looked < self.since else STUCK_S
         return now - self.since if now - self.since >= patience else 0.0
 
 

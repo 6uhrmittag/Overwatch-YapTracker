@@ -575,3 +575,25 @@ def test_the_vitals_of_a_real_process_and_the_pcs_load():
 def test_vitals_nobody_knows_are_said_as_unknown():
     assert str(Vitals()) == "CPU time unknown, priority unknown; PC's CPU unknown"
     assert Vitals(load=95.0).busy and not Vitals(load=50.0).busy and not Vitals().busy
+
+
+def test_a_window_that_only_waits_is_stuck_all_the_same():
+    """NiceGUI's window process looks for work every 16 ms: a little CPU time, no progress."""
+    world = World({"cpu": 0.0012}, {"loads_at": 4})
+    world.run()
+    assert world.made[0].killed and world.made[1].started == pytest.approx(120, abs=1)
+
+
+def test_cpu_time_going_down_is_a_helper_that_ended_not_a_stuck_window():
+    world = World({"loads_at": 400}, {})
+    world.procs[0].cpu_s = lambda: 50.0 - world.now * 0.1 if world.now < 100 else world.now * 0.1
+    world.run()
+    assert len(world.made) == 1 and world.window.state == "open"
+
+
+def test_one_dip_below_full_load_doesnt_end_a_start_that_waits_for_cpu():
+    world = World({}, {"loads_at": 4}, load=100.0)
+    wait = world.wait
+    world.window._wait = lambda s: (wait(s), world.now >= 150 and setattr(world, "load", 60.0))
+    world.run()
+    assert world.made[1].started == pytest.approx(300, abs=1)
