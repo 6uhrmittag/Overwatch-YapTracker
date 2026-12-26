@@ -6,9 +6,15 @@ without a window while Windows was out of memory, not a line in the log), and on
 while starting looked like "the user closed the window": the whole app ended, recording too.
 
 `Window` stands in for that process towards NiceGUI. It starts the real one, logs every step,
-and when no page has loaded after `TIMEOUT_S` (or the process died) it tries once more, then
-says so in a plain Windows message that needs no WebView2. Recording goes on all the while: to
-NiceGUI the window "lives" until a window that really opened is closed.
+and when the process died or is stuck it tries once more, then says so in a plain Windows
+message that needs no WebView2. Recording goes on all the while: to NiceGUI the window "lives"
+until a window that really opened is closed.
+
+A start that is slow but gets somewhere is left alone, however long it takes (#897). On
+2026-12-25 the PC was at 100 % CPU: each try was ended after a minute and started from zero,
+and the window came after six. Stuck means: for `STUCK_S` the process and its WebView2
+processes used no CPU time and no step of the start was seen (`STUCK_BUSY_S` while the PC's
+CPU is fully used, or when Windows doesn't say: a start that gets no CPU isn't stuck).
 """
 
 import logging
@@ -22,7 +28,20 @@ from dataclasses import dataclass
 from yaptracker import paths, priority
 
 log = logging.getLogger(__name__)
-TIMEOUT_S = 60.0  # a start takes 3 s, the slowest of 31 in the logs 16 s
+SLOW_S = 60.0  # said in the log, every minute; a start takes 3 s, the slowest of 31 was 16 s
+STUCK_S = 120.0  # without CPU time or a step
+STUCK_BUSY_S = 300.0  # the same on a PC whose CPU is fully used
+BUSY = 90.0  # percent of all cores
+# This much more CPU time is getting somewhere. More than a window that only waits uses in two
+# minutes (NiceGUI's window process looks for work every 16 ms: about 0.15 s), and well below
+# what the starved start of 2026-12-25 got in the busy patience (0.1 s a minute: 0.5 s).
+STEP_CPU_S = 0.2
+# On a busy PC a window that only waits passes that too. So: no step of the start (Python up,
+# on screen, the page) for this long, and next to no CPU time in it, is stuck all the same. A
+# process that uses real CPU time is never ended, however long it takes.
+NO_STEP_S = 600.0
+TICKING_S = 3.0  # CPU time in NO_STEP_S that is only waiting (0.75 s) with room to spare
+LOOK_S = 5.0  # how often CPU time is looked at (a walk through the process list)
 POLL_S = 0.5
 UP_S = 120.0  # a page asked for is taken as up after this, connected or not
 TEND_S = 5.0  # how often a starting window's new WebView2 processes are looked after (#896)
@@ -84,6 +103,111 @@ def memory() -> Memory | None:
         return None
 
 
+@dataclass(frozen=True)
+class Vitals:
+    """How a window process is doing; what Windows doesn't say is None."""
+
+    cpu_s: float | None = None  # used so far by the process and its WebView2 processes
+    priority: str | None = None  # the process's own class, in words
+    load: float | None = None  # the whole PC's CPU since the look before, in percent
+
+    @property
+    def busy(self) -> bool:
+        return self.load is not None and self.load >= BUSY
+
+    def __str__(self) -> str:
+        cpu = "unknown" if self.cpu_s is None else f"{self.cpu_s:.1f} s"
+        return f"CPU time {cpu}, priority {self.priority or 'unknown'}; {self.pc}"
+
+    @property
+    def pc(self) -> str:
+        return "PC's CPU " + ("unknown" if self.load is None else f"{self.load:.0f} %")
+
+
+class Looks:
+    """Vitals of a process (or, without one, only the PC's load) each time it is called."""
+
+    def __init__(self) -> None:
+        self._before = priority.pc_times()
+
+    def __call__(self, pid: int | None = None, earlier: tuple[int, ...] = ()) -> Vitals:
+        """`earlier`: window processes of tries before; a WebView2 browser one of them started
+        can live on and do this one's work (see priority.window)."""
+        try:
+            now, before = priority.pc_times(), self._before
+            load = None
+            if now is not None and before is not None and now[1] > before[1]:
+                load = min(100.0, max(0.0, 100 * (now[0] - before[0]) / (now[1] - before[1])))
+                self._before = now
+            if pid is None:
+                return Vitals(load=load)
+            tree = [pid]
+            for root in (pid, *earlier):
+                tree += priority.webviews(root, deep=True)
+            return Vitals(priority.cpu_s(tree), priority.class_of(pid), load)
+        except Exception:  # numbers for the log and the patience: never in the window's way
+            log.warning("window: its process's CPU time unknown", exc_info=True)
+            return Vitals()
+
+
+class _Progress:
+    """Does a window process that is alive get anywhere? CPU time and the steps of its start."""
+
+    def __init__(
+        self,
+        look: Callable[..., Vitals],
+        pid: int | None,
+        now: float,
+        earlier: tuple[int, ...] = (),
+        patience: tuple[float, float] = (STUCK_S, STUCK_BUSY_S),
+    ) -> None:
+        self._look, self._pid, self._earlier, self._patience = look, pid, earlier, patience
+        self.since = now  # the last time it got somewhere: a step, or CPU time
+        self._stepped = now  # the last step
+        self._cpu: float | None = None
+        self._cpu_at_step: float | None = None
+        self._looked = float("-inf")
+        self._patient = False  # the PC was busy (or didn't say) at some look since `since`
+        self.vitals = Vitals()
+
+    def step(self, now: float) -> None:
+        """A step of the start was seen (or the clock isn't running yet)."""
+        self._worked(now)
+        self._stepped, self._cpu_at_step = now, self.vitals.cpu_s
+
+    def _worked(self, now: float) -> None:
+        self.since, self._patient = now, False
+
+    def look(self, now: float) -> None:
+        if now - self._looked < LOOK_S:
+            return
+        self._looked = now
+        self.vitals = found = self._look(self._pid, self._earlier)
+        # One busy look is enough for the long patience: a dip below full load at the end of
+        # a busy stretch mustn't end a start that got no CPU all the while.
+        if found.cpu_s is None or found.load is None or found.busy:
+            self._patient = True
+        if found.cpu_s is None:
+            return
+        if self._cpu_at_step is None or found.cpu_s < self._cpu_at_step:
+            self._cpu_at_step = found.cpu_s
+        if self._cpu is None or found.cpu_s < self._cpu:
+            self._cpu = found.cpu_s  # less than before: a WebView2 process ended, count from here
+        elif found.cpu_s - self._cpu >= STEP_CPU_S:
+            self._cpu = found.cpu_s
+            self._worked(now)
+
+    def stuck(self, now: float) -> float:
+        """For how many seconds it got nowhere, once that is too long; else 0."""
+        calm, busy = self._patience
+        patience = busy if self._patient or self._looked < self.since else calm
+        if now - self.since >= patience:
+            return now - self.since
+        cpu, at_step = self.vitals.cpu_s, self._cpu_at_step
+        only_waits = cpu is not None and at_step is not None and cpu - at_step < TICKING_S
+        return now - self._stepped if only_waits and now - self._stepped >= NO_STEP_S else 0.0
+
+
 def message(low: bool) -> str:
     return NO_WINDOW + (LOW_MEMORY if low else TRY_AGAIN)
 
@@ -120,7 +244,8 @@ class Window:
     Windows has the window; `lowered(pid, yes, earlier, quiet)` sets the process's
     priority (#896): normal while it starts, the game first once its page is up, which is when
     `ready` (a count like `loads`: the page connected) has grown; without it, when it loaded.
-    `wait` and `clock` are seconds, for tests."""
+    `vitals(pid)` says how the process is doing (#897). `wait` and `clock` are seconds, for
+    tests."""
 
     def __init__(
         self,
@@ -134,8 +259,9 @@ class Window:
         memory: Callable[[], Memory | None] = memory,
         lowered: Callable[..., None] = priority.window,
         ready: Callable[[], int] | None = None,
+        vitals: Callable[..., Vitals] | None = None,
+        patience: tuple[float, float] = (STUCK_S, STUCK_BUSY_S),
         own_log: Callable[[], str] = own_log,
-        timeout_s: float = TIMEOUT_S,
         clock: Callable[[], float] = time.monotonic,
         wait: Callable[[float], object] | None = None,
     ) -> None:
@@ -146,7 +272,8 @@ class Window:
         self._pids: list[int] = []  # of every process started
         self._ready_before = 0
         self.asked = False  # the try under way was asked for by opening YapTracker again
-        self._timeout_s, self._clock = timeout_s, clock
+        self._vitals, self._clock, self._patience = vitals or Looks(), clock, patience
+        self._progress: _Progress | None = None  # of the last process that started
         self._stop = threading.Event()
         self._wait = wait or self._stop.wait
         self._closed = threading.Event()
@@ -202,13 +329,17 @@ class Window:
             self.state = "closed"
             self._closed.set()
 
-    def _free(self) -> object:
+    def _free(self, vitals: Vitals | None = None) -> str:
+        """Free memory, and next to it the PC's CPU load (and a process's vitals)."""
         found = self._memory()
         self._low = self._low or (found is not None and found.low)
-        return found or "unknown"
+        said = self._vitals() if vitals is None else vitals
+        text = said.pc if vitals is None else f"its process: {said}"
+        return f"{found or 'unknown'}; {text}"
 
     def _open(self, tries: int = TRIES) -> str:
-        """Up to `tries` processes. "open", "closed" (closed again before we looked) or "none"."""
+        """Up to `tries` processes, the next one only when the one before ended or is stuck.
+        "open", "closed" (closed again before we looked) or "none"."""
         self._low = False
         for n in range(1, tries + 1):
             self.state = "opening"
@@ -231,7 +362,8 @@ class Window:
             if found in ("open", "closed", "stopped"):
                 return found
             log.error("window: %s; its own log says: %s; free: %s", found,
-                      self._own_log() or "nothing", self._free())  # fmt: skip
+                      self._own_log() or "nothing",
+                      self._free(None if process is None else self._progress.vitals))  # fmt: skip
             if n < tries:
                 self._end(process)
         self.state = "none"
@@ -261,11 +393,16 @@ class Window:
             process.join(5)
 
     def _watch(self, process) -> str:
-        """One process until its page loads: "open", "closed", "stopped", or what went wrong.
-        The minute counts from when the server is up: the window waits for it, and a slow start
-        of the app (a migration, a full disk) isn't the window's fault."""
+        """One process until its page loads: "open", "closed", "stopped", or what went wrong:
+        it ended, or it is stuck. Alive and getting somewhere, it is left to open, however long
+        that takes (#897). The clock runs from when the server is up: the window waits for it,
+        and a slow start of the app (a migration, a full disk) isn't the window's fault."""
         started = up = tended = self._clock()
-        waited_for_server = seen = False
+        earlier = tuple(pid for pid in self._pids if pid != process.pid)
+        self._progress = progress = _Progress(self._vitals, process.pid, started, earlier,
+                                              self._patience)  # fmt: skip
+        waited_for_server = seen = python_up = False
+        said = 0  # minutes it was said to be slow
         while not self._stop.is_set():
             now = self._clock()
             took = now - started
@@ -274,6 +411,7 @@ class Window:
                 self._priority(process, lowered=False, quiet=True)
             if not self._server_up():
                 waited_for_server, up = True, now
+                progress.step(now)
             if self._loads() > self._before:
                 self.state = "open"
                 log.info("window: page loaded after %.1f s (pid %s)", took, process.pid)
@@ -288,24 +426,44 @@ class Window:
                 )
             if not seen and self._on_screen():
                 seen = True
+                progress.step(now)
                 log.info("window: on screen after %.1f s, page not loaded yet", took)
-            if now - up >= self._timeout_s:
-                where = "on screen" if seen or self._on_screen() else "not on screen"
-                server = f" ({now - up:.0f} s after the server was up)" if waited_for_server else ""
-                return (f"no page after {took:.0f} s{server}, its process (pid {process.pid}) "
-                        f"still runs, window {where}")  # fmt: skip
+            before = progress.vitals
+            progress.look(now)
+            if progress.vitals is not before and not python_up:  # with each look: a file read
+                python_up = f"(pid {process.pid})" in self._own_log()
+                if python_up:
+                    progress.step(now)
+            where = "on screen" if seen else "not on screen"
+            server = f" ({now - up:.0f} s after the server was up)" if waited_for_server else ""
+            if nowhere := progress.stuck(now):
+                return (
+                    f"no page after {took:.0f} s{server}, its process (pid {process.pid}) "
+                    f"still runs but got nowhere for {nowhere:.0f} s, window {where}"
+                )
+            if now - up >= SLOW_S * (said + 1):
+                said += 1
+                log.warning("window: no page after %.0f s%s, window %s; its process (pid %s) "
+                            "is slow but gets somewhere, left to open; free: %s", took, server,
+                            where, process.pid, self._free(progress.vitals))  # fmt: skip
             self._wait(POLL_S)
         return "stopped"
 
     def _late(self) -> str:
         """No window, the last process left to itself: it may still come (it did after 6.5
         minutes on 2026-12-22). Closed by the user as an empty window: the app ends, as ever."""
-        process = self._process
+        process, progress = self._process, self._progress
+        given_up = progress.since if progress is not None else 0.0  # got nowhere since then
         while not self._stop.is_set():
+            now = self._clock()
+            if process is not None and progress is not None:
+                progress.look(now)
             if self._loads() > self._before:
                 self.state = "open"
                 log.warning("window: opened after all, %.0f s after the start",
                             self._clock() - self._began)  # fmt: skip
+                if self.asked:
+                    self._front()
                 return "open"
             if process is not None and not process.is_alive():
                 if process.exitcode == 0:
@@ -316,20 +474,36 @@ class Window:
                 process = None
             if self._again.is_set():  # opened again (#878): one more try, the old one ends
                 self._again.clear()
+                if process is not None and progress is not None and progress.since > given_up:
+                    # it got somewhere since: ending it would start from zero (#897)
+                    self.asked = True  # shown and in front when it comes
+                    log.info("window: YapTracker was opened again; its window is slow but on "
+                             "its way (pid %s), left to open; free: %s", process.pid,
+                             self._free(progress.vitals))  # fmt: skip
+                    self._wait(POLL_S)
+                    continue
                 log.info("window: YapTracker was opened again without a window: one more try")
                 self._end(process)
                 self.asked = True  # shown, even after a start with Windows (minimised)
                 found = self._open(tries=1)
-                if found == "open" and self._to_front is not None:
-                    try:  # the second start looked for it before it was there (#505)
-                        self._to_front()
-                    except Exception:
-                        log.exception("window: couldn't bring the new window to the front")
+                if found == "open":
+                    self._front()
                 if found != "none":
                     return found
-                process = self._process
+                process, progress = self._process, self._progress
+                given_up = progress.since if progress is not None else now
             self._wait(POLL_S)
         return "stopped"
+
+    def _front(self) -> None:
+        """The window that opening YapTracker again asked for: the second start looked for it
+        before it was there (#505)."""
+        if self._to_front is None:
+            return
+        try:
+            self._to_front()
+        except Exception:
+            log.exception("window: couldn't bring the new window to the front")
 
     def _until_closed(self) -> str:
         process = self._process

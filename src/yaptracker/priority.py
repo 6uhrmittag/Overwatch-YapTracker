@@ -68,6 +68,9 @@ def _kernel32():
     kernel32.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
     for name in ("Process32FirstW", "Process32NextW"):
         getattr(kernel32, name).argtypes = [wintypes.HANDLE, ctypes.POINTER(_ProcessEntry)]
+    times = ctypes.POINTER(wintypes.FILETIME)
+    kernel32.GetProcessTimes.argtypes = [wintypes.HANDLE, times, times, times, times]
+    kernel32.GetSystemTimes.argtypes = [times, times, times]
     return kernel32
 
 
@@ -230,6 +233,44 @@ def webviews(pid: int, deep: bool = False) -> list[int]:
     for child in found if deep else ():  # grows as it goes: the whole tree
         found += [other for other in children.get(child, []) if other not in found]
     return found
+
+
+def _seconds(*times: wintypes.FILETIME) -> float:
+    return sum((time.dwHighDateTime << 32) | time.dwLowDateTime for time in times) / 1e7
+
+
+def cpu_s(pids: list[int]) -> float | None:
+    """CPU time these processes have used so far, together, in seconds; None off Windows or
+    when Windows says it for none of them."""
+    if sys.platform != "win32":
+        return None
+    kernel32 = _kernel32()
+    total = None
+    for pid in pids:
+        handle = kernel32.OpenProcess(_PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
+        if not handle:
+            continue
+        try:
+            made, ended, kernel, user = (wintypes.FILETIME() for _ in range(4))
+            if kernel32.GetProcessTimes(handle, ctypes.byref(made), ctypes.byref(ended),
+                                        ctypes.byref(kernel), ctypes.byref(user)):  # fmt: skip
+                total = (total or 0.0) + _seconds(kernel, user)
+        finally:
+            kernel32.CloseHandle(handle)
+    return total
+
+
+def pc_times() -> tuple[float, float] | None:
+    """(busy, all) CPU seconds of the whole PC since it started, over all cores: two looks
+    give its load in between. None off Windows."""
+    if sys.platform != "win32":
+        return None
+    idle, kernel, user = (wintypes.FILETIME() for _ in range(3))
+    if not _kernel32().GetSystemTimes(ctypes.byref(idle), ctypes.byref(kernel),
+                                      ctypes.byref(user)):  # fmt: skip
+        return None
+    everything = _seconds(kernel, user)  # Windows counts idle time into kernel time
+    return everything - _seconds(idle), everything
 
 
 class _UnicodeString(ctypes.Structure):
