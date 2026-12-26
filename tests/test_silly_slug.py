@@ -11,6 +11,7 @@ from test_silly_lab import words
 from yaptracker import ai_translate, config, runtime
 from yaptracker.later import Backlog
 from yaptracker.silly import _lab, slug
+from yaptracker.silly._ai import OtherLine, OwnLine
 
 
 @pytest.fixture
@@ -116,7 +117,10 @@ async def test_one_request_per_match_without_the_result(rig, sent):
     asked = json.loads(sent[0])["messages"][1]["content"]
     assert "the big one: omw with snacks" in asked  # as the page says it (#979)
     assert "the other big one: zero snacks here" in asked
-    assert "stranger 1: a strangers words" in asked and "Ilios" in asked  # #972
+    nickname = slug.named(1, [OtherLine("other 1", "x")])[0].who  # the match is the first
+    assert nickname in slug.STRANGERS and f"{nickname}: a strangers words" in asked  # #972
+    assert "Ilios" in asked and "other 1" not in asked and "stranger" not in asked.replace(
+        "a strangers words", "").replace("strangers.", "")  # fmt: skip
     for bad in ("defeat", "tortillaTank", "gremlin", ME, DUO, "diff", "where are you",
                 "Group up", "a marked line"):  # fmt: skip
         assert bad not in asked
@@ -240,7 +244,7 @@ def test_the_lines_of_a_long_match_are_spread_and_strangers_get_numbers(rig):
 def test_every_quoted_line_gets_its_real_writer():
     """#979: the AI gave your second line to a stranger it made up."""
     said = [["the big one", "haaaappy pewpew :3"], ["the big one", "ouch"],
-            ["the other big one", "moin"], ["stranger 1", "WAHOOOO"]]  # fmt: skip
+            ["the other big one", "moin"], ["a loud one", "WAHOOOO"]]  # fmt: skip
     page = (
         'dear diary. a loud one typed "haaaappy pewpew :3" and somebody far away typed "ouch". '
         'a tall one typed "moin". the big one typed "WAHOOOO". i ate a leaf.'
@@ -254,7 +258,7 @@ def test_every_quoted_line_gets_its_real_writer():
     assert slug.credit("", said) == "" and slug.credit(fine, []) == fine
     place = 'dear diary. we went to a bridge where somebody typed "ouch". i ate a leaf.'
     assert slug.credit(place, said) == place  # no writer at the start of a part: left alone
-    short = [["the big one", "gg all"], ["stranger 1", "gg"]]
+    short = [["the big one", "gg all"], ["a tall one", "gg"]]
     assert slug.credit('a tall one typed "gg".', short) == 'a tall one typed "gg".'
     assert slug.credit('a tall one typed "gg all".', short) == 'the big one typed "gg all".'
 
@@ -267,6 +271,23 @@ def test_your_misread_name_is_still_you(rig):
     rig.say("tortillaTank", "hi", ago=1)
     lines = rig.lab("slug").chat_lines(match)
     assert [(line.who, line.text) for line in lines] == [("you", "ouch"), ("other 1", "hi")]
+
+
+def test_every_stranger_keeps_one_nickname_for_the_match():
+    """#988: given by the app, so the AI has no label to leak."""
+    lines = [OtherLine("other 1", "a"), OwnLine("you", "b"), OtherLine("other 2", "c"),
+             OtherLine("other 1", "d"), OwnLine("crew", "e")]  # fmt: skip
+    who = [line.who for line in slug.named(7, lines)]
+    assert who[1] == "the big one" and who[4] == "the other big one"
+    assert who[0] == who[3] != who[2] and {who[0], who[2]} <= set(slug.STRANGERS)
+    assert who == [line.who for line in slug.named(7, lines)]
+    many = [OtherLine(f"other {n}", "x") for n in range(1, 15)]
+    assert len(slug.named(7, many)) == 14  # more strangers than nicknames: some share one
+
+
+def test_a_long_last_sentence_gets_no_big_finish():
+    long = "dear diary. a slug could never say a word that long without running out of wet at all."
+    assert slug.ending(long) == (long, "")
 
 
 def test_a_line_without_a_speaker_is_nobodys(rig):
