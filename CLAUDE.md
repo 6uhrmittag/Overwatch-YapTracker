@@ -369,6 +369,14 @@ of view, like OBS or the Snipping Tool.
   name in it, no flagged or deleted line, and none about the result or how somebody played
   (`slug.calm`). Only the features in `_ai.WHOLE_CHAT` may (`OtherLine`, made by
   `Lab.chat_lines`); every other lab feature is refused as before.
+  Built exception (#982, Marv 2026-12-26): the **voice model download** for Read chat aloud
+  (`voice/model.py`): only on the user's click in Settings, only
+  `https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/sherpa-onnx-supertonic-3-tts-int8-2026-05-11.tar.bz2`
+  and GitHub's release CDN it redirects to; 128,774,318 bytes, SHA-256
+  `82fa96f91c4ef8abaae3a14a3f4153facf88bed821d1f7331cec2700f432c427`, checked before unpacking
+  into the data folder. Nothing is sent but the request. The voice itself runs on the PC
+  (`voice/`, its own process): **no chat text ever leaves the PC for the voice**. Tests block the
+  download (`conftest.py`) and use a fake engine and a fake player.
   Decided for later: the rest of the **OpenRouter bridge** (#326, parked). The app must work
   identically without it.
 - **The repo is public.** Never commit screenshots or real chat logs — they

@@ -240,6 +240,8 @@ How to write one: the docstring of `silly/__init__.py`.
   exception to "no emoji" after chat content. Not in Settings, buttons or anywhere else.
 - Nothing moves while nothing happens: CSS `transform`/`opacity` once per event, never
   `infinite`, none with `prefers-reduced-motion`. No sound. No Blizzard art.
+  (The one place with sound in the app is **Read chat aloud**, #982: its own switch in Settings,
+  off by default, a Mute always in reach. Nothing else makes a sound.)
 - **The six rules of #753 hold here:** never comment on a bad match, never count hate, never
   guess how the user feels, the same after a win and a loss, never judge a player by itself,
   never tell the user to change.
