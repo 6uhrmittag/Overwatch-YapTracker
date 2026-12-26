@@ -324,6 +324,9 @@ def test_a_picked_voice_is_kept_in_the_database_and_follows_a_merge(tmp_path):
         assert store.voice_of(lena) == 2
         store.set_voice(lena, None)
         assert store.voice_of(lena) is None
+        quiet = store.add_player("Quiet", 1.0)  # no sticker, no notes, no line: but a voice
+        store.set_voice(quiet, 4)
+        assert store.drop_player_if_unused(quiet) is False and store.voice_of(quiet) == 4
     finally:
         store.close()
 

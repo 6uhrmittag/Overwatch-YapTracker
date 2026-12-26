@@ -725,6 +725,7 @@ class Store:
         """A player nothing points to any more (no line, notes or verdict) goes (#637)."""
         return bool(self._write_count(
             "DELETE FROM players WHERE id = ? AND verdict IS NULL AND COALESCE(notes, '') = '' "
+            "AND voice IS NULL "
             "AND NOT EXISTS (SELECT 1 FROM chat_messages WHERE player_id = ?)",
             (player_id, player_id)))  # fmt: skip
 
@@ -1036,7 +1037,7 @@ class Store:
                 for pid in players:
                     gone += conn.execute(
                         "DELETE FROM players WHERE id = ? AND verdict IS NULL AND "
-                        "COALESCE(notes, '') = '' AND NOT EXISTS "
+                        "voice IS NULL AND COALESCE(notes, '') = '' AND NOT EXISTS "
                         "(SELECT 1 FROM chat_messages WHERE player_id = ?)", (pid, pid)
                     ).rowcount  # fmt: skip
                 conn.execute("COMMIT")
