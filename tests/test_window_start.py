@@ -555,22 +555,20 @@ def test_a_priority_that_cant_be_set_never_stops_the_window(caplog):
 
 @pytest.mark.skipif(sys.platform != "win32", reason="CPU times from Windows")
 def test_the_vitals_of_a_real_process_and_the_pcs_load():
-    import subprocess
+    """This process itself: one started from a venv is only a launcher that uses no CPU."""
+    from yaptracker import priority
 
     looks = window_start.Looks()
-    # at normal by name: the tests before may have left this process below normal
-    child = subprocess.Popen([sys.executable, "-c", "while True: pass"], creationflags=0x20)
-    try:
-        deadline, found = time.monotonic() + 60, looks(child.pid)
-        while time.monotonic() < deadline and not (found.cpu_s and found.cpu_s >= 0.2):
-            time.sleep(0.2)
-            found = looks(child.pid)
-        assert found.cpu_s >= 0.2 and found.priority == "normal"
-        assert found.load is not None and 0 < found.load <= 100
-        assert str(found).startswith("CPU time 0.") and "priority normal; PC's CPU " in str(found)
-    finally:
-        child.kill()
-        child.wait()
+    before = looks(os.getpid())
+    deadline, found = time.monotonic() + 60, before
+    while time.monotonic() < deadline and not found.cpu_s - before.cpu_s >= 0.2:
+        sum(range(200_000))  # work
+        found = looks(os.getpid())
+    assert found.cpu_s - before.cpu_s >= 0.2
+    assert found.priority == priority.class_of(os.getpid()) and found.priority is not None
+    assert found.load is not None and 0 <= found.load <= 100
+    assert str(found).startswith("CPU time ") and f"priority {found.priority}; PC's CPU " in (
+        str(found))  # fmt: skip
     assert looks().cpu_s is None and looks(None).priority is None  # only the PC's load
 
 
