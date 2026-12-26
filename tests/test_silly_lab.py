@@ -542,6 +542,18 @@ def test_only_allowed_data_can_leave(sent, rig):
     assert _ai.lab_ai._spend().used() == pytest.approx(0.001)
 
 
+def test_other_players_lines_may_leave_for_the_slug_only(sent, rig):
+    """#972: every other feature is refused as before."""
+    heard = [_ai.OtherLine("other 1", "who put a boat here")]
+    with pytest.raises(ValueError, match="own and crew lines"):
+        _ai.lab_ai.ask("prophecy:1", "say hi", {}, heard)
+    assert sent == []
+    assert {"slug"} == _ai.WHOLE_CHAT
+    assert _ai.lab_ai.ask("slug:1", "say hi", {"map": "Ilios"}, heard)
+    wait_for("slug:1")
+    assert "other 1: who put a boat here" in sent[0]["messages"][1]["content"]
+
+
 def test_a_name_only_the_chat_knows_stays_here_too(sent, rig):
     """In no player list, only in one of the game's own rows: found right before sending."""
     rig.start()

@@ -18,7 +18,7 @@ from yaptracker.familiar import Card
 from yaptracker.identity import Identity
 from yaptracker.matches import Status
 from yaptracker.silly import Feature, _files, features
-from yaptracker.silly._ai import OwnLine, lab_ai
+from yaptracker.silly._ai import OtherLine, OwnLine, lab_ai
 from yaptracker.store.repo import Message
 
 log = logging.getLogger(__name__)
@@ -166,6 +166,7 @@ class Lab:
             return []
         own = {identity.clean(n).casefold(): "crew" for n in me.crew}
         own |= {identity.clean(n).casefold(): "you" for n in me.me}
+        own.pop("", None)  # a name that cleans to nothing is nobody's
         names = self.read("SELECT display_name FROM players UNION SELECT alias FROM player_aliases")
         keys = {yapped.name_key(n) for n in (*own, *(name for (name,) in names if name))} - {""}
         found: list[OwnLine] = []
@@ -176,6 +177,45 @@ class Lab:
                 if len(found) == limit:
                     break
         return found[::-1]
+
+    def chat_lines(
+        self, match_id: int, own: int = 3, others: int = 3,
+        fits: Callable[[str], bool] | None = None,
+    ) -> list[OwnLine | OtherLine]:  # fmt: skip
+        """A match's typed lines in the order they were typed (#972): up to `own` of yours and
+        your crew's, and up to `others` of everybody else's, spread over the match. The others
+        are "other 1", "other 2" by who wrote first, never a name. None that is flagged or
+        deleted, none with a player's name in it (checked again before one goes out, as for
+        own_lines), and none that `fits` turns down. Only a feature in _ai.WHOLE_CHAT may send
+        the others."""
+        rows = self.read(
+            "SELECT speaker_raw, text, role FROM live_messages WHERE match_id = ? AND hero IS "
+            "NULL AND channel != 'system' AND flagged IS NULL ORDER BY ts, id LIMIT 500",
+            (match_id,))  # fmt: skip
+        if not rows:
+            return []
+        me = self.identity
+        mine = {identity.clean(n).casefold(): "crew" for n in me.crew}
+        mine |= {identity.clean(n).casefold(): "you" for n in me.me}
+        mine.pop("", None)  # a name that cleans to nothing is nobody's
+        names = self.read("SELECT display_name FROM players UNION SELECT alias FROM player_aliases")
+        keys = {yapped.name_key(n) for n in (*mine, *(name for (name,) in names if name))} - {""}
+        labels: dict[str, str] = {}
+        found: list[tuple[int, OwnLine | OtherLine]] = []
+        for n, (speaker, text, role) in enumerate(rows):
+            speaker, plain = identity.clean(speaker or "").casefold(), outgoing(text or "").strip()
+            if role not in ("me", "crew") and speaker and speaker not in mine:
+                who = labels.setdefault(speaker, f"other {len(labels) + 1}")
+                line = OtherLine(who, plain)
+            elif speaker in mine:
+                line = OwnLine(mine[speaker], plain)
+            else:
+                continue  # no speaker, or a stored role the names in Settings don't back
+            if plain and (fits is None or fits(plain)) and yapped_ai.names_nobody(plain, keys):
+                found.append((n, line))
+        picked = [*_spread([f for f in found if isinstance(f[1], OwnLine)], own),
+                  *_spread([f for f in found if isinstance(f[1], OtherLine)], others)]  # fmt: skip
+        return [line for _, line in sorted(picked, key=lambda f: f[0])]
 
     def safe(self, action: Callable) -> Callable:
         """Wrap every click handler in this, async ones too: a crash there switches the feature
@@ -198,6 +238,15 @@ class Lab:
             return finish(result) if inspect.isawaitable(result) else result
 
         return run
+
+
+def _spread(items: list, count: int) -> list:
+    """At most `count` of them, evenly from the first to the last."""
+    if len(items) <= count or count < 1:
+        return items[: max(count, 0)]
+    if count == 1:
+        return [items[-1]]
+    return [items[round(n * (len(items) - 1) / (count - 1))] for n in range(count)]
 
 
 class Moment:

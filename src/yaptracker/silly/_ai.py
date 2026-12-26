@@ -6,7 +6,9 @@ What may go out is checked here, not left to each feature:
 - `facts` has the keys of FACTS only: numbers, and a map, mode or result the game really has
 - `lines` are OwnLine, made by `Lab.own_lines` (the user's and their crew's typed lines), and
   every one is checked once more against all names in the database right before it goes out
-So never another player's line or name.
+So never another player's name, and never another player's line, with one exception (#972, Marv
+2026-12-26): the features in WHOLE_CHAT may also send OtherLine, a typed line of another player
+of the match, labelled "other 1", "other 2" and checked against all names like the rest.
 
 Nobody waits: `ask` starts a thread and returns, `answer` says later what came back. At most
 LIMIT requests an evening for all features together, counted across restarts.
@@ -66,6 +68,18 @@ class OwnLine:
     text: str
 
 
+@dataclass(frozen=True)
+class OtherLine:
+    """A typed line of somebody else in the match, without their name; made by Lab.chat_lines
+    only, and only a feature in WHOLE_CHAT may send one."""
+
+    who: str  # "other 1", "other 2": who is who inside one match, never a name
+    text: str
+
+
+WHOLE_CHAT = frozenset({"slug"})  # the features that may send OtherLine (#972)
+
+
 def has_key() -> bool:
     return bool(config.openrouter_key().strip())
 
@@ -76,7 +90,7 @@ def _constants(feature: str) -> list[str]:
     return [value for value in vars(module).values() if isinstance(value, str)]
 
 
-def check(feature: str, task: str, facts: dict, lines: Sequence[OwnLine]) -> dict:
+def check(feature: str, task: str, facts: dict, lines: Sequence[OwnLine | OtherLine]) -> dict:
     """The facts as they may go out; raises on anything that may not."""
     if task not in _constants(feature):
         raise ValueError("the task must be a constant of the feature's module")
@@ -91,12 +105,13 @@ def check(feature: str, task: str, facts: dict, lines: Sequence[OwnLine]) -> dic
                 allowed[name] = known
         else:
             raise ValueError(f"not allowed to leave this PC: {name}")
-    if not all(isinstance(line, OwnLine) for line in lines):
+    kinds = (OwnLine, OtherLine) if feature in WHOLE_CHAT else (OwnLine,)
+    if not all(isinstance(line, kinds) for line in lines):
         raise ValueError("only the user's own and crew lines may leave this PC")
     return allowed
 
 
-def nameless(lines: Sequence[OwnLine]) -> list[OwnLine]:
+def nameless(lines: Sequence[OwnLine | OtherLine]) -> list[OwnLine | OtherLine]:
     """Those without anybody's name. Reads the whole chat for the names: never on the UI's
     thread."""
     if not lines:
@@ -108,7 +123,9 @@ def nameless(lines: Sequence[OwnLine]) -> list[OwnLine]:
     return [line for line in lines if yapped_ai.names_nobody(line.text, keys)]
 
 
-def request(key: str, task: str, facts: dict, lines: Sequence[OwnLine]) -> urllib.request.Request:
+def request(
+    key: str, task: str, facts: dict, lines: Sequence[OwnLine | OtherLine]
+) -> urllib.request.Request:
     content = json.dumps(facts, ensure_ascii=False)
     if lines:
         content += "\n\nLines:\n" + "\n".join(f"{line.who}: {line.text}" for line in lines)
@@ -145,7 +162,7 @@ class LabAI:
         return int(data.get("used", 0)) if data.get("day") == days.day_of(self._clock()) else 0
 
     def ask(self, job: str, task: str, facts: dict | None = None,
-            lines: Sequence[OwnLine] = (), demo_answer: str = "") -> bool:  # fmt: skip
+            lines: Sequence[OwnLine | OtherLine] = (), demo_answer: str = "") -> bool:  # fmt: skip
         """Start this job once; True when it is running or done. False: no key, the evening's
         limit or the month's cap is reached: show the house version. `job` names the feature
         and what it's about, e.g. "slug:812". Never blocks."""
@@ -177,7 +194,7 @@ class LabAI:
         shared = getattr(runtime, "ai_spend", None)
         return shared or ai_translate.Spend(paths.data_dir() / "ai_spend.json")
 
-    def _run(self, job: str, key: str, task: str, facts: dict, lines: tuple[OwnLine, ...]) -> None:
+    def _run(self, job: str, key: str, task: str, facts: dict, lines: tuple) -> None:
         said = ""
         try:
             kept = nameless(lines)
