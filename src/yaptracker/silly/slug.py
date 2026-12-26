@@ -184,9 +184,13 @@ def tidy(answer: str) -> str:
     return "" if unfit else shorten(text)
 
 
+# A writer right in front of a quoted line, only where a sentence or a part of one begins, and a
+# stranger's nickname has no second "a" or "the" in it: "a bridge where somebody" is no writer
 QUOTED = re.compile(
-    r"\b(?P<who>the other big one|the big one|(?:a|an|some\w*)(?: [a-z]+){0,3}) typed "
-    r'"(?P<line>[^"]+)"'
+    r"(?:^|(?<=\. )|(?<=, )|(?<=and ))"
+    r"(?P<who>the other big one|the big one"
+    r"|(?:a|an|some\w*)(?: (?!(?:a|an|the|some\w*)\b)[a-z]+){0,3})"
+    r' typed "(?P<line>[^"]+)"'
 )
 
 
@@ -197,7 +201,10 @@ def credit(page: str, said: list) -> str:
 
     def right(found: re.Match) -> str:
         line = found["line"].casefold().strip(" .!?,")
-        who = next((w for w, text in said if line and line in str(text).casefold()), None)
+        typed = [(w, str(text).casefold()) for w, text in said]
+        whole = [w for w, text in typed if line == text.strip(" .!?,")]  # "gg" is not "gg all"
+        part = [w for w, text in typed if line and line in text]
+        who = next(iter(whole or part), None)
         if who in WRITERS.values():
             return f'{who} typed "{found["line"]}"'
         if who is not None and "big one" in found["who"]:

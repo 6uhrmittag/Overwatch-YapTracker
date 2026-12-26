@@ -252,6 +252,11 @@ def test_every_quoted_line_gets_its_real_writer():
     assert slug.credit(fine, said) == fine
     assert slug.credit('a tall one typed "made up".', said) == 'a tall one typed "made up".'
     assert slug.credit("", said) == "" and slug.credit(fine, []) == fine
+    place = 'dear diary. we went to a bridge where somebody typed "ouch". i ate a leaf.'
+    assert slug.credit(place, said) == place  # no writer at the start of a part: left alone
+    short = [["the big one", "gg all"], ["stranger 1", "gg"]]
+    assert slug.credit('a tall one typed "gg".', short) == 'a tall one typed "gg".'
+    assert slug.credit('a tall one typed "gg all".', short) == 'the big one typed "gg all".'
 
 
 def test_your_misread_name_is_still_you(rig):
