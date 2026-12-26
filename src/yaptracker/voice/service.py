@@ -97,7 +97,10 @@ class ReadAloud:
         with self._lock:
             if self._child is not None:
                 self._end()
-            return self.model.delete()
+            deleted = self.model.delete()
+            if not deleted:
+                self.sync()  # still there (a file was held): the voice goes on speaking
+            return deleted
 
     def stop(self) -> None:
         """The app closes."""

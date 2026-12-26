@@ -49,19 +49,25 @@ def _no_children() -> float:
 children: Callable[[], float] = _no_children
 
 
-# ...and in processes that aren't the reader's: the voice that reads chat aloud (#982). In the
-# whole app's numbers, never in the reader's.
+# ...and in processes that aren't the reader's: the voice that reads chat aloud (#982). Only in
+# the once-a-minute "whole app" line (under "rest"): never in the number the reader slows down
+# on, which would read chat less often because a voice spoke.
 others: Callable[[], float] = _no_children
 
 
 def app_cpu() -> float:
-    """CPU seconds of the whole app: this process, its OCR child and the voice's."""
-    return time.process_time() + children() + others()
+    """CPU seconds of this process and its OCR child: what the chat reader keeps under its goal."""
+    return time.process_time() + children()
+
+
+def whole_cpu() -> float:
+    """...and of the voice's process: the whole app, for the once-a-minute line."""
+    return app_cpu() + others()
 
 
 class CpuParts:
     def __init__(self, clock: Callable[[], float] = time.monotonic,
-                 cpu: Callable[[], float] = app_cpu,
+                 cpu: Callable[[], float] = whole_cpu,
                  log_every_s: float = 60.0,
                  threads: Callable[[], dict[int, float]] | None = None) -> None:  # fmt: skip
         self._clock, self._cpu, self._every = clock, cpu, log_every_s

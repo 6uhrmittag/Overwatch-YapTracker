@@ -202,10 +202,16 @@ class VoiceModel:
     def delete(self) -> bool:
         """The model off the disk. The caller ends the voice's process first (Windows doesn't
         delete open files). False: something still holds a file; try again."""
-        if self.state != "ready":
+        if self._busy:
             return False
         try:
-            shutil.rmtree(self.path)
+            # Out of the way in one step, then deleted: a file that is still held leaves the
+            # voice whole (and the button there), never half a voice that only looks missing.
+            going = self.path.with_name(f"{self.path.name}.{uuid.uuid4().hex[:8]}.new")
+            self.path.rename(going)
+            shutil.rmtree(going, ignore_errors=True)  # what stays is swept by the next clean()
+        except FileNotFoundError:
+            pass  # gone already
         except OSError as error:
             log.warning("voice: can't delete %s (%s: %s)", self.path, type(error).__name__, error)
             self.problem = "The voice couldn't be deleted. Try again in a moment."

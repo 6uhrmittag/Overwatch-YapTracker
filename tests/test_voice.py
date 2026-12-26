@@ -388,6 +388,32 @@ def test_delete_ends_the_process_before_the_files_go(service):
     assert config.read_aloud()  # the switch is the user's: a new download speaks again
 
 
+def test_a_voice_that_cant_be_deleted_goes_on_speaking(service, monkeypatch):
+    """Review: the process was ended first, and a failed delete left the voice silent."""
+    from pathlib import Path
+
+    put_voice_on_disk(service)
+    service.switch(True)
+
+    def held(self, target):
+        raise PermissionError("a file is in use")
+
+    monkeypatch.setattr(Path, "rename", held)
+    assert not service.delete_voice()
+    assert service.model.state == "ready" and "couldn't be deleted" in service.model.problem
+    assert service.running and len(FakeChild.made) == 2  # a new process: it speaks again
+
+
+def test_the_voices_cpu_never_slows_the_chat_reader(monkeypatch):
+    """Review: the reader reads less often when "the app" is above its CPU goal."""
+    from yaptracker import cpu_parts
+
+    before = cpu_parts.app_cpu()
+    monkeypatch.setattr(cpu_parts, "others", lambda: 1000.0)
+    assert cpu_parts.app_cpu() - before < 500  # what the reader gates on: without the voice
+    assert cpu_parts.whole_cpu() - before >= 1000  # the once-a-minute line: with it
+
+
 def test_the_settings_keep_to_what_makes_sense():
     assert not config.read_aloud()
     assert config.read_aloud_voices() == (0, 1, 3, 5, 6, 8, 9)  # Marv's picks

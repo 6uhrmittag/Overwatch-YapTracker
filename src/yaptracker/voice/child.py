@@ -93,6 +93,8 @@ class _Server:
             time.sleep(0.02)
 
     def _work(self) -> None:
+        from yaptracker.voice.engine import wav
+
         started = time.monotonic()
         try:
             engine = self._make_engine(self._folder)
@@ -106,8 +108,6 @@ class _Server:
             if round_ != self._round:
                 self._send("skipped", job, "hushed")
                 continue
-            from yaptracker.voice.engine import wav
-
             wall, cpu = time.monotonic(), time.process_time()
             try:
                 audio = engine.say(text, lang, voice, speed, steps)
