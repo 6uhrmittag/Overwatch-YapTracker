@@ -244,6 +244,7 @@ How to write one: the docstring of `silly/__init__.py`.
   guess how the user feels, the same after a win and a loss, never judge a player by itself,
   never tell the user to change.
 - Titles may be silly. Hints stay plain and short, and an AI feature's hint says what is sent.
+  Only the Slug diary may send other players' typed lines, without names (#972, CLAUDE.md).
 - **A tab of its own (#970):** a feature may bring one (`page=Page(label, icon, render)`), for
   things to read in one go, like the slug's whole diary. It is in the menu only while the
   feature is on, comes and goes without a restart, and says in words when it is empty. Switched

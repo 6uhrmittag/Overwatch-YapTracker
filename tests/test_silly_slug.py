@@ -1,4 +1,5 @@
-"""Slug diary (#912): one page per match, one request at most, never the result."""
+"""Slug diary (#912): one page per match, one request at most, never the result. Since #972
+with some lines of other players, never their names."""
 
 import asyncio
 import json
@@ -96,9 +97,14 @@ async def test_house_page_without_a_key_whatever_the_result(rig, outcome):
 
 async def test_one_request_per_match_without_the_result(rig, sent):
     rig.start()
-    rig.say(ME, "omw with snacks")
-    rig.say(DUO, "zero snacks here")
-    rig.say("tortillaTank", "a strangers words")
+    rig.say(ME, "omw with snacks", ago=60)
+    rig.say(DUO, "zero snacks here", ago=50)
+    rig.say("tortillaTank", "a strangers words", ago=40)
+    rig.say("gremlin.exe", "gg ez tank diff", ago=30)  # about the result and somebody's play
+    rig.say("gremlin.exe", "tortillaTank where are you", ago=20)  # a name in it
+    rig.say("gremlin.exe", "Group up!", hero="Ana", ago=15)  # a callout, nobody typed it
+    rude = rig.say("gremlin.exe", "a marked line", ago=10)
+    rig.store.set_flag(rude, "manual")
     rig.end("defeat")
     async with rig.live("slug") as user:
         await sees(user, "dear diary. i met a bus.")
@@ -108,8 +114,10 @@ async def test_one_request_per_match_without_the_result(rig, sent):
         await sees(user, "dear diary. i met a bus.")
     assert len(sent) == 1
     asked = json.loads(sent[0])["messages"][1]["content"]
-    assert "omw with snacks" in asked and "zero snacks here" in asked and "Ilios" in asked
-    for bad in ("defeat", "strangers", "tortillaTank", ME, DUO):
+    assert "you: omw with snacks" in asked and "crew: zero snacks here" in asked
+    assert "other 1: a strangers words" in asked and "Ilios" in asked  # #972
+    for bad in ("defeat", "tortillaTank", "gremlin", ME, DUO, "diff", "where are you",
+                "Group up", "a marked line"):  # fmt: skip
         assert bad not in asked
 
 
@@ -176,13 +184,53 @@ def test_last_nights_match_gets_no_page_today(rig):
     assert not slug.settled(rig.lab("slug"))
 
 
-async def test_without_a_line_of_yours_the_ai_isnt_asked(rig, sent):
+async def test_without_a_typed_line_the_ai_isnt_asked(rig, sent):
     match = rig.start(ago=305)
-    rig.say("tortillaTank", "a strangers words")
+    rig.say("tortillaTank", "Hello!", hero="Ana")
+    rig.say("tortillaTank", "gg ez")
     rig.end()
     async with rig.live("slug") as user:
         await sees(user, slug.house(match, "Ilios", 5, []))
     assert sent == []
+
+
+async def test_the_house_page_may_quote_a_stranger_and_nothing_leaves(rig):
+    """#972, without a key."""
+    match = rig.start(ago=305)
+    rig.say("tortillaTank", "who put a boat here")
+    rig.say("tortillaTank", "boat diff")
+    rig.end()
+    page = slug.house(match, "Ilios", 5, [], ["who put a boat here"])
+    assert '"who put a boat here"' in page and "tortillaTank" not in page
+    async with rig.live("slug") as user:
+        await sees(user, page)
+
+
+def test_lines_about_the_result_or_somebodys_play_are_no_diary_material():
+    for touchy in ("gg ez", "tank diff", "we lost because of dps", "nice win", "EZZZ",
+                   "wir haben verloren", "report mercy"):  # fmt: skip
+        assert not slug.calm(touchy), touchy
+    for fine in ("WAHOOOO", "ich bin die t\u00fcr", "the boat is the best player", "gg wp"):
+        assert slug.calm(fine), fine
+
+
+def test_a_page_with_the_result_or_a_label_in_it_isnt_shown():
+    assert slug.tidy("dear diary. we won. i ate a leaf.") == ""
+    assert slug.tidy("dear diary. other 1 typed hi. i ate a leaf.") == ""
+    assert slug.tidy("dear diary. the wind was nice. i ate a leaf.") != ""
+
+
+def test_the_lines_of_a_long_match_are_spread_and_strangers_get_numbers(rig):
+    match = rig.start()
+    for n in range(9):
+        rig.say("tortillaTank" if n % 2 else "gremlin.exe", f"stranger line {n}", ago=100 - n)
+        rig.say(ME if n % 2 else DUO, f"own line {n}", ago=99.5 - n)
+    lines = rig.lab("slug").chat_lines(match)
+    assert [(line.who, line.text) for line in lines] == [
+        ("other 1", "stranger line 0"), ("crew", "own line 0"), ("other 1", "stranger line 4"),
+        ("crew", "own line 4"), ("other 1", "stranger line 8"), ("crew", "own line 8"),
+    ]  # fmt: skip
+    assert all(line.who != "other 2" for line in lines)  # tortillaTank wrote, but wasn't picked
 
 
 def test_a_page_is_never_long():

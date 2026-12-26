@@ -1,5 +1,7 @@
 """Slug diary (#912): a slug under the tile writes one page about each match, ready in the queue.
-The AI gets map, mode, minutes and up to 5 of your and your crew's own lines, never the result.
+The AI gets map, mode, minutes and up to 6 typed lines of the match, never the result: 3 of yours
+and your crew's and 3 of other players', those without names (#972, the one feature that may).
+Lines about the result or about how somebody played stay out (`calm`).
 Without a key, or when nothing comes back, the page is the slug's own (`house`).
 
 A page is saved the moment the match is over, with the house text in it, so a restart or a
@@ -14,6 +16,7 @@ from nicegui import ui
 
 from yaptracker import days
 from yaptracker.silly import Feature, Page
+from yaptracker.silly._ai import OtherLine, OwnLine
 from yaptracker.ui import backlog
 from yaptracker.ui.components import button
 
@@ -27,22 +30,37 @@ LONGEST = 200  # characters of a page; a longer one ends earlier
 HOPELESS = 400  # an answer this long isn't a page: the house page
 # "her" is a German word too, so it can't be one of them
 GENDERED = re.compile(r"\b(he|him|his|she|hers|himself|herself)\b", re.IGNORECASE)
+# About the result, or about how somebody played (#753): such a line is no diary material,
+# neither for the AI nor for the slug's own page. Rather one line too many than one too few.
+TOUCHY = re.compile(
+    r"\b(e+z+|easy|diff|gap|trash|noob\w*|bot|bots|bad|worst|useless|report\w*|throw\w*|troll\w*|"
+    r"feed\w*|lost|lose|losing|loss|won|win|winning|defeat|victory|carr(y|ied)|uninstall|l2p|"
+    r"stfu|kys|idiot\w*|stupid|dumb|hate|sucks?|verloren|verlieren|gewonnen|gewinnen|schlecht\w*|"
+    r"m\u00fcll|dumm\w*|nutzlos|melden)\b",
+    re.IGNORECASE,
+)
+RESULT = re.compile(r"\b(won|win|wins|lost|lose|loses|victory|defeat)\b|other \d", re.IGNORECASE)
 TASK = (
     "You are a slug under a table and write tonight's page of your diary, about a video game "
-    "match you do not understand. The page is one short line, all lowercase, like these two: "
-    "'dear diary. we went to a bridge. the big one typed omw. it took 9 minutes, or one leaf. i "
-    "ate the leaf.' and 'dear diary. today was a tower, too many stairs. the other big one typed "
-    "no snacks. 14 minutes, i moved a bit. i licked the wall.' Same length and same order, but "
-    "your own silly words: the place, one typed line, the minutes in slug terms, what you ate. "
-    "In the data 'you' is 'the big one' and 'crew' is 'the other big one'. Make up no "
-    "typed lines. You never type. People are 'they', never he or "
-    "she, and there are no other people. Never say that anybody yelled, laughed, was ignored, or "
-    "was sad or happy, and never say how the match went. Answer with the page only, once, and "
-    "nothing before or after it."
+    "match you do not understand. The page is one short line, all lowercase, at most 160 "
+    "characters, so the place gets only a few words. It reads like these two: 'dear diary. we "
+    'went to a bridge. a loud one typed WAHOO and the big one typed "not again". 9 minutes, or '
+    "one leaf. i ate the leaf.' and 'dear diary. today was a tower, too many stairs. somebody "
+    'far away typed "who took my boots". 14 minutes, i moved a bit. i licked the wall.\' Same '
+    "length and same order, but your own silly words: the place, one or two typed lines, the "
+    "minutes in slug terms, and always last what you ate. Quote typed lines word for word from "
+    "the data (a short one, or a short part of one) and never make one up. A line after 'you:' "
+    "was typed by 'the big one' and a line after 'crew:' by 'the other big one'. 'other 1', "
+    "'other 2' and so on are strangers: you don't know them, so call each something a slug "
+    "would, like 'a loud one', 'a tall one', 'somebody far away', and never 'other 1'. Skip any "
+    "line that is rude, about winning or losing, or about how somebody played: quote another "
+    "one, or none. You never type. People are 'they', never he or she. Never say that anybody "
+    "yelled, laughed, was ignored, or was sad or happy, and never say how the match went. "
+    "Answer with the page only, once, and nothing before or after it."
 )
 DEMO = (
-    "dear diary. there was a castle and a wet box on wheels. the big one promised to swap. it "
-    "took 6 minutes, which is one leaf. i ate the leaf."
+    "dear diary. there was a castle and a wet box on wheels. a loud one typed WAHOOOO and the "
+    "big one promised to swap. 6 minutes, which is one leaf. i ate the leaf."
 )
 PLACES = ("we went to {map}. it was not made for slugs.", "today was {map}. too many stairs.",
           "there was {map}. it was loud and dry.", "i saw {map}. i prefer the wall.")  # fmt: skip
@@ -51,17 +69,30 @@ TIMES = ("it took {minutes} minutes. i moved a bit.", "{minutes} minutes. that i
 QUOTES = ('the big one typed "{line}". i think about it a lot.',
           'somebody typed "{line}". it was meant for me.',
           '"{line}", they typed. slugs have a word for that, but it is long.')  # fmt: skip
+HEARD = ('a loud one typed "{line}". i did not answer.',
+         'somebody far away typed "{line}". it was meant for me.',
+         'a tall one typed "{line}". i wrote it on a leaf.')  # fmt: skip
 SNACKS = ("i ate a leaf.", "i ate a smaller leaf.", "i ate the corner of this page.",
           "i licked the monitor. no comment.", "dinner was moss. good moss.")  # fmt: skip
 
 
-def house(match: int, map_name: str | None, minutes: int, lines: list[str]) -> str:
-    """The slug's own page; the same match always gives the same one."""
+def calm(line: str) -> bool:
+    """Not about the result and not about how somebody played."""
+    return not TOUCHY.search(line)
+
+
+def house(match: int, map_name: str | None, minutes: int, lines: list[str],
+          heard: list[str] | tuple = ()) -> str:  # fmt: skip
+    """The slug's own page; the same match always gives the same one. `lines` are yours and
+    your crew's, `heard` other players': she quotes one of either, and nothing leaves the PC."""
     dice = random.Random(match)
     start = ["dear diary.", dice.choice(PLACES).format(map=(map_name or "a place").lower())]
     took = [dice.choice(TIMES).format(minutes=minutes)] if minutes > 1 else []
     short = [line for line in lines if len(line) <= 60]
     quote = [dice.choice(QUOTES).format(line=dice.choice(short))] if short else []
+    far = [line for line in heard if len(line) <= 60]
+    if far and (not quote or dice.random() < 0.5):
+        quote = [dice.choice(HEARD).format(line=dice.choice(far))]
     snack = [dice.choice(SNACKS)]
     pages = [" ".join([*start, *middle, *snack]) for middle in (took + quote, quote, took)]
     return next((page for page in pages if len(page) <= LONGEST), pages[-1])
@@ -115,14 +146,16 @@ def settled(lab) -> bool:
 
 def write(lab) -> dict:
     """The page of the match that is just over; asks the AI once and doesn't wait.
-    Without a line of yours it isn't asked at all: it made one up."""
+    Without a typed line it isn't asked at all: it made one up."""
     status, match = lab.status, lab.match_id
     begun, end = status.started_at, status.ended_at
     minutes = max(0, round((end - begun) / 60)) if begun and end else 0
-    lines = lab.own_lines(match)
+    lines = lab.chat_lines(match, fits=calm)
     facts = {"map": status.map_name, "mode": status.mode, "minutes": minutes or None}
     asked = bool(lines) and lab.ai.ask(job(match), TASK, facts, lines, demo_answer=DEMO)
-    text = house(match, status.map_name, minutes, [line.text for line in lines])
+    text = house(match, status.map_name, minutes,
+                 [line.text for line in lines if isinstance(line, OwnLine)],
+                 [line.text for line in lines if isinstance(line, OtherLine)])  # fmt: skip
     return {"match": match, "day": days.day_of(lab.now), "at": lab.now, "text": text,
             "asked": asked}  # fmt: skip
 
@@ -133,9 +166,10 @@ def job(match: int) -> str:
 
 def tidy(answer: str) -> str:
     """The answer on one line; "" when it isn't fit to show, so the house page stays: far
-    too long or with a he or she."""
+    too long, with a he or she, with the result in it, or with a stranger called "other 1"."""
     text = " ".join(answer.split())
-    return "" if len(text) > HOPELESS or GENDERED.search(text) else shorten(text)
+    unfit = len(text) > HOPELESS or GENDERED.search(text) or RESULT.search(text)
+    return "" if unfit else shorten(text)
 
 
 def ending(text: str) -> tuple[str, str]:
@@ -322,7 +356,7 @@ FEATURE = Feature(
     "slug",
     "Slug diary",
     "A slug writes one silly diary page about each match. The AI gets map, mode and length. "
-    "Sends up to 5 of your or your crew's lines too.",
+    "Sends up to 6 typed lines too, also other players', never their names.",
     build,
     ai=True,
     order=70,
