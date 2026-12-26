@@ -102,4 +102,5 @@ max-complexity = 20
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 asyncio_mode = "auto"
+pythonpath = ["tests"]  # shared helpers, e.g. silly_rig.py (#902)
 asyncio_default_fixture_loop_scope = "function"

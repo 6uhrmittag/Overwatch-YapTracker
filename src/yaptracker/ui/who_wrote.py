@@ -28,9 +28,10 @@ EMPTY_AFTER = "Nobody else wrote in this match."  # a transcript: the match is o
 
 
 def yap_words(messages) -> str:
-    """'80 yaps · 11 yappers': callouts aren't yaps (#182), you and your crew count."""
-    typed = [m for m in messages if not m.hero]
-    yappers = {m.speaker_raw for m in typed if m.channel != "system" and m.speaker_raw}
+    """'80 yaps · 11 yappers': callouts (#182) and system lines (#765) aren't yaps, you and
+    your crew count."""
+    typed = [m for m in messages if m.is_yap]
+    yappers = {m.speaker_raw for m in typed if m.speaker_raw}
     return f"{count(len(typed), 'yap', 'yaps')} \u00b7 {count(len(yappers), 'yapper', 'yappers')}"
 
 

@@ -1,0 +1,226 @@
+"""Slug diary (#912): a slug under the tile writes one page about each match, ready in the queue.
+The AI gets map, mode, minutes and up to 5 of your and your crew's own lines, never the result.
+Without a key, or when nothing comes back, the page is the slug's own (`house`).
+
+A page is saved the moment the match is over, with the house text in it, so a restart or a
+redrawn tile never asks the AI twice about one match."""
+
+import random
+import re
+
+from nicegui import ui
+
+from yaptracker import days
+from yaptracker.silly import Feature
+from yaptracker.ui import backlog
+from yaptracker.ui.components import button
+
+WAITING = "the slug is asleep. she writes when the match is over."
+WRITING = "the slug is writing. don't look."
+READING = "the slug reads the chat first. slowly."
+PATIENT_S = 90.0  # after the end, for chat that is still being read
+MAP_S = 20.0  # a missed hero select: an end screen may still name the map
+PATIENCE_S = 25.0  # then her own page shows; the AI's takes its place when it still comes
+LONGEST = 200  # characters of a page; a longer one ends earlier
+HOPELESS = 400  # an answer this long isn't a page: the house page
+# "her" is a German word too, so it can't be one of them
+GENDERED = re.compile(r"\b(he|him|his|she|hers|himself|herself)\b", re.IGNORECASE)
+TASK = (
+    "You are a slug under a table and write tonight's page of your diary, about a video game "
+    "match you do not understand. The page is one short line, all lowercase, like these two: "
+    "'dear diary. we went to a bridge. the big one typed omw. it took 9 minutes, or one leaf. i "
+    "ate the leaf.' and 'dear diary. today was a tower, too many stairs. the other big one typed "
+    "no snacks. 14 minutes, i moved a bit. i licked the wall.' Same length and same order, but "
+    "your own silly words: the place, one typed line, the minutes in slug terms, what you ate. "
+    "In the data 'you' is 'the big one' and 'crew' is 'the other big one'. Make up no "
+    "typed lines. You never type. People are 'they', never he or "
+    "she, and there are no other people. Never say that anybody yelled, laughed, was ignored, or "
+    "was sad or happy, and never say how the match went. Answer with the page only, once, and "
+    "nothing before or after it."
+)
+DEMO = (
+    "dear diary. there was a castle and a wet box on wheels. the big one promised to swap. it "
+    "took 6 minutes, which is one leaf. i ate the leaf."
+)
+PLACES = ("we went to {map}. it was not made for slugs.", "today was {map}. too many stairs.",
+          "there was {map}. it was loud and dry.", "i saw {map}. i prefer the wall.")  # fmt: skip
+TIMES = ("it took {minutes} minutes. i moved a bit.", "{minutes} minutes. that is one leaf.",
+         "after {minutes} minutes everybody left. i was just arriving.")  # fmt: skip
+QUOTES = ('the big one typed "{line}". i think about it a lot.',
+          'somebody typed "{line}". it was meant for me.',
+          '"{line}", they typed. slugs have a word for that, but it is long.')  # fmt: skip
+SNACKS = ("i ate a leaf.", "i ate a smaller leaf.", "i ate the corner of this page.",
+          "i licked the monitor. no comment.", "dinner was moss. good moss.")  # fmt: skip
+
+
+def house(match: int, map_name: str | None, minutes: int, lines: list[str]) -> str:
+    """The slug's own page; the same match always gives the same one."""
+    dice = random.Random(match)
+    start = ["dear diary.", dice.choice(PLACES).format(map=(map_name or "a place").lower())]
+    took = [dice.choice(TIMES).format(minutes=minutes)] if minutes > 1 else []
+    short = [line for line in lines if len(line) <= 60]
+    quote = [dice.choice(QUOTES).format(line=dice.choice(short))] if short else []
+    snack = [dice.choice(SNACKS)]
+    pages = [" ".join([*start, *middle, *snack]) for middle in (took + quote, quote, took)]
+    return next((page for page in pages if len(page) <= LONGEST), pages[-1])
+
+
+def shorten(text: str) -> str:
+    """At most LONGEST characters: up to the last whole sentence, or the last whole word."""
+    if len(text) <= LONGEST:
+        return text
+    whole = [m.end(1) for m in re.finditer(r"([.!?])(?=\s)", text) if m.end(1) <= LONGEST]
+    if whole and whole[-1] >= LONGEST // 2:
+        return text[: whole[-1]]
+    return text[: LONGEST - 3].rsplit(" ", 1)[0].rstrip(" ,;:-.") + "..."
+
+
+def tonight(pages: object, now: float) -> list[dict]:
+    """The saved pages of this evening; anything else in the file is an old diary."""
+    today = days.day_of(now)
+    return [p for p in pages if isinstance(p, dict) and p.get("day") == today
+            and {"match", "at", "text"} <= p.keys()] if isinstance(pages, list) else []  # fmt: skip
+
+
+def settled(lab) -> bool:
+    """The match is over and its chat is in: a match read afterwards (Competitive) gets its lines
+    only now, and a missed map may come with an end screen. Never longer than PATIENT_S, the
+    queue may be short."""
+    status, match = lab.status, lab.match_id
+    if status is None or not status.ended or match is None:
+        return False
+    if days.day_of(status.ended_at or 0.0) != days.day_of(lab.now):
+        return False  # last night's match, the app stayed open: its page is in the old diary
+    since = lab.now - (status.ended_at or 0.0)
+    waiting = backlog.now()
+    reading = waiting is not None and waiting.state(match) is not None
+    return since > PATIENT_S or not (reading or (not status.map_name and since < MAP_S))
+
+
+def write(lab) -> dict:
+    """The page of the match that is just over; asks the AI once and doesn't wait.
+    Without a line of yours it isn't asked at all: it made one up."""
+    status, match = lab.status, lab.match_id
+    begun, end = status.started_at, status.ended_at
+    minutes = max(0, round((end - begun) / 60)) if begun and end else 0
+    lines = lab.own_lines(match)
+    facts = {"map": status.map_name, "mode": status.mode, "minutes": minutes or None}
+    asked = bool(lines) and lab.ai.ask(job(match), TASK, facts, lines, demo_answer=DEMO)
+    text = house(match, status.map_name, minutes, [line.text for line in lines])
+    return {"match": match, "day": days.day_of(lab.now), "at": lab.now, "text": text,
+            "asked": asked}  # fmt: skip
+
+
+def job(match: int) -> str:
+    return f"slug:{match}"
+
+
+def tidy(answer: str) -> str:
+    """The answer on one line; "" when it isn't fit to show, so the house page stays: far
+    too long or with a he or she."""
+    text = " ".join(answer.split())
+    return "" if len(text) > HOPELESS or GENDERED.search(text) else shorten(text)
+
+
+def ending(text: str) -> tuple[str, str]:
+    """The page and its last sentence, which gets the big finish."""
+    *first, last = re.split(r"(?<=[.!?])\s+", text)
+    return " ".join(first), last
+
+
+SLUG = """<svg viewBox="0 0 74 34" width="74" height="34" aria-hidden="true">
+<path d="M2 31 Q14 12 36 13 Q48 14 51 9 Q57 2 65 8 Q72 15 66 24 Q62 31 50 31 Z" fill="#a9c47f"/>
+<path d="M14 27 Q28 18 44 21" fill="none" stroke="#7f9a58" stroke-width="3" stroke-linecap="round"/>
+<path d="M58 7 L55 1 M64 7 L68 1" stroke="#a9c47f" stroke-width="2.4" stroke-linecap="round"/>
+<circle cx="59" cy="14" r="2" fill="#12151c"/><circle cx="66" cy="14" r="2" fill="#12151c"/>
+</svg>"""
+CSS = """
+.yt-silly-slug-top { display: flex; align-items: center; gap: 10px; }
+.yt-silly-slug-pet { flex: none; height: 34px; }
+.yt-silly-slug-says { font-weight: 700; color: var(--yt-muted); }
+.yt-silly-slug-page { margin-top: 6px; font-size: 17px; line-height: 1.4; font-weight: 600;
+  color: var(--yt-text); }
+.yt-silly-slug-end { margin-top: 2px; font: italic 800 25px/1.15 var(--yt-display);
+  color: var(--yt-accent); }
+.yt-silly-slug-nav { display: flex; align-items: center; gap: 4px; margin: 6px 0 0 -8px; }
+.yt-silly-slug-btn { height: 32px; padding: 0 8px; font-size: 15px; }
+"""
+
+
+def build(lab):
+    pages = tonight(lab.state.get("pages"), lab.now)
+    at = [len(pages) - 1]  # the page that is open
+    soon = [False]  # the match is over, its page not written yet
+    shown = [()]
+    with ui.element("div").classes("yt-silly-slug-top"):
+        ui.html(SLUG, sanitize=False).classes("yt-silly-slug-pet")
+        says = ui.label().classes("yt-silly-slug-says")
+    page = ui.label().classes("yt-silly-slug-page").mark("slug-page")
+    end = ui.label().classes("yt-silly-slug-end")
+    with ui.element("div").classes("yt-silly-slug-nav") as nav:
+        older = _small("Older", lab.safe(lambda *_: turn(-1)), "slug-older")
+        newer = _small("Newer", lab.safe(lambda *_: turn(1)), "slug-newer")
+        _small("Copy", lab.safe(lambda *_: copy()), "slug-copy")
+
+    def turn(by: int) -> None:
+        at[0] = min(max(at[0] + by, 0), len(pages) - 1)
+        draw()
+
+    def copy() -> None:
+        ui.clipboard.write(shorten(pages[at[0]]["text"]))
+        ui.notify("Page copied.")
+
+    def tick():
+        changed = False
+        for p in pages:
+            if p.get("asked") and (answer := lab.ai.answer(job(p["match"]))) is not None:
+                p["text"], p["asked"], changed = (
+                    tidy(answer) or p["text"],
+                    False,
+                    True,
+                )
+        missing = all(p["match"] != lab.match_id for p in pages)
+        if missing and settled(lab):
+            pages[:] = [*tonight(pages, lab.now), write(lab)]
+            at[0], changed = len(pages) - 1, True
+        if changed:
+            lab.save({"pages": pages})
+        ended = lab.status.ended_at if lab.status is not None and lab.status.ended else None
+        soon[0] = missing and not changed and lab.now - (ended or 0.0) <= PATIENT_S
+        draw()
+
+    def draw() -> None:
+        now = pages[at[0]] if pages and not lab.in_match and not soon[0] else None
+        writing = bool(now and now.get("asked") and lab.now - now["at"] < PATIENCE_S)
+        view = (now and now["text"], writing, soon[0], at[0], len(pages))
+        if view == shown[0]:
+            return
+        shown[0] = view
+        quiet = READING if soon[0] else WAITING if now is None else WRITING if writing else ""
+        lab.sleep(bool(quiet), quiet)
+        says.set_text(quiet or f"page {at[0] + 1} of {len(pages)} tonight")
+        first, last = ending(shorten(now["text"]) if now and not writing else "")
+        page.set_text(first)
+        end.set_text(last)
+        nav.set_visibility(bool(now) and not writing)
+        older.set_visibility(at[0] > 0)
+        newer.set_visibility(at[0] < len(pages) - 1)
+
+    tick()
+    return tick
+
+
+def _small(label: str, action, marker: str) -> ui.element:
+    return button(label, action, "quiet").classes("yt-silly-slug-btn").mark(marker)
+
+
+FEATURE = Feature(
+    "slug",
+    "Slug diary",
+    "A slug writes one silly diary page about each match. The AI gets map, mode and length. "
+    "Sends up to 5 of your or your crew's lines too.",
+    build,
+    ai=True,
+    order=70,
+    css=CSS,
+)

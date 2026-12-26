@@ -1,0 +1,176 @@
+"""Slug diary (#912): one page per match, one request at most, never the result."""
+
+import asyncio
+import json
+
+import pytest
+
+from silly_rig import DUO, ME
+from test_silly_lab import words
+from yaptracker import ai_translate, config, runtime
+from yaptracker.later import Backlog
+from yaptracker.silly import _lab, slug
+
+
+@pytest.fixture
+def sent(monkeypatch):
+    bodies = []
+
+    def send(req, timeout):
+        bodies.append(req.data.decode())
+        return {"choices": [{"message": {"content": "dear diary.\n i met a bus. "}}]}
+
+    monkeypatch.setattr(ai_translate, "_open", send)
+    config.save_openrouter_key("k")
+    return bodies
+
+
+def test_the_slugs_own_page():
+    page = slug.house(7, "Ilios", 9, ["omw with snacks"])
+    assert page.startswith("dear diary.") and "ilios" in page and "omw with snacks" in page
+    assert page == slug.house(7, "Ilios", 9, ["omw with snacks"])
+    assert "a place" in slug.house(7, None, 0, [])
+
+
+def test_only_tonights_pages_count(rig):
+    now = rig.lab("slug").now
+    today = {"match": 1, "day": slug.days.day_of(now), "at": now, "text": "x"}
+    old = {"match": 0, "day": "2020-01-01", "at": 0, "text": "x"}
+    assert slug.tonight([old, today, "junk"], now) == [today]
+    assert slug.tonight(None, now) == []
+
+
+def test_an_answer_that_isnt_fit_leaves_the_house_page():
+    assert slug.tidy(" a\n\nb ") == "a b" and slug.tidy("") == ""
+    assert slug.tidy("leaf " * 200) == "" and slug.tidy("his snack was mine.") == ""
+    assert slug.tidy("the theme was here. they typed.") != ""  # whole words only
+
+
+def test_the_last_sentence_gets_the_big_finish():
+    assert slug.ending("dear diary. a bus! i ate it.") == ("dear diary. a bus!", "i ate it.")
+    assert slug.ending("") == ("", "")
+
+
+async def sees(user, page: str) -> None:
+    for part in slug.ending(page):
+        await user.should_see(part, retries=60)
+
+
+async def test_she_sleeps_in_a_match(rig):
+    rig.start()
+    async with rig.live("slug") as user:
+        await user.should_see(slug.WAITING)
+
+
+@pytest.mark.parametrize("outcome", ["victory", "defeat"])
+async def test_house_page_without_a_key_whatever_the_result(rig, outcome):
+    match = rig.start(ago=305)
+    rig.say(ME, "omw with snacks")
+    rig.end(outcome)
+    async with rig.live("slug") as user:
+        await sees(user, slug.house(match, "Ilios", 5, ["omw with snacks"]))
+        await user.should_see("page 1 of 1 tonight")
+        user.find(marker="slug-copy").click()
+
+
+async def test_one_request_per_match_without_the_result(rig, sent):
+    rig.start()
+    rig.say(ME, "omw with snacks")
+    rig.say(DUO, "zero snacks here")
+    rig.say("tortillaTank", "a strangers words")
+    rig.end("defeat")
+    async with rig.live("slug") as user:
+        await sees(user, "dear diary. i met a bus.")
+        _lab.switch("slug", False)
+        await asyncio.sleep(1.2)
+        _lab.switch("slug", True)  # built again: the page is there, nothing is asked again
+        await sees(user, "dear diary. i met a bus.")
+    assert len(sent) == 1
+    asked = json.loads(sent[0])["messages"][1]["content"]
+    assert "omw with snacks" in asked and "zero snacks here" in asked and "Ilios" in asked
+    for bad in ("defeat", "strangers", "tortillaTank", ME, DUO):
+        assert bad not in asked
+
+
+async def test_a_failed_request_leaves_the_house_page(rig):
+    config.save_openrouter_key("k")  # the tests are offline (conftest)
+    match = rig.start(ago=305)
+    rig.say(ME, "omw")
+    rig.end()
+    async with rig.live("slug") as user:
+        await sees(user, slug.house(match, "Ilios", 5, ["omw"]))
+
+
+async def test_flip_back_through_tonight(rig):
+    first = rig.start("Busan", ago=905)
+    rig.end(ago=305)
+    async with rig.live("slug") as user:
+        await sees(user, slug.house(first, "Busan", 10, []))
+        rig.start("Ilios", ago=125)
+        rig.end(ago=5)
+        await user.should_see("page 2 of 2 tonight", retries=60)
+        assert "ilios" in words(user)
+        user.find(marker="slug-older").click()
+        await sees(user, slug.house(first, "Busan", 10, []))
+        user.find(marker="slug-newer").click()
+        await user.should_see("page 2 of 2 tonight")
+
+
+class Reader:
+    """Chat of `match` still waits to be read, until `done`."""
+
+    failing, tidied, tidy_frames, done = 0, None, (), False
+
+    def __init__(self, match):
+        self.match = match
+
+    def backlog(self):
+        left = {} if self.done else {self.match: (3, 0)}
+        return Backlog(left, 1.0, False, self.match)
+
+
+async def test_it_waits_for_chat_that_is_read_after_the_match(rig, monkeypatch):
+    match = rig.start(ago=305)
+    rig.end()
+    reader = Reader(match)
+    monkeypatch.setattr(runtime, "reader", reader)
+    async with rig.live("slug") as user:
+        await user.should_see(slug.READING)
+        rig.say(ME, "omw", ago=20)
+        reader.done = True
+        await sees(user, slug.house(match, "Ilios", 5, ["omw"]))
+
+
+def test_a_missed_map_gets_a_moment(rig):
+    rig.start(map_name=None)
+    rig.end(ago=5)
+    assert not slug.settled(rig.lab("slug"))
+    rig.end(ago=25)
+    assert slug.settled(rig.lab("slug"))
+
+
+def test_last_nights_match_gets_no_page_today(rig):
+    rig.start(ago=2 * 86400)
+    rig.end(ago=2 * 86400 - 600)
+    assert not slug.settled(rig.lab("slug"))
+
+
+async def test_without_a_line_of_yours_the_ai_isnt_asked(rig, sent):
+    match = rig.start(ago=305)
+    rig.say("tortillaTank", "a strangers words")
+    rig.end()
+    async with rig.live("slug") as user:
+        await sees(user, slug.house(match, "Ilios", 5, []))
+    assert sent == []
+
+
+def test_a_page_is_never_long():
+    sentence = "the big one typed omw and i moved a bit. "
+    page = slug.tidy(sentence * 7)
+    assert len(page) <= slug.LONGEST and page.endswith("bit.")
+    words = slug.tidy("leaf " * 60)
+    assert len(words) <= slug.LONGEST and words.endswith("leaf...")
+    assert slug.tidy(sentence * 20) == ""  # no page at all: the house page
+    for match in range(60):
+        house = slug.house(match, "Watchpoint: Gibraltar", 14, ["x" * 60])
+        assert len(house) <= slug.LONGEST

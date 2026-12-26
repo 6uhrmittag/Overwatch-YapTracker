@@ -44,3 +44,24 @@ def _no_openrouter_for_yapped(monkeypatch):
         raise OSError("no network in tests")
 
     monkeypatch.setattr(ai_translate, "_open", offline)
+
+
+@pytest.fixture(autouse=True)
+def _fresh_silly_lab(monkeypatch):
+    """Every test starts with the Silly Lab's own AI memory empty (#902); its requests go through
+    ai_translate._open, which is offline above."""
+    from yaptracker.silly import _ai, _lab
+
+    fresh = _ai.LabAI()
+    monkeypatch.setattr(_ai, "lab_ai", fresh)
+    monkeypatch.setattr(_lab, "lab_ai", fresh)
+
+
+@pytest.fixture
+def rig(monkeypatch):
+    """A made-up evening for the Silly Lab's tests (#902), see silly_rig.py."""
+    from silly_rig import Rig
+
+    made = Rig(monkeypatch)
+    yield made
+    made.store.close()

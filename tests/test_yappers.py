@@ -4,10 +4,11 @@ import time
 
 import pytest
 from nicegui.testing import User, user_simulation
+from nicegui.testing.user_interaction import UserInteraction
 
 from yaptracker import config, runtime
 from yaptracker.store.repo import Store
-from yaptracker.ui import shell
+from yaptracker.ui import shell, yappers
 from yaptracker.ui.components import when
 
 NOW = time.time()
@@ -51,6 +52,12 @@ def names(user: User) -> list[str]:
     return [row.default_slot.children[0].text for row in rows]
 
 
+def sticker_on(user: User, player_id: int) -> None:
+    (row,) = user.find(marker=f"yapper-{player_id}").elements
+    (pick,) = [e for e in row.descendants() if "quick-friend" in e._markers]
+    UserInteraction(user, {pick}, None).click()
+
+
 async def test_nobody_yet(user: User):
     await user.open("/")
     user.find(marker="nav-yappers").click()
@@ -91,6 +98,31 @@ async def test_search_finds_sloppy_names_and_aliases(user: User, store):
     assert names(user) == ["NoodleBonk"]
     user.find(marker="yapper-search").clear().type("zzzz")
     await user.should_see("Never met them.")
+
+
+async def test_a_long_list_comes_in_steps(user: User, store, monkeypatch):
+    """#942: a row for each of thousands of people froze the app."""
+    monkeypatch.setattr(yappers, "STEP", 2)
+    for n in range(3):
+        store.add_player(f"Latecomer{n}", NOW - 86400 * (20 + n))
+    everyone = ["NoodleBonk", "gremlin.exe", "SirPeelsALot", "Latecomer0", "Latecomer1",
+                "Latecomer2"]  # fmt: skip
+    await user.open("/")
+    user.find(marker="nav-yappers").click()
+    await user.should_see("6 met")
+    await user.should_see("2 of 6 shown")
+    assert names(user) == everyone[:2]
+    user.find(marker="yapper-more").click()
+    assert names(user) == everyone[:4]
+    sticker_on(user, 4)  # redrawn: still four
+    assert names(user) == everyone[:4]
+    user.find(marker="yapper-more").click()
+    assert names(user) == everyone
+    await user.should_not_see(marker="yapper-more")
+    user.find(marker="yapper-search").type("latecomer2")  # found though it was in the last step
+    assert names(user)[0] == "Latecomer2"
+    user.find(marker="yapper-search").clear()
+    assert names(user) == everyone[:2]  # from the top again
 
 
 async def test_crew_is_marked(user: User, store):

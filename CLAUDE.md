@@ -354,6 +354,14 @@ of view, like OBS or the Snipping Tool.
   crew's**, labelled "you"/"crew". Never a name, never another player's line, and no line with a
   known name in it (`names_nobody`; a nickname nobody ever had as a name can't be known). Without a key or on any error the template finale shows. Tests use
   a fake sender (`conftest.py` blocks the real one).
+  Built exception (#902, Marv 2026-12-25): the **Silly Lab's AI** (`silly/_ai.py`): small jobs of
+  experimental features through OpenRouter (same key, routing, monthly cap and spend file, model
+  `anthropic/claude-haiku-5.5`), each feature off by default with its own switch, whose hint says
+  what is sent. What goes out: numbers, map, mode, result, and the user's **own typed lines and
+  their crew's**, never one with a known name in it. Never another player's line or name
+  (`request` refuses anything else). At most 30 requests an evening for all of them together;
+  nothing ever waits for an answer, and without a key or on any error a feature shows its house
+  version. Tests use a fake sender.
   Decided for later: the rest of the **OpenRouter bridge** (#326, parked). The app must work
   identically without it.
 - **The repo is public.** Never commit screenshots or real chat logs — they

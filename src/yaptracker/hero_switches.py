@@ -6,7 +6,10 @@ switcher is found by name, not by who the line belongs to.
 Only the English wording is known; no German sample yet."""
 
 import re
+from collections.abc import Iterable
 from dataclasses import dataclass
+
+from rapidfuzz import fuzz, process
 
 from yaptracker import game_lists
 
@@ -111,7 +114,7 @@ class MetIndex:
         known = frozenset(names)
         if not self._names <= known:
             self._names, self._owners = frozenset(), {}
-        new, every = list(known - self._names), list(known)
+        new, every = _Known(known - self._names), None
         owners: dict[str, tuple[Switch | None, int | None, float]] = {}
         for _, _, text in rows:
             if text in owners:
@@ -121,6 +124,8 @@ class MetIndex:
                 found = _closest(clean(switch.name), new) if switch and new else None
             else:
                 switch, who, score = find(text), None, 0.0
+                if switch and every is None:  # only when there's a line to match (#943)
+                    every = _Known(known)
                 found = _closest(clean(switch.name), every) if switch else None
             if found and (found[1], -found[0]) > (score, -(who or 0)):
                 who, score = found
@@ -145,14 +150,32 @@ def _grouped(rows, owners) -> dict[int, list[Switch]]:
     return found
 
 
-def _closest(name: str, names: list[tuple[int, str]]) -> tuple[int, float] | None:
-    """The best (player id, score) at or above the speaker rule's bar; on a tie the lower id."""
-    from yaptracker.identity import MATCH, clean
+class _Known:
+    """Names ready to compare: cleaned and lower-cased once, not again for every line (#943)."""
+
+    def __init__(self, names: Iterable[tuple[int, str]]) -> None:
+        from yaptracker.identity import clean
+
+        self.names = [(player_id, clean(name)) for player_id, name in names]
+        self.lower = [name.lower() for _, name in self.names]
+
+    def __len__(self) -> int:
+        return len(self.names)
+
+
+def _closest(name: str, known: _Known) -> tuple[int, float] | None:
+    """The best (player id, score) at or above the speaker rule's bar; on a tie the lower id.
+    rapidfuzz picks the few names near enough in one go, the speaker rule decides among them:
+    whoever it accepts has at least this ratio (an exact short name has 100)."""
+    from yaptracker.identity import MATCH
     from yaptracker.players import similarity
 
     best: tuple[int, float] | None = None
-    for player_id, known in names:
-        score = similarity(name, clean(known))
+    near = process.extract(name.lower(), known.lower, scorer=fuzz.ratio, score_cutoff=MATCH,
+                           limit=None)  # fmt: skip
+    for _, _, at in near:
+        player_id, close = known.names[at]
+        score = similarity(name, close)
         if score >= MATCH and (best is None or (score, -player_id) > (best[1], -best[0])):
             best = (player_id, score)
     return best

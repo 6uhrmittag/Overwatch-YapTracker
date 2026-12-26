@@ -4,6 +4,126 @@ What changed in YapTracker, newest first, in plain words. Every merge is a pre-r
 
 ## v1.4: on the way to v1.4.0
 
+### 2026-12-26 · Silly Lab: the newest tiles sleep too (#962)
+- Your ghost, the star map, the mixtape, the switchboard, the radio and the first-word star lie down too while they have nothing to say.
+
+### 2026-12-26 · Faces and names open quicker (#960)
+- A familiar face, a click on a name, a sticker and a profile come up faster when you've met a lot of people.
+
+### 2026-12-26 · Shift-click in Live leaves hidden callouts alone (#867)
+- Picking lines in Live takes only what you see, as in a match's transcript: shift-click skips hidden callouts, and switching Callouts off un-picks them.
+
+### 2026-12-26 · Mixtape shows corrected lines (#941)
+- In the queue the tape shows the corrected text when one of your lines is fixed after the match.
+
+### 2026-12-26 · Silly Lab: Switchboard: who is talking with whom (#940)
+- New in Settings → Experimental: an old telephone switchboard. When somebody writes right after somebody else, or writes their name, a cable goes between the two.
+- In the queue it shows the cables of the match. Yours is the thick one.
+
+### 2026-12-26 · Silly Lab: a word nobody ever typed here before (#957)
+- New in Settings → Experimental: when you type a word that is nowhere in your whole chat history, it shows up big.
+
+### 2026-12-26 · Silly Lab: surprise me every evening (#936)
+- New switch in Settings → Experimental: the evening's first match swaps in 3 random features. What you switched on yourself stays on.
+
+### 2026-12-26 · Silly Lab: Old radio: which channel is on air (#948)
+- New in Settings → Experimental: an old radio. Its needle swings to the channel people write in right now, and a small pin shows where you typed last.
+- After the match the dial is dim and says which channel was heard last.
+
+### 2026-12-26 · Silly Lab: shorter slug pages (#955)
+- The slug's diary pages are shorter now, so one fits in a glance.
+
+### 2026-12-26 · One count of yaps everywhere (#765)
+- Sessions, the match header, Live and the receipt now count the same yaps: lines somebody typed. Comms wheel callouts and the game's own lines are still there, just not counted, so some old numbers get smaller.
+- A day with nothing typed no longer offers "Print the receipt".
+
+### 2026-12-26 · Silly Lab: Mixtape: your last chat on this map plays along (#941)
+- New in Settings → Experimental: a cassette of your last match on this map. What you or your crew typed back then comes up at the same second of this match.
+- It says when the next line comes, and in the queue what is on tape for next time.
+
+### 2026-12-26 · Silly Lab: a star map of all your matches (#944)
+- New in Settings → Experimental: every match you played is a star. The map you play now joins its stars into a constellation with its own silly name.
+
+### 2026-12-26 · Silly Lab: your ghost learned to talk from your own yaps (#939)
+- New in Settings → Experimental: your ghost mixes your newest yaps into one new thing per match. With your OpenRouter key an AI writes it.
+
+### 2026-12-26 · The newest hero is known (#891)
+- Hudson is in the hero list now, so callouts with that name are recognized and a misread name is put right.
+
+### 2026-12-26 · A quicker first look at who's who (#943)
+- After a start, the first familiar face, profile or Yappers list comes up much faster when you've met a lot of people.
+
+### 2026-12-26 · Yappers opens right away, however many you've met (#942)
+- The list shows the first 100 people and a button for 100 more. Search, filters and sorting still look at everyone.
+
+### 2026-12-26 · A name in the chat opens the right player (#855)
+- When a line turns out to be somebody else's, a click on its name opens the menu of the player it belongs to now, in Live and in a match's transcript.
+
+### 2026-12-26 · Silly Lab: sleepy tiles (#935)
+- Experimental tiles with nothing to say right now lie down: one thin row below the others, so what matters is on top.
+- They get up again the moment something happens.
+
+### 2026-12-25 · The private-names check knows one more common word (#900)
+- Behind the scenes: the check that keeps player names out of the public code no longer trips over a common word.
+
+### 2026-12-25 · IOU goblin: keeps the promises you typed (#930)
+- A small, serious goblin holds up a promise you typed, like "next time i play mercy", until the match is over. When somebody who chatted in that match writes again, he holds it up again. "Done" or "Not a promise" sends it away for good. Switch it on in Settings → Experimental.
+
+### 2026-12-25 · Tea timer: how long the queue usually takes (#931)
+- New in Settings → Experimental: in the queue a cup of tea says "usually about 3 min · enough for 1 tea". It is the middle one of your own last 20 waits in this queue. Under 5 waits it says that it doesn't know yet.
+
+### 2026-12-25 · Sourdough: a jar that rises every evening (#915)
+- New in Settings → Experimental: a sourdough jar rises one line every evening you play and never shrinks. Its bubbles are words you typed tonight.
+- After 10 evenings it is a loaf with a face on your shelf, and a new jar starts.
+
+### 2026-12-25 · The egg: cracks once a minute (#914)
+- New in Settings → Experimental: every match gets an egg, with a new crack every minute. When the match is over a tiny pixel guy hatches, and this evening's guys sit in the nest.
+
+### 2026-12-25 · PSST plate: somebody wrote your name (#903)
+- New in Settings → Experimental: when somebody writes your name, a tile turns orange and says YOU! until you type or 60 s are over.
+- Nobody calls? Then it shows the newest question nobody has answered yet.
+
+### 2026-12-25 · Haunted shell: your old lines whisper (#910)
+- New in Settings → Experimental: a hermit crab with one shell per map. It counts your visits and whispers something you typed on this map before, with a Copy button.
+
+### 2026-12-25 · Prophecy: something you typed becomes an ancient scroll (#913)
+- In the queue one of your or your crew's own lines turns into scripture: "omw" becomes "and lo, they were upon the way". With a copy button. Switch it on in Settings → Experimental.
+- With an OpenRouter key the AI writes the scroll and gets only that one line. Without a key the house oracle does it.
+
+### 2026-12-25 · Barcode snail: a match clock with the chat on her trail (#909)
+- A snail crosses the tile in 15 minutes, with a stripe on her trail for every yap. Between matches she shows how long you wait. Switch it on in Settings → Experimental.
+
+### 2026-12-25 · Pocket phrasebook: three tiny phrases in their language (#908)
+- Somebody writes Spanish, French, Portuguese, Italian, Polish, Dutch, German or Turkish: you get 3 short phrases to type back, each with what it means. Never for a language you read. Switch it on in Settings → Experimental.
+
+### 2026-12-25 · Slug diary: one diary page per match (#912)
+- A slug writes one silly diary page about each match, ready in the queue. Flip back through tonight's pages and copy the best one. Switch it on in Settings → Experimental.
+- With an OpenRouter key the AI writes it from the map, mode, length and up to 5 of your and your crew's own lines, never from the result. Without a key the slug writes her own.
+
+### 2026-12-25 · Goodbye bouquet: a gg to copy (#911)
+- New in Settings → Experimental: when the match is over you get one gg line with a Copy button. It says bye to people you gave Bestie or Fun, if they wrote in this match.
+- With your OpenRouter key an AI writes the line. It gets the map and your own old gg lines, never a name.
+
+### 2026-12-25 · Lamp moths: every yap is a moth round the lamp (#906)
+- Every new yap lands as a moth in its chat colour and leaves after 60 s. A dark lamp means you missed nothing. Switch it on in Settings → Experimental.
+
+### 2026-12-25 · Hero bento: who pinged what (#905)
+- New in Settings → Experimental: a lunch box with the last 3 heroes heard in chat, what they pinged, how often and how long ago.
+- Somebody swapped? It shows "Genji → Sombra".
+
+### 2026-12-25 · Goldfish: one giant sign with the last thing the chat said to do (#904)
+- A goldfish holds up the last important word from chat: SWAP?, GROUP UP, PUSH, WAIT, HEAL?, GG or GLHF. It sinks after 30 s. Switch it on in Settings → Experimental.
+
+### 2026-12-25 · Sticky paw: your own note comes back (#907)
+- New in Settings → Experimental: in the queue you give a paw a note, like WATER or your own words. When the next match is over it holds the note up until you press Done.
+
+### 2026-12-25 · Silly Lab: a card for experiments (#902)
+- Settings has a new card, Experimental: small silly things for the right side of Live, each with its own switch. All of them are off until you switch them on.
+- "Surprise me" switches on 3 of them, "All off" ends the party.
+
+### 2026-12-25 · The window opens on a busy PC too (#896)
+- YapTracker's window now starts at normal priority and only steps back for the game once its page is up. Before, it started behind everything else, and on a PC at full load it could take minutes to appear.
+
 ### 2026-12-25 · A kaomoji the AI reads right is kept (#893)
 - When AI correction reads a kaomoji with letters or shapes the chat reader doesn't know, like `つ` or a table flip, that reading is now taken. Before, it was thrown away and the line kept digits and stray letters in their place.
 

@@ -123,3 +123,43 @@ def test_a_better_reading_after_a_merge_gets_the_player_it_went_to(store):
 
 def test_a_name_nobody_could_read_is_no_player(store):
     assert PlayerMatcher(store).link("?", 100.0) is None and players(store) == []  # (#686)
+
+
+def test_one_player_is_the_same_row_as_in_the_list(store):
+    """#960: player() reads one player only; every kind of them must match players()."""
+    ids = {n: store.add_player(n, 100.0) for n in (
+        "NoodleBonk", "SirPeelsALot", "Bapricot", "gremlin.exe", "mossyfox", "Bo", "Lurker",
+        "\u00c4pfelchen", "tortillaTank")}  # fmt: skip
+    session = store.start_session(100.0)
+    one, two, three = (store.start_match(session, 100.0 * n, "heroselect") for n in (1, 2, 3))
+
+    def say(who, match, ts, text="gg", **more):
+        return store.add_message(ts=ts, channel=more.pop("channel", "match"), text=text,
+                                 speaker_raw=who, match_id=match, player_id=ids.get(who),
+                                 **more)  # fmt: skip
+
+    for match in (one, one, two, None):  # None: said outside a match
+        say("NoodleBonk", match, 150.0)
+    store.add_alias(ids["NoodleBonk"], "NoodleBonkl")
+    store.set_verdict(ids["NoodleBonk"], "friend")
+    store.set_notes(ids["NoodleBonk"], "brings snacks")
+    say("SirPeelsALot", one, 160.0, role="crew")
+    say("Bapricot", two, 210.0, hero="Ana", text="Group up!")  # callouts only
+    say("gremlin.exe", two, 220.0, flagged="overwatch")
+    store.set_flag(say("gremlin.exe", two, 221.0), "manual")
+    store.delete_message(say("mossyfox", two, 230.0), 231.0)  # nothing left of them
+    # hero switches count as met (#573): in a new match, by an alias, never having written
+    for who in ("NoodleBonkl", "Lurker", "Stranger"):
+        say(None, three, 310.0, f"{who} switched to Ashe (was Mercy).", channel="system")
+    say(None, one, 90.0, "\u00c4pfelchen switched to Mei (was Ana).", channel="system")
+    say("tortillaTank", three, 320.0)
+    store.merge_players(ids["tortillaTank"], ids["Bo"])
+
+    everyone = store.players()
+    assert len(everyone) == len(ids) - 1
+    assert [store.player(p.id) for p in everyone] == everyone
+    assert store.player(ids["tortillaTank"]) is None  # merged away
+    assert store.player(0) is None and store.player(9999) is None
+    noodle, lurker = store.player(ids["NoodleBonk"]), store.player(ids["Lurker"])
+    assert (noodle.matches, noodle.yaps, noodle.last_seen) == (3, 4, 310.0)
+    assert (lurker.matches, lurker.yaps) == (1, 0)
