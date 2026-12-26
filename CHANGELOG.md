@@ -4,6 +4,13 @@ What changed in YapTracker, newest first, in plain words. Every merge is a pre-r
 
 ## v1.4: on the way to v1.4.0
 
+### 2026-12-26 · Silly Lab: the slug keeps her whole diary (#969)
+- The slug no longer throws away older evenings' pages when a new evening starts. The tile still shows tonight's.
+
+### 2026-12-26 · A slow window on a busy PC is said as such (#898)
+- When the window takes long to open because the PC is very busy, a message now says so: "YapTracker is recording. Its window is slow to open because your PC is very busy. It should appear on its own." It closes by itself once the window is there.
+- Behind the scenes: the window closing when YapTracker quits for an update is no longer logged as an error.
+
 ### 2026-12-26 · A slow window is left to open (#897)
 - A window that is slow to open but still working is no longer ended and started from zero after a minute, and opening YapTracker again doesn't end it either. It is only tried again when its process died or is really stuck.
 - Behind the scenes: the log now has the PC's CPU load and the window process's CPU time and priority next to the free memory.
