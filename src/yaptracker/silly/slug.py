@@ -68,7 +68,7 @@ TASK = (
     "the shape 'we went to X. somebody typed Y. N minutes. i ate Z.'. Three pages to show the "
     "range, never to reuse: 'dear diary. the big one typed \"is the bridge supposed to do "
     'that". i checked. the bridge is the table leg. it does nothing. i stayed 9 minutes to be '
-    "sure.' and 'dear diary. a loud one typed \"who put a boat here\" and nobody owned up, so "
+    "sure.' and 'dear diary. a loud one typed \"who put a boat here\" and nobody answered, so "
     "it was me. i put the boat there. i ate a crumb about it.' and 'dear diary. tonight was a "
     'tower. somebody far away typed "brb cat on keyboard". i have met the cat. i hid in a '
     "shoe and ate the lace.' Every line of the data starts with who typed it, and <who> is "
