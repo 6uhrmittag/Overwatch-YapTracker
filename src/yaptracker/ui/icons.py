@@ -1,7 +1,7 @@
 """Inline SVG icons, copied from docs/ui/mockup. No emoji anywhere in the UI."""
 
 LOGO = (
-    '<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#12151c" '
+    '<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="var(--yt-on-accent)" '
     'stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'
     '<path d="M4 5h16v11H9l-5 4z"/><path d="M9 9l3 3 3-3"/><path d="M12 12v2"/></svg>'
 )
