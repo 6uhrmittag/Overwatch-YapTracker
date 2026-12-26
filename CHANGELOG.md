@@ -4,6 +4,11 @@ What changed in YapTracker, newest first, in plain words. Every merge is a pre-r
 
 ## v1.4: on the way to v1.4.0
 
+### 2026-12-26 · Silly Lab: the slug reads the whole chat (#972)
+- The slug's diary pages now quote the match's real chat: "a loud one typed WAHOOOO and the big one typed not again". Strangers get slug nicknames, never their names.
+- With an OpenRouter key, Slug diary now also sends up to 3 typed lines of other players per match to the AI, without names. If you'd rather not, switch Slug diary off. Without a key nothing leaves your PC, and the slug quotes the chat by herself.
+- Lines about winning, losing or how somebody played never make it into the diary.
+
 ### 2026-12-26 · Silly Lab: the slug's diary gets its own tab (#970)
 - With Slug diary switched on, the menu has a new book: every page the slug ever wrote, newest evening first, each with its map, time and a Copy button.
 - Switch the slug off and the tab is gone again, without a restart.
