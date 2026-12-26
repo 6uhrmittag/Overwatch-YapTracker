@@ -11,6 +11,7 @@ tile shows tonight's."""
 import random
 import re
 import time
+from dataclasses import replace
 
 from nicegui import ui
 
@@ -39,20 +40,26 @@ TOUCHY = re.compile(
     r"m\u00fcll|dumm\w*|nutzlos|melden)\b",
     re.IGNORECASE,
 )
-RESULT = re.compile(r"\b(won|win|wins|lost|lose|loses|victory|defeat)\b|other \d", re.IGNORECASE)
+RESULT = re.compile(
+    r"\b(won|win|wins|lost|lose|loses|victory|defeat)\b|(other|stranger) \d", re.IGNORECASE
+)
+# Who typed a line, as the page says it (#979): the AI mixed them up when it had to translate
+WRITERS = {"you": "the big one", "crew": "the other big one"}
 TASK = (
     "You are a slug under a table and write tonight's page of your diary, about a video game "
-    "match you do not understand. The page is one short line, all lowercase, at most 160 "
+    "match you do not understand. The page is one short line, all lowercase, at most 150 "
     "characters, so the place gets only a few words. It reads like these two: 'dear diary. we "
     'went to a bridge. a loud one typed WAHOO and the big one typed "not again". 9 minutes, or '
     "one leaf. i ate the leaf.' and 'dear diary. today was a tower, too many stairs. somebody "
     'far away typed "who took my boots". 14 minutes, i moved a bit. i licked the wall.\' Same '
     "length and same order, but your own silly words: the place, one or two typed lines, the "
     "minutes in slug terms, and always last what you ate. Quote typed lines word for word from "
-    "the data (a short one, or a short part of one) and never make one up. A line after 'you:' "
-    "was typed by 'the big one' and a line after 'crew:' by 'the other big one'. 'other 1', "
-    "'other 2' and so on are strangers: you don't know them, so call each something a slug "
-    "would, like 'a loud one', 'a tall one', 'somebody far away', and never 'other 1'. Skip any "
+    "the data (a short one, or a short part of one) and never make one up. Every line of the "
+    "data starts with who typed it. 'the big one' and 'the other big one' are the two you live "
+    "with: call them exactly that, and never anything else, also when you quote the same one "
+    "twice. 'stranger 1', 'stranger 2' and so "
+    "on are strangers: call each something a slug would, like 'a loud one', 'a tall one', "
+    "'somebody far away', never 'stranger 1', and never call a stranger big. Skip any "
     "line that is rude, about winning or losing, or about how somebody played: quote another "
     "one, or none. You never type. People are 'they', never he or she. Never say that anybody "
     "yelled, laughed, was ignored, or was sad or happy, and never say how the match went. "
@@ -150,14 +157,18 @@ def write(lab) -> dict:
     status, match = lab.status, lab.match_id
     begun, end = status.started_at, status.ended_at
     minutes = max(0, round((end - begun) / 60)) if begun and end else 0
-    lines = lab.chat_lines(match, fits=calm)
+    lines = [replace(line, who=WRITERS.get(line.who, line.who.replace("other", "stranger")))
+             for line in lab.chat_lines(match, fits=calm)]  # fmt: skip
     facts = {"map": status.map_name, "mode": status.mode, "minutes": minutes or None}
     asked = bool(lines) and lab.ai.ask(job(match), TASK, facts, lines, demo_answer=DEMO)
     text = house(match, status.map_name, minutes,
                  [line.text for line in lines if isinstance(line, OwnLine)],
                  [line.text for line in lines if isinstance(line, OtherLine)])  # fmt: skip
-    return {"match": match, "day": days.day_of(lab.now), "at": lab.now, "text": text,
+    page = {"match": match, "day": days.day_of(lab.now), "at": lab.now, "text": text,
             "asked": asked}  # fmt: skip
+    if asked:  # until the answer is in: who typed what, to put the page right (`credit`)
+        page["said"] = [[line.who, line.text] for line in lines]
+    return page
 
 
 def job(match: int) -> str:
@@ -166,11 +177,36 @@ def job(match: int) -> str:
 
 def tidy(answer: str) -> str:
     """The answer on one line; "" when it isn't fit to show, so the house page stays: far
-    too long, with a he or she, with the result in it, or with a stranger called "other 1"."""
+    too long, with a he or she, with the result in it, or with a stranger called "stranger 1"."""
     text = " ".join(answer.split())
     hers = re.sub(r'"[^"]*"', '""', text)  # her own words: a quoted line may say "he"
     unfit = len(text) > HOPELESS or GENDERED.search(hers) or RESULT.search(hers)
     return "" if unfit else shorten(text)
+
+
+QUOTED = re.compile(
+    r"\b(?P<who>the other big one|the big one|(?:a|an|some\w*)(?: [a-z]+){0,3}) typed "
+    r'"(?P<line>[^"]+)"'
+)
+
+
+def credit(page: str, said: list) -> str:
+    """The page with the right writer in front of every quoted line: the AI likes to give your
+    second line to a stranger it made up. A line of yours or your crew's gets its writer's name,
+    and a stranger who was called big becomes a loud one."""
+
+    def right(found: re.Match) -> str:
+        line = found["line"].casefold().strip(" .!?,")
+        who = next((w for w, text in said if line and line in str(text).casefold()), None)
+        if who in WRITERS.values():
+            return f'{who} typed "{found["line"]}"'
+        if who is not None and "big one" in found["who"]:
+            return f'a loud one typed "{found["line"]}"'
+        return found[0]
+
+    fair = QUOTED.sub(right, page)
+    twice = r'(the (?:other )?big one) typed ("[^"]+") and \1 typed '
+    return re.sub(twice, r"\1 typed \2 and then ", fair)
 
 
 def ending(text: str) -> tuple[str, str]:
@@ -231,11 +267,8 @@ def build(lab):
         changed = False
         for p in pages:
             if p.get("asked") and (answer := lab.ai.answer(job(p["match"]))) is not None:
-                p["text"], p["asked"], changed = (
-                    tidy(answer) or p["text"],
-                    False,
-                    True,
-                )
+                fit = credit(tidy(answer), p.pop("said", []))
+                p["text"], p["asked"], changed = fit or p["text"], False, True
         missing = all(p["match"] != lab.match_id for p in pages)
         if missing and settled(lab):
             book.append(write(lab))
