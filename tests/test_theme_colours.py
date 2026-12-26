@@ -20,20 +20,32 @@ EXCEPTIONS = {
     "yapped.css": "YAPPED looks the same under every theme",
     "yapped.js": "YAPPED's confetti",
 }
-YAPPED_BANNER = ".yt-yapped-ready"  # its rules in theme.css: YAPPED's own look, on Live
+# YAPPED's banner on Live: its own look, these three rules of theme.css and no other
+YAPPED_BANNER = (".yt-yapped-ready {", ".yt-yapped-ready-title {", ".yt-yapped-ready .yt-hint {")
+ROOT_BLOCKS = (":root, .yt-pinned {", ":root {")  # where the variables are defined
 
 HEX = r"(?<![&\w])#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{3,4})(?![\w-])"
-FUNCTION = r"\b(?:rgb|hsl)a?\("
-# "white-space", or "black" as a word in a text, is no colour
-IN_CSS = re.compile(rf"{HEX}|{FUNCTION}|(?<![\w.-])(?:white|black)(?![\w-])")
+FUNCTION = r"\b(?:(?:rgb|hsl)a?|hwb|lab|lch|oklab|oklch|color)\("
+# the colour names somebody would really type; "white-space", or a word in a text, is no colour
+NAMES = (
+    "white|black|red|green|blue|yellow|orange|purple|pink|gold|silver|gr[ae]y|brown|cyan|magenta|"
+    "lime|navy|teal|maroon|olive|aqua|fuchsia|violet|indigo|crimson|tomato|coral|salmon|khaki"
+)
+NAMED = rf"(?<![\w.-])(?:{NAMES})(?![\w-])"
+IN_CSS = re.compile(rf"{HEX}|{FUNCTION}|{NAMED}")
 _PAINT = r"(?:color|background|fill|stroke|border[a-z-]*|shadow)"
-IN_PYTHON = re.compile(rf"{HEX}|{FUNCTION}|{_PAINT}\s*[:=][^;>]*?\b(?:white|black)(?![\w-])")
+# in Python also Quasar's and Tailwind's colour classes and props: "text-white", "color=orange"
+IN_PYTHON = re.compile(
+    rf"{HEX}|{FUNCTION}|{_PAINT}\s*[:=][^;>]*?\b(?:{NAMES})(?![\w-])"
+    rf"|\b(?:text|bg|border)-(?:{NAMES})\b"
+)
 
 
 def css_colours(css: str) -> list[str]:
     """Fixed colours in a stylesheet, but for the `:root` blocks that define the variables."""
     css = re.sub(r"/\*.*?\*/", "", css, flags=re.S)
-    css = re.sub(r"^:root[^{]*\{[^}]*\}", "", css, flags=re.M)
+    for start in ROOT_BLOCKS:
+        css = re.sub(rf"^{re.escape(start)}[^}}]*\}}", "", css, flags=re.M)
     lines = [line for line in css.splitlines() if not line.strip().startswith(YAPPED_BANNER)]
     return [m.group() for line in lines for m in IN_CSS.finditer(line)]
 
@@ -87,6 +99,14 @@ def test_the_search_finds_colours_and_nothing_else():
     assert python_colours('f\'<rect x="{x}" fill="#ff9c2a"/>\'') == ["#ff9c2a"]
     assert python_colours("a.style('color: rgb(1, 2, 3)')") == ["rgb("]
     assert python_colours("a.style('background: white')") == ["background: white"]
+    assert css_colours(".a { border: 1px solid red; color: oklch(70% .2 40); }") == [
+        "red",
+        "oklch(",
+    ]
+    assert css_colours(":root.x { color: #fff; }\n.yt-yapped-ready-new { color: #fff; }") == [
+        "#fff", "#fff"]  # fmt: skip
+    assert python_colours("a.classes('text-white')") == ["text-white"]
+    assert python_colours("a.props('color=orange')") == ["color=orange"]
     assert python_colours('"""Doc (#401)."""\na = "black"  # #402\nb = "&#8592; hint (#649)"') == []
 
 
@@ -125,7 +145,7 @@ def test_every_heading_can_be_plain():
     css = re.sub(r"/\*.*?\*/", "", THEME.read_text(encoding="utf-8"), flags=re.S)
     plain = re.search(r"html\.yt-headings-plain :is\(([^)]*)\)", css).group(1).split(", ")
     display = re.findall(r"^\s*(\.[\w-]+) \{[^}]*var\(--yt-display\)", css, re.M)
-    assert sorted(plain) == sorted({s for s in display if not s.startswith(YAPPED_BANNER)})
+    assert sorted(plain) == sorted({s for s in display if not s.startswith(".yt-yapped-ready")})
 
 
 def test_the_logo_and_the_chili_take_the_themes_colours():
