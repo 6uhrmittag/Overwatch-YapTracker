@@ -16,7 +16,7 @@ or dead voice can't touch capture, reading or storing. What is spoken:
   translation is ever asked for here.
 - at most MAX_QUEUE lines wait for the voice; one that is older than MAX_AGE_S when its turn
   comes is dropped. A line that is late is worse than a line that is missing. Its turn comes
-  when the line before starts to sound: the voice makes it meanwhile (#986).
+  HAND_OVER_S before the line before ends: the voice makes it meanwhile (#986).
 - Pause and Mute cut the sound at once and forget what was waiting.
 
 The log has the delay from first seen to first sound for every line, and per match how many
@@ -42,6 +42,7 @@ POLL_S = 0.25
 SETTLE_S = 2.0  # unchanged this long: the reader is done with the line
 MAX_QUEUE = 3
 MAX_AGE_S = 10.0  # from first seen on screen to its turn
+HAND_OVER_S = 2.5  # before a line's end the next one goes to the voice: about one making time
 TRANSLATION_S = 3.0  # how long a line waits for its translation, from when it was stored
 BATCH = 50
 REMEMBER = 5000  # message ids kept: none is taken twice
@@ -101,6 +102,8 @@ class LiveVoice:
         self._waiting: OrderedDict[int, _Line] = OrderedDict()  # still changing, maybe
         self._ready: deque[_Line] = deque()  # settled, waiting for the voice
         self._job: tuple[int, _Line, float] | None = None  # the line the voice has now
+        self._ends: float | None = None  # when that line's sound is over, once it sounds
+        self._sounding: int | None = None  # the line counted as spoken last
         self._last_ts: float | None = None  # its time: the same id can be another line later
         self._taken: OrderedDict[int, float] = OrderedDict()  # id -> time: none is taken twice
         self._recent: deque[tuple[int, str, float]] = deque()  # (speaker, text, when) just said
@@ -291,10 +294,19 @@ class LiveVoice:
 
     def _next(self, store) -> None:
         if self._job is not None:
-            if self._clock() - self._job[2] < LOST_S:
+            if self._ends is not None:
+                # It sounds. The next line goes over one making time before its end and not
+                # sooner: what is handed over can't be called back, and until then a line can
+                # still get too old, be flagged or be put right.
+                if self._clock() < self._ends - HAND_OVER_S:
+                    return
+                self._job = None
+            elif self._clock() - self._job[2] < LOST_S:
                 return
-            log.warning("voice: no word about line %d for %.0f s: going on", self._job[0], LOST_S)
-            self._job = None
+            else:
+                log.warning("voice: no word about line %d for %.0f s: going on",
+                            self._job[0], LOST_S)  # fmt: skip
+                self._job = None
         while self._ready:
             line = self._ready.popleft()
             if self._now() - line.seen > MAX_AGE_S:
@@ -329,7 +341,7 @@ class LiveVoice:
                 self._counts["no voice"] += 1
                 continue
             self._last_speaker = key
-            self._job = (job, line, self._clock())
+            self._job, self._ends = (job, line, self._clock()), None
             return
 
     def _hush(self, why: str) -> None:
@@ -345,11 +357,16 @@ class LiveVoice:
 
     def _event(self, kind: str, *details) -> None:
         with self._lock:
+            if kind == "skipped" and details and details[0] == self._sounding:
+                self._sounding = None  # it began and then the sound failed: nobody heard it
+                self._counts["spoken"] -= 1
+                self._counts["cut"] += 1
             if self._job is None or not details or details[0] != self._job[0]:
                 return
             job, line, sent = self._job
             if kind == "playing":
-                self._job = None  # the next line may be made while this one sounds (#986)
+                self._sounding = job
+                self._ends = self._clock() + details[4]  # how long it sounds (#986)
                 delay = self._now() - line.seen
                 self._delays.append(delay)
                 self._counts["spoken"] += 1

@@ -328,23 +328,32 @@ def test_a_picked_voice_is_kept_in_the_database_and_follows_a_merge(tmp_path):
         store.close()
 
 
-def test_the_next_line_goes_to_the_voice_when_this_one_starts_to_sound(rig):
-    """#986: it is made meanwhile; only one more, the rest waits here and may still be dropped."""
-    for fruit in FRUITS[:3]:
-        rig.line(f"I like {fruit}")
+def test_the_next_line_goes_to_the_voice_shortly_before_this_one_ends(rig):
+    """#986: it is made meanwhile, but not sooner: until then it can still be flagged, get too
+    old or be put right (the review's finding)."""
+    rig.line("a long line that sounds for six seconds")
     rig.wait(2.5)
-    assert rig.texts() == ["I like apples"]
-    rig.wait(1)
-    assert rig.texts() == ["I like apples"]  # not before the voice says it sounds
-    rig.voice.tell("playing", 1, 0.0, 1.8, 1.8, 2.3)
-    rig.wait(0.25)
-    assert rig.texts() == ["I like apples", "I like bananas"]
-    rig.wait(1)
-    assert rig.texts() == ["I like apples", "I like bananas"]  # 3 waits for 2 to sound
+    rig.voice.tell("playing", 1, 0.0, 1.8, 1.8, 6.0)
+    flagged = rig.line("I like apples", who="Lena")
+    rig.line("I like bananas", who="Lena")
+    rig.wait(2.5)
+    assert len(rig.voice.said) == 1  # both settled, 3.5 s of sound left: not yet
+    rig.store.set_flag(flagged, "manual")
+    rig.wait(1.25)  # 2.25 s left
+    assert rig.texts() == ["a long line that sounds for six seconds", "I like bananas"]
+    rig.wait(5)
+    assert len(rig.voice.said) == 2  # one at a time: bananas hasn't begun to sound
     rig.voice.tell("done", 1, True, 300.0, 1.0)
-    rig.voice.tell("playing", 2, 0.0, 1.8, 1.8, 2.3)
-    rig.wait(0.25)
-    assert rig.texts()[-1] == "I like cherries"
+
+
+def test_a_line_whose_sound_failed_is_not_counted_as_spoken(rig):
+    rig.line("the sound device goes away")
+    rig.wait(2.5)
+    rig.voice.tell("playing", 1, 0.0, 1.8, 1.8, 1.0)
+    rig.line("I like apples", who="Lena")
+    rig.wait(2.5)  # the next line is with the voice by now
+    rig.voice.tell("skipped", 1, "no sound: OSError: gone")
+    assert rig.live._counts["spoken"] == 0 and rig.live._counts["cut"] == 1
 
 
 def test_the_hidden_steps_setting_takes_only_what_was_measured():
