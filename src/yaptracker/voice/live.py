@@ -117,6 +117,8 @@ class LiveVoice:
                 self.step()
             except Exception:  # never takes the app down; tried again in a moment
                 log.exception("voice: looking at new lines failed")
+        with self._lock:
+            self._summary()  # the evening's last match
 
     # One look ------------------------------------------------------------------------------
 
