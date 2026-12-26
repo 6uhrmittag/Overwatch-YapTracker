@@ -49,9 +49,14 @@ def _no_children() -> float:
 children: Callable[[], float] = _no_children
 
 
+# ...and in processes that aren't the reader's: the voice that reads chat aloud (#982). In the
+# whole app's numbers, never in the reader's.
+others: Callable[[], float] = _no_children
+
+
 def app_cpu() -> float:
-    """CPU seconds of the whole app: this process and its OCR child."""
-    return time.process_time() + children()
+    """CPU seconds of the whole app: this process, its OCR child and the voice's."""
+    return time.process_time() + children() + others()
 
 
 class CpuParts:

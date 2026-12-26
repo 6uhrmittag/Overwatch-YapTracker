@@ -1,0 +1,401 @@
+"""Read chat aloud (#982), step 1: the voice's download, its own process and the service that
+keeps them in step. No real model and no loudspeaker here: a fake engine, the silent player, and
+a local server for the download. The process is spawned, as on Windows."""
+
+import hashlib
+import io
+import os
+import tarfile
+import threading
+import time
+import wave
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+import numpy as np
+import pytest
+
+from yaptracker import config
+from yaptracker.update_download import CDN
+from yaptracker.voice import model
+from yaptracker.voice.child import VoiceChild
+from yaptracker.voice.engine import LOUDEST, wav
+from yaptracker.voice.model import FILES, NAME, URL, VoiceModel
+from yaptracker.voice.model import allowed as real_allowed  # before conftest swaps it
+from yaptracker.voice.service import BROKEN, GAVE_UP, TRY_IT, ReadAloud
+from yaptracker.voice.sound import Silent
+
+WAIT_S = 60  # generous: CI runners are loaded
+
+
+def wait_for(done, what: str):
+    end = time.monotonic() + WAIT_S
+    while time.monotonic() < end:
+        found = done()
+        if found:
+            return found
+        time.sleep(0.01)
+    raise AssertionError(f"never happened: {what}")
+
+
+# The download ------------------------------------------------------------------------------
+
+
+def test_only_the_voices_own_url_and_githubs_cdn():
+    assert not model.allowed(URL)  # conftest's stand-in: refuses everything
+    assert real_allowed(URL)
+    assert not real_allowed(URL.replace("https:", "http:"))
+    assert not real_allowed(URL + "?x=1") and not real_allowed(URL.replace(NAME, "other"))
+    assert not real_allowed("https://github.com/k2-fsa/sherpa-onnx/releases/download/x/y.tar.bz2")
+    assert not real_allowed(f"https://{CDN[0]}/file")  # the CDN only as a redirect's target
+    assert real_allowed(f"https://{CDN[0]}/signed?x=1", True)
+    assert not real_allowed("https://example.com/voice.tar.bz2", True)
+    assert not real_allowed(f"http://{CDN[1]}/signed", True)
+
+
+def archive(names=FILES + ("LICENSE", "README.md"), extra=()) -> bytes:
+    out = io.BytesIO()
+    with tarfile.open(fileobj=out, mode="w:bz2") as tar:
+        for name in names:
+            data = f"this is {name}".encode()
+            info = tarfile.TarInfo(f"{NAME}/{name}")
+            info.size = len(data)
+            tar.addfile(info, io.BytesIO(data))
+        for info, data in extra:
+            tar.addfile(info, io.BytesIO(data) if data is not None else None)
+    return out.getvalue()
+
+
+def test_unpacking_takes_only_the_files_it_knows(tmp_path):
+    outside = tarfile.TarInfo("../../outside.txt")
+    outside.size = 3
+    link = tarfile.TarInfo(f"{NAME}/voice.bin.lnk")
+    link.type, link.linkname = tarfile.SYMTYPE, "/etc/passwd"
+    packed = tmp_path / "voice.tar.bz2"
+    packed.write_bytes(archive(extra=[(outside, b"bad"), (link, None)]))
+    target = tmp_path / "voice" / "supertonic-3"
+    model.unpack(packed, target)
+    assert sorted(p.name for p in target.iterdir()) == sorted(FILES + ("LICENSE",))
+    assert (target / "tts.json").read_text() == "this is tts.json"
+    assert [p.name for p in target.parent.iterdir()] == ["supertonic-3"]  # no folder left over
+    assert not (tmp_path / "outside.txt").exists() and model.installed(target)
+
+
+def test_an_archive_with_a_file_missing_leaves_nothing(tmp_path):
+    packed = tmp_path / "voice.tar.bz2"
+    packed.write_bytes(archive(names=FILES[:-1]))
+    target = tmp_path / "voice" / "supertonic-3"
+    with pytest.raises(tarfile.TarError, match="missing"):
+        model.unpack(packed, target)
+    assert list(target.parent.iterdir()) == [] and not model.installed(target)
+
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+    def do_GET(self):
+        self.server.asked.append(self.path)
+        self.send_response(200)
+        self.send_header("Content-Length", str(len(self.server.data)))
+        self.end_headers()
+        self.wfile.write(self.server.data)
+
+
+@pytest.fixture
+def server():
+    s = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    s.daemon_threads = True
+    s.data, s.asked = archive(), []
+    s.url = f"http://127.0.0.1:{s.server_address[1]}/voice.tar.bz2"
+    threading.Thread(target=s.serve_forever, daemon=True).start()
+    yield s
+    s.shutdown()
+    s.server_close()
+
+
+def a_model(server, tmp_path, sha256=None, **options) -> VoiceModel:
+    digest = hashlib.sha256(server.data).hexdigest() if sha256 is None else sha256
+    return VoiceModel(lambda: tmp_path / "voice", server.url, len(server.data), digest,
+                      allow=lambda url, redirect=False: True, **options)  # fmt: skip
+
+
+def test_the_voice_is_downloaded_checked_unpacked_and_deleted_again(server, tmp_path):
+    changed = []
+    voice = a_model(server, tmp_path)
+    voice.on_change = lambda: changed.append(voice.state)
+    assert voice.state == "missing" and not server.asked  # nothing before the click
+    voice.begin()
+    assert voice.wait(WAIT_S) and voice.state == "ready" and voice.problem is None
+    assert changed == ["ready"]
+    assert [p.name for p in (tmp_path / "voice").iterdir()] == ["supertonic-3"]  # no archive left
+    assert model.size_on_disk(voice.path) > 0
+    assert voice.delete() and voice.state == "missing" and not voice.path.exists()
+    assert changed == ["ready", "missing"]
+
+
+def test_a_file_with_another_hash_is_never_unpacked(server, tmp_path):
+    voice = a_model(server, tmp_path, sha256="0" * 64)
+    voice.begin()
+    assert voice.wait(WAIT_S) and voice.state == "missing"
+    assert voice.problem == "The download failed: the file isn't the one GitHub lists."
+    assert list((tmp_path / "voice").iterdir()) == []
+
+
+def test_tests_never_reach_github(tmp_path):
+    voice = VoiceModel(lambda: tmp_path / "voice")  # the real URL, as the app makes it
+    voice.begin()
+    assert voice.wait(WAIT_S) and voice.state == "missing"
+    assert voice.problem == "The download failed: the download isn't on GitHub."
+
+
+# The sound ---------------------------------------------------------------------------------
+
+
+def samples(sound: bytes) -> tuple[np.ndarray, int]:
+    with wave.open(io.BytesIO(sound)) as file:
+        return np.frombuffer(file.readframes(file.getnframes()), "<i2"), file.getframerate()
+
+
+def test_every_line_is_as_loud_and_the_volume_is_in_the_samples():
+    quiet = np.sin(np.linspace(0, 60, 4410)).astype(np.float32) * 0.2
+    full, rate = samples(wav(quiet, 44100, 1.0))
+    assert rate == 44100 and len(full) == 4410
+    assert abs(int(np.abs(full).max()) - int(LOUDEST * 32767)) <= 2
+    half, _ = samples(wav(quiet, 44100, 0.5))
+    assert abs(int(np.abs(half).max()) - int(LOUDEST * 32767 / 2)) <= 2
+    assert not samples(wav(quiet, 44100, 0.0))[0].any()
+    assert not samples(wav(np.zeros(100, np.float32), 44100, 1.0))[0].any()  # silence stays
+
+
+# The process -------------------------------------------------------------------------------
+
+
+class FakeEngine:
+    rate = 8000
+
+    def say(self, text, lang="en", voice=0, speed=1.1, steps=8, seed=0):
+        if text == "die":
+            os._exit(3)
+        if text == "fail":
+            raise ValueError("bad text")
+        seconds = 30.0 if text == "long" else 0.0 if text == "..." else 0.05
+        return np.full(int(seconds * self.rate), 0.5, np.float32)
+
+
+def make_engine(folder):  # module level: the spawned child imports it by name
+    if "broken" in str(folder):
+        raise FileNotFoundError("voice.bin")
+    return FakeEngine()
+
+
+def make_player():
+    return Silent(seconds=30.0)
+
+
+class Heard:
+    def __init__(self):
+        self.events, self.gone = [], []
+
+    def __call__(self, *event):
+        self.events.append(event)
+
+    def kinds(self, job=None):
+        return [e[0] for e in self.events if job is None or (len(e) > 1 and e[1] == job)]
+
+
+@pytest.fixture
+def heard():
+    return Heard()
+
+
+@pytest.fixture
+def child(tmp_path, heard):
+    child = VoiceChild(tmp_path / "voice", heard, heard.gone.append, make_engine, make_player)
+    child.start()
+    yield child
+    child.stop()
+
+
+def say(child, text):
+    return child.say(text, "en", 0, 1.1, 0.8, 8)
+
+
+def test_a_line_is_made_and_played_in_another_process(child, heard):
+    job = say(child, "gg")
+    wait_for(lambda: "done" in heard.kinds(job), "the line was spoken")
+    assert heard.events[0][0] == "ready" and child.pid not in (None, os.getpid())
+    playing = next(e for e in heard.events if e[0] == "playing")
+    assert playing[1] == job and playing[5] == pytest.approx(0.05)  # seconds of sound
+    assert heard.events[-1][:3] == ("done", job, True)
+    assert child.cpu_s > 0 and child.alive and heard.gone == []
+
+
+def test_hush_cuts_the_line_at_once_and_forgets_the_ones_waiting(child, heard):
+    long, next_one, third = say(child, "long"), say(child, "gg"), say(child, "gg")
+    wait_for(lambda: "playing" in heard.kinds(long), "the long line sounds")
+    started = time.monotonic()
+    child.hush()
+    wait_for(lambda: "skipped" in heard.kinds(third), "the waiting lines are dropped")
+    assert time.monotonic() - started < 20  # not the 30 s the line lasts
+    assert ("done", long, False) in [e[:3] for e in heard.events]
+    assert heard.kinds(next_one) == ["skipped"] and "playing" not in heard.kinds(third)
+    after = say(child, "gg")  # and the voice goes on with what comes after
+    wait_for(lambda: "done" in heard.kinds(after), "a line after the hush")
+
+
+def test_nothing_to_say_and_a_failed_line_are_skipped_not_fatal(child, heard):
+    empty, failed, fine = say(child, "..."), say(child, "fail"), say(child, "gg")
+    wait_for(lambda: "done" in heard.kinds(fine), "the line after them")
+    assert [e[2] for e in heard.events if e[:2] == ("skipped", empty)] == ["nothing to say"]
+    assert "ValueError" in next(e[2] for e in heard.events if e[:2] == ("skipped", failed))
+
+
+def test_a_process_that_dies_is_said_once_and_a_stopped_one_never(child, heard, tmp_path):
+    say(child, "die")
+    wait_for(lambda: heard.gone, "the parent hears that it died")
+    assert heard.gone == ["exit code 3"] and not child.alive
+    quiet = Heard()
+    second = VoiceChild(tmp_path / "voice", quiet, quiet.gone.append, make_engine, make_player)
+    second.start()
+    wait_for(lambda: quiet.kinds() == ["ready"], "the second one is up")
+    process = second._process
+    second.stop()
+    wait_for(lambda: not process.is_alive(), "the stopped process is gone")
+    time.sleep(0.2)
+    assert quiet.gone == [] and say(second, "gg") is None
+
+
+def test_stop_ends_the_process_in_the_middle_of_a_line(child, heard):
+    long = say(child, "long")
+    wait_for(lambda: "playing" in heard.kinds(long), "the long line sounds")
+    process = child._process
+    child.stop()
+    assert not process.is_alive()
+
+
+def test_a_model_that_cant_be_loaded_is_said(tmp_path, heard):
+    child = VoiceChild(tmp_path / "broken", heard, heard.gone.append, make_engine, make_player)
+    child.start()
+    try:
+        wait_for(lambda: heard.events, "an answer")
+        assert heard.events[0] == ("broken", "FileNotFoundError: voice.bin")
+    finally:
+        child.stop()
+
+
+# The service -------------------------------------------------------------------------------
+
+
+class FakeChild:
+    made: list = []
+
+    def __init__(self, folder):
+        self.folder, self.said, self.hushed, self.stopped, self.cpu_s = folder, [], 0, False, 0.0
+        self.pid, self.fail = 4711, False
+        FakeChild.made.append(self)
+
+    def start(self):
+        if FakeChild.cant_start:
+            raise OSError("CreateProcess failed")
+
+    def say(self, *line):
+        self.said.append(line)
+        return len(self.said)
+
+    def hush(self):
+        self.hushed += 1
+
+    def stop(self):
+        self.stopped = True
+
+
+@pytest.fixture
+def service(tmp_path):
+    FakeChild.made, FakeChild.cant_start = [], False
+    voice = VoiceModel(lambda: tmp_path / "voice")
+    return ReadAloud(voice, FakeChild)
+
+
+def put_voice_on_disk(service):
+    service.model.path.mkdir(parents=True)
+    for name in FILES:
+        (service.model.path / name).write_text("x")
+
+
+def test_off_means_no_process_and_on_needs_the_voice_on_disk(service):
+    service.sync()
+    assert not service.running and FakeChild.made == []  # off by default
+    service.switch(True)
+    assert config.read_aloud() and FakeChild.made == []  # on, but no voice yet
+    put_voice_on_disk(service)
+    service.model.on_change()  # as the download says when it's unpacked
+    assert service.running and len(FakeChild.made) == 1
+    assert FakeChild.made[0].folder == service.model.path
+    service.switch(False)
+    assert not service.running and FakeChild.made[0].stopped and not config.read_aloud()
+
+
+def test_a_process_that_dies_is_started_once_more_then_the_switch_goes_off(service):
+    put_voice_on_disk(service)
+    service.switch(True)
+    first = FakeChild.made[0]
+    first.on_gone("exit code 1")
+    assert service.running and len(FakeChild.made) == 2 and service.problem is None
+    first.on_gone("exit code 1")  # the old one again: nothing to do with the new one
+    assert len(FakeChild.made) == 2 and service.running
+    FakeChild.made[1].on_gone("exit code 1")
+    assert not service.running and not config.read_aloud() and service.problem == GAVE_UP
+    service.switch(True)  # the user's click: a fresh start, with one restart again
+    assert service.running and service.problem is None
+    FakeChild.made[2].on_gone("exit code 1")
+    assert service.running and len(FakeChild.made) == 4
+
+
+def test_a_voice_that_cant_load_or_start_switches_off_with_the_reason(service):
+    put_voice_on_disk(service)
+    service.switch(True)
+    FakeChild.made[0].on_event("broken", "FileNotFoundError: voice.bin")
+    assert not service.running and not config.read_aloud() and service.problem == BROKEN
+    assert FakeChild.made[0].stopped
+    FakeChild.cant_start = True
+    service.switch(True)
+    assert not service.running and not config.read_aloud() and "couldn't start" in service.problem
+
+
+def test_try_it_stops_what_sounds_and_uses_the_settings(service):
+    assert service.try_it(3) is False  # off: nothing speaks
+    put_voice_on_disk(service)
+    config.save_read_aloud_volume(40)
+    config.save_read_aloud_speed(1.3)
+    service.switch(True)
+    child = FakeChild.made[0]
+    child.on_event("ready", 1.2, 1.0)
+    assert service.ready and service.try_it(3)
+    assert child.hushed == 1 and child.said == [(TRY_IT, "en", 3, 1.3, 0.4, 8)]
+    heard = []
+    service.listeners.append(lambda *event: heard.append(event))
+    child.on_event("playing", 1, 0.0, 0.9, 0.8, 3.1)
+    child.on_event("done", 1, True, 2.0)
+    assert [e[0] for e in heard] == ["playing", "done"]
+
+
+def test_delete_ends_the_process_before_the_files_go(service):
+    put_voice_on_disk(service)
+    service.switch(True)
+    child = FakeChild.made[0]
+    assert service.delete_voice()
+    assert child.stopped and not service.running and service.model.state == "missing"
+    assert config.read_aloud()  # the switch is the user's: a new download speaks again
+
+
+def test_the_settings_keep_to_what_makes_sense():
+    assert not config.read_aloud()
+    assert config.read_aloud_voices() == (0, 1, 3, 5, 6, 8, 9)  # Marv's picks
+    config.save_read_aloud_voices({2, 9})
+    assert config.read_aloud_voices() == (2, 9)
+    config.save_read_aloud_voices(set())  # never none
+    assert config.read_aloud_voices() == (0, 1, 3, 5, 6, 8, 9)
+    assert config.read_aloud_volume() == 80 and config.read_aloud_speed() == 1.1
+    config.save_read_aloud_volume(250)
+    config.save_read_aloud_speed(7.0)
+    assert config.read_aloud_volume() == 100 and config.read_aloud_speed() == 1.1
