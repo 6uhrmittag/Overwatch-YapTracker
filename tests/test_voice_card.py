@@ -92,3 +92,43 @@ def test_the_words_for_each_state(service):
     assert state_text(service) == "The voice is waking up."
     service._child.on_event("ready", 1.0, 1.0)
     assert state_text(service) == "The voice is ready."
+
+
+async def test_whose_lines_and_say_who_is_talking(user: User, service):
+    config.save_setup_state("done")
+    await user.open("/")
+    user.find(marker="nav-settings").click()
+    await user.should_see("Read lines from")
+    assert config.read_aloud_whose() == "everybody" and not config.read_aloud_names()
+    user.find(marker="voice-whose-known").click()
+    assert config.read_aloud_whose() == "known"
+    user.find(marker="voice-names-switch").click()
+    assert config.read_aloud_names()
+
+
+class FakeLive:
+    muted = False
+
+    def mute(self, on=None):
+        self.muted = not self.muted
+        return self.muted
+
+
+async def test_mute_is_in_live_whenever_the_voice_is_on(user: User, service, monkeypatch):
+    config.save_setup_state("done")
+    live = FakeLive()
+    monkeypatch.setattr(runtime, "live_voice", live)
+    await user.open("/")
+    await user.should_see("Pause")
+
+    def hidden() -> bool:
+        return "yt-hidden" in next(iter(user.find(marker="mute-voice").elements)).classes
+
+    assert hidden()  # Read chat aloud is off: no button
+    config.save_read_aloud(True)
+    user.find(marker="mute-voice").click()  # a click also draws Live's header again
+    assert live.muted and not hidden()
+    await user.should_see("Unmute voice")
+    user.find(marker="mute-voice").click()
+    assert not live.muted
+    await user.should_see("Mute voice")

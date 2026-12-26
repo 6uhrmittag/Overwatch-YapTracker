@@ -618,9 +618,15 @@ def _read_aloud(smoke_test: bool) -> None:
 
     runtime.read_aloud = ReadAloud()
     cpu_parts.others = lambda: runtime.read_aloud.cpu_s
+    from yaptracker.voice.live import LiveVoice
+
+    runtime.live_voice = LiveVoice(runtime.read_aloud, lambda: runtime.store,
+                                   lambda: runtime.pause.paused)  # fmt: skip
     if not smoke_test:
         app.on_startup(lambda: threading.Thread(
             target=runtime.read_aloud.sync, name="voice start", daemon=True).start())  # fmt: skip
+        app.on_startup(runtime.live_voice.start)
+    app.on_shutdown(runtime.live_voice.stop)
     app.on_shutdown(runtime.read_aloud.stop)
 
 

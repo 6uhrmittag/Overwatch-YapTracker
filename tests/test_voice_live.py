@@ -1,0 +1,247 @@
+"""Live chat aloud (#984): which lines reach the voice, when, and which never do. The real
+store, a fake voice, and clocks the test moves."""
+
+import pytest
+
+from yaptracker import config
+from yaptracker.store.repo import Store
+from yaptracker.voice.cast import Cast, key_of, own_voice
+from yaptracker.voice.live import MAX_AGE_S, LiveVoice, language, speakable
+
+
+class FakeVoice:
+    def __init__(self):
+        self.running, self.listeners, self.said, self.hushed = True, [], [], 0
+
+    def say(self, text, lang, voice):
+        if not self.running:
+            return None
+        self.said.append((text, lang, voice))
+        return len(self.said)
+
+    def hush(self):
+        self.hushed += 1
+
+    def tell(self, kind, *details):
+        for listener in self.listeners:
+            listener(kind, *details)
+
+    def finish(self):
+        """The line the voice has now sounds and ends."""
+        job = len(self.said)
+        self.tell("playing", job, 0.0, 0.9, 0.8, 2.0)
+        self.tell("done", job, True, 1.0)
+
+
+class Rig:
+    def __init__(self, tmp_path):
+        self.store = Store.open(tmp_path / "yaptracker.db", tmp_path / "backups")
+        self.voice = FakeVoice()
+        self.t = 1_000_000.0  # one clock for both: wall and monotonic move together here
+        self.paused = False
+        self.live = LiveVoice(self.voice, lambda: self.store, lambda: self.paused,
+                              now=lambda: self.t, clock=lambda: self.t)  # fmt: skip
+        config.save_read_aloud(True)
+        self.live.step()  # switched on: from now on
+        session = self.store.start_session(self.t)
+        self.match = self.store.start_match(session, self.t, "heroselect")
+        self.players: dict[str, int] = {}
+
+    def line(self, text, who="Ana", ago=0.0, match="same", **more):
+        if who not in self.players:
+            self.players[who] = self.store.add_player(who, self.t)
+        more.setdefault("channel", "match")
+        more.setdefault("player_id", self.players[who])
+        return self.store.add_message(
+            ts=self.t - ago, text=text, speaker_raw=who,
+            match_id=self.match if match == "same" else match, **more,
+        )  # fmt: skip
+
+    def wait(self, seconds):
+        """Time goes by, looked at four times a second as the app does."""
+        end = self.t + seconds
+        while self.t < end:
+            self.t = min(end, self.t + 0.25)
+            self.live.step()
+
+    def texts(self):
+        return [text for text, _, _ in self.voice.said]
+
+
+@pytest.fixture
+def rig(tmp_path):
+    rig = Rig(tmp_path)
+    yield rig
+    rig.store.close()
+
+
+def test_a_new_typed_line_is_spoken_once_it_stopped_changing(rig):
+    rig.line("hello there team")
+    rig.wait(1.75)
+    assert rig.voice.said == []  # still within the 2 s
+    rig.wait(0.5)
+    assert rig.texts() == ["hello there team"]
+    rig.voice.finish()
+    rig.wait(30)
+    assert rig.texts() == ["hello there team"]  # never twice
+
+
+def test_a_line_the_reader_still_completes_waits_for_its_last_reading(rig):
+    message = rig.line("hello th")
+    rig.wait(1.5)
+    rig.store.update_message(message, channel="match", text="hello there", speaker_raw="Ana",
+                             player_id=rig.players["Ana"])  # fmt: skip
+    rig.wait(1.75)
+    assert rig.voice.said == []  # the 2 s start again with the change
+    rig.wait(0.5)
+    assert rig.texts() == ["hello there"]
+
+
+def test_what_is_never_spoken(rig):
+    rig.line("Group up with me!", hero="Ana")  # a callout
+    rig.line("Ana joined the game.", channel="system", player_id=None)
+    rig.line("my own line", who="Marv", role="me")
+    rig.line("reported words", flagged="overwatch")
+    flagged_later = rig.line("spicy in a second")
+    deleted = rig.line("gone in a second")
+    rig.line("from the after-match tidy-up", ago=MAX_AGE_S + 60)  # read late, old time
+    rig.wait(1)
+    rig.store.set_flag(flagged_later, "manual")
+    rig.store.delete_message(deleted, rig.t)
+    rig.wait(10)
+    assert rig.voice.said == []
+    rig.line("crew talk", who="Void", role="crew")  # the crew are others: spoken
+    rig.wait(3)
+    assert rig.texts() == ["crew talk"]
+
+
+def test_nothing_from_before_the_switch_and_nothing_while_it_is_off(rig):
+    config.save_read_aloud(False)
+    rig.line("said while off")
+    rig.wait(5)
+    config.save_read_aloud(True)
+    rig.wait(5)
+    assert rig.voice.said == []
+    rig.line("said while on")
+    rig.wait(3)
+    assert rig.texts() == ["said while on"]
+
+
+def test_a_chat_faster_than_the_voice_skips_the_oldest_and_late_lines_are_dropped(rig):
+    for n in range(1, 7):
+        rig.line(f"line number {n}")
+    rig.wait(2.5)  # all six settle together: only three may wait, the newest three
+    assert rig.texts() == ["line number 4"]
+    assert [line.text for line in rig.live._ready] == ["line number 5", "line number 6"]
+    rig.wait(4)
+    rig.voice.finish()
+    rig.wait(0.25)
+    assert rig.texts()[-1] == "line number 5"  # 6.75 s old: still in time
+    rig.wait(4)
+    rig.voice.finish()
+    rig.wait(0.25)
+    assert rig.texts() == ["line number 4", "line number 5"]  # 6 is older than 10 s by now
+    assert rig.live._counts["too late"] == 1 and rig.live._counts["skipped, chat too fast"] == 3
+    assert rig.live._counts["spoken"] == 2
+    rig.line("a fresh one")
+    rig.wait(2.5)
+    assert rig.texts()[-1] == "a fresh one"
+
+
+def test_mute_and_pause_cut_the_sound_and_forget_what_waited(rig):
+    rig.line("first line here")
+    rig.line("second line here")
+    rig.wait(2.5)
+    assert rig.texts() == ["first line here"] and rig.voice.hushed == 0
+    assert rig.live.mute() is True
+    assert rig.voice.hushed == 1 and not rig.live._ready
+    rig.voice.tell("done", 1, False, 1.0)  # the cut line's end
+    rig.line("typed while muted")
+    rig.wait(5)
+    assert rig.texts() == ["first line here"]
+    assert rig.live.mute() is False
+    rig.wait(5)
+    assert rig.texts() == ["first line here"]  # nothing is spoken later
+    rig.line("after the mute")
+    rig.wait(2.5)
+    assert rig.texts()[-1] == "after the mute"
+    rig.line("waiting when pause is pressed")
+    rig.wait(1)
+    rig.paused = True
+    rig.wait(0.25)
+    assert rig.voice.hushed == 2
+    rig.paused = False
+    rig.wait(5)
+    assert rig.texts()[-1] == "after the mute"
+
+
+def test_a_voice_that_never_answers_or_dies_doesnt_block_the_next_lines(rig):
+    rig.line("the voice hangs on this")
+    rig.wait(2.5)
+    rig.wait(50)  # no word from the voice
+    rig.line("the next one")
+    rig.wait(2.5)
+    assert rig.texts() == ["the voice hangs on this", "the next one"]
+    rig.voice.running = False  # its process is gone
+    rig.line("said to nobody")
+    rig.wait(5)
+    rig.voice.running = True
+    rig.wait(1)
+    rig.line("the voice is back")
+    rig.wait(2.5)
+    assert rig.texts()[-1] == "the voice is back" and "said to nobody" not in rig.texts()
+
+
+def test_only_people_i_know_and_my_crew(rig):
+    config.save_read_aloud_whose("known")
+    rig.line("who are you", who="Stranger")
+    rig.line("you again", who="Nope")
+    rig.store.set_verdict(rig.players["Nope"], "avoid")
+    rig.line("hi friends", who="Bestie")
+    rig.store.set_verdict(rig.players["Bestie"], "friend")
+    rig.line("noted player", who="Noted")
+    rig.store.set_notes(rig.players["Noted"], "the Lucio from Tuesday")
+    rig.line("crew line", who="Void", role="crew")
+    for _ in range(3):
+        rig.wait(2.5)
+        rig.voice.finish()
+    assert rig.texts() == ["hi friends", "noted player", "crew line"]
+
+
+def test_the_name_is_said_when_the_speaker_changes_and_the_language_is_kept(rig):
+    config.save_read_aloud_names(True)
+    for who, text in (("Ana", "hello there my team"), ("Ana", "push now"),
+                      ("Lena", "das ist nicht gut"), ("Lena", "lol"), ("Ana", "gg")):  # fmt: skip
+        rig.line(text, who=who)
+        rig.wait(2.5)
+        rig.voice.finish()
+    assert [(text, lang) for text, lang, _ in rig.voice.said] == [
+        ("Ana says: hello there my team", "en"),
+        ("push now", "en"),
+        ("Lena sagt: das ist nicht gut", "de"),
+        ("lol", "de"),  # unsure: her last line's language
+        ("Ana says: gg", "en"),
+    ]
+    assert rig.voice.said[0][2] == rig.voice.said[1][2] != rig.voice.said[2][2]  # two voices
+
+
+def test_language_and_text():
+    assert language("das ist nicht gut") == "de" and language("why are you like this") == "en"
+    assert language("gg") is None and language("") is None
+    assert speakable("nice \u25c7 one  \u25c7") == "nice one"
+
+
+def test_everybody_keeps_a_voice_and_a_match_shares_none_while_one_is_free():
+    ticked = (0, 1, 3, 5, 6, 8, 9)
+    assert all(own_voice(key, ticked) in ticked for key in range(200))
+    assert len({own_voice(key, ticked) for key in range(1, 40)}) == len(ticked)  # all in use
+    cast = Cast()
+    first = [cast.voice(key, ticked) for key in range(1, 8)]
+    assert sorted(first) == sorted(ticked)  # seven people, seven voices
+    assert [cast.voice(key, ticked) for key in range(1, 8)] == first  # and they keep them
+    assert cast.voice(8, ticked) == own_voice(8, ticked)  # none free: the own one, shared
+    alone = Cast()
+    assert alone.voice(5, ticked) == own_voice(5, ticked) == Cast().voice(5, ticked)
+    assert alone.voice(5, (2,)) == 2  # its voice was unticked: one of those left
+    assert key_of(None, "Ana ") == key_of(None, "ana") != key_of(None, "Lena")
+    assert key_of(7, "Ana") == 7
