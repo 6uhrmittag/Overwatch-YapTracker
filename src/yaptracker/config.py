@@ -630,6 +630,64 @@ def save_translate_chat(on: bool, path: Path | None = None) -> None:
     _save(path, data)
 
 
+READ_ALOUD_VOICES = (0, 1, 3, 5, 6, 8, 9)  # Voice 1, 2, 4, 6, 7, 9, 10: Marv's picks (#982)
+READ_ALOUD_SPEEDS = (0.9, 1.0, 1.1, 1.2, 1.3)
+
+
+def read_aloud(path: Path | None = None) -> bool:
+    """Read chat aloud (#982): a local voice reads the chat; off unless switched on."""
+    return _load(path or paths.config_file()).get("read_aloud") is True
+
+
+def save_read_aloud(on: bool, path: Path | None = None) -> None:
+    path = path or paths.config_file()
+    data = _load(path)
+    data["read_aloud"] = bool(on)
+    _save(path, data)
+
+
+def read_aloud_voices(path: Path | None = None) -> tuple[int, ...]:
+    """The voices (0-9) that are given to players; never none."""
+    saved = _load(path or paths.config_file()).get("read_aloud_voices")
+    if isinstance(saved, list):
+        voices = sorted({v for v in saved if type(v) is int and 0 <= v <= 9})
+        if voices:
+            return tuple(voices)
+    return READ_ALOUD_VOICES
+
+
+def save_read_aloud_voices(voices, path: Path | None = None) -> None:
+    path = path or paths.config_file()
+    data = _load(path)
+    data["read_aloud_voices"] = sorted(set(voices))
+    _save(path, data)
+
+
+def read_aloud_volume(path: Path | None = None) -> int:
+    """0-100, applied to the voice's samples."""
+    saved = _load(path or paths.config_file()).get("read_aloud_volume")
+    return saved if type(saved) is int and 0 <= saved <= 100 else 80
+
+
+def save_read_aloud_volume(volume: int, path: Path | None = None) -> None:
+    path = path or paths.config_file()
+    data = _load(path)
+    data["read_aloud_volume"] = max(0, min(100, int(volume)))
+    _save(path, data)
+
+
+def read_aloud_speed(path: Path | None = None) -> float:
+    saved = _load(path or paths.config_file()).get("read_aloud_speed")
+    return saved if saved in READ_ALOUD_SPEEDS and type(saved) is float else 1.1
+
+
+def save_read_aloud_speed(speed: float, path: Path | None = None) -> None:
+    path = path or paths.config_file()
+    data = _load(path)
+    data["read_aloud_speed"] = float(speed)
+    _save(path, data)
+
+
 def deepl_key(path: Path | None = None) -> str:
     """The user's own DeepL API Free key (#468): only here, never logged or sent elsewhere."""
     return str(_load(path or paths.config_file()).get("deepl_key", ""))

@@ -57,6 +57,8 @@ def setup(argv: list[str] | None = None) -> None:
         if sys.stdout is None or sys.stderr is None:  # the native window's process, see above
             # the OCR child (#563) is started the same way: its own file, not the window's
             name = "ocr-child.log" if os.environ.get("YAPTRACKER_OCR_CHILD") else "window.log"
+            if os.environ.get("YAPTRACKER_VOICE_CHILD"):  # the voice's process (#982)
+                name = "voice-child.log"
             stream = open(folder / name, "w", encoding="utf-8", buffering=1)  # noqa: SIM115 - lives as long as the process
             sys.stdout = sys.stdout or stream
             sys.stderr = sys.stderr or stream

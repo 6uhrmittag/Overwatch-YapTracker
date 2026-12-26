@@ -19,6 +19,13 @@ YapTracker itself is MIT licensed (see `LICENSE`). The Windows app bundles the c
 
 `src/yaptracker/data/words_en.txt.gz` (the normal English words, to spot slang that may need a plain version, #665) is built by `tools/make_word_list.py` from [SCOWL](http://wordlist.aspell.net/) 2020.12.07 (Kevin Atkinson and contributors): its size-50 English, American, British and Canadian lists. SCOWL's own permissive licence; its notice is kept in `src/yaptracker/data/words_en-LICENSE.txt`.
 
+## The voice for Read chat aloud
+
+Not shipped with the app: downloaded only when you click "Download the voice" in Settings → Read chat aloud (#982), from [k2-fsa/sherpa-onnx's releases](https://github.com/k2-fsa/sherpa-onnx/releases/tag/tts-models) (`sherpa-onnx-supertonic-3-tts-int8-2026-05-11.tar.bz2`), into the data folder.
+
+- **Supertonic 3** by Supertone Inc.: the code and the archive's `LICENSE` are MIT (Copyright (c) 2025 Supertone Inc.; the file is kept beside the unpacked voice).
+- **The model itself** (the `.onnx` files and the voices) is under the **OpenRAIL-M** license, see [its page](https://huggingface.co/Supertone/supertonic-3): free to use, with use restrictions (e.g. nothing harmful or deceptive with the voices). YapTracker only reads your chat to you with it.
+
 ## Main Python dependencies
 
 | Package | Used for | License |
@@ -32,7 +39,7 @@ YapTracker itself is MIT licensed (see `LICENSE`). The Windows app bundles the c
 | RapidOCR (rapidocr-onnxruntime) incl. PP-OCRv4 models from PaddleOCR | OCR | Apache-2.0 |
 | PaddleOCR PP-OCRv5 Latin recognizer (`ocr/models/`, ONNX from RapidOCR's model hub) | OCR of umlauts and accents | Apache-2.0 |
 | PaddleOCR PP-OCRv5 Latin recognizer, fine-tuned by us on Overwatch chat (`ocr/models/chat_PP-OCRv5_rec.onnx`, its dictionary `chat_dict.txt` from PaddleOCR) | The Chat-trained reading engine | Apache-2.0 (the pretrained weights and the dictionary; trained further with PaddleOCR) |
-| ONNX Runtime | Running the OCR models | MIT |
+| ONNX Runtime | Running the OCR models and the voice of Read chat aloud | MIT |
 | OpenCV (opencv-python) | Image resizing for OCR | Apache-2.0 |
 | Shapely, pyclipper, PyYAML | Used by RapidOCR | BSD-3-Clause, MIT, MIT |
 | winsdk | Windows OCR fallback | MIT |

@@ -79,3 +79,17 @@ def test_open_logs_is_windows_only(monkeypatch):
     assert not logs.folder_opens()
     monkeypatch.setattr(sys, "platform", "win32")
     assert logs.folder_opens()
+
+
+def test_the_voice_process_never_empties_the_windows_log(data, monkeypatch):
+    """#982: started like the window's process, it would open window.log for writing."""
+    data.parent.mkdir(parents=True, exist_ok=True)
+    (data.parent / "window.log").write_text("window process runs\n", encoding="utf-8")
+    monkeypatch.setattr(sys, "stdout", None)
+    monkeypatch.setattr(sys, "stderr", None)
+    monkeypatch.setenv("YAPTRACKER_VOICE_CHILD", "1")
+    logs.setup(argv=["YapTracker.exe", "--multiprocessing-fork", "parent_pid=1"])
+    print("the voice says hi")
+    sys.stdout.close()
+    assert "the voice says hi" in (data.parent / "voice-child.log").read_text(encoding="utf-8")
+    assert (data.parent / "window.log").read_text(encoding="utf-8") == "window process runs\n"
