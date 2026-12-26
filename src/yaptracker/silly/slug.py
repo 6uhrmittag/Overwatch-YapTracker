@@ -78,7 +78,7 @@ SNACKS = ("i ate a leaf.", "i ate a smaller leaf.", "i ate the corner of this pa
 
 def calm(line: str) -> bool:
     """Not about the result and not about how somebody played."""
-    return not TOUCHY.search(line)
+    return not (TOUCHY.search(line) or RESULT.search(line))
 
 
 def house(match: int, map_name: str | None, minutes: int, lines: list[str],
@@ -168,7 +168,8 @@ def tidy(answer: str) -> str:
     """The answer on one line; "" when it isn't fit to show, so the house page stays: far
     too long, with a he or she, with the result in it, or with a stranger called "other 1"."""
     text = " ".join(answer.split())
-    unfit = len(text) > HOPELESS or GENDERED.search(text) or RESULT.search(text)
+    hers = re.sub(r'"[^"]*"', '""', text)  # her own words: a quoted line may say "he"
+    unfit = len(text) > HOPELESS or GENDERED.search(hers) or RESULT.search(hers)
     return "" if unfit else shorten(text)
 
 

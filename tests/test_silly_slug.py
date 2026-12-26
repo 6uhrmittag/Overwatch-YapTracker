@@ -218,6 +218,9 @@ def test_a_page_with_the_result_or_a_label_in_it_isnt_shown():
     assert slug.tidy("dear diary. we won. i ate a leaf.") == ""
     assert slug.tidy("dear diary. other 1 typed hi. i ate a leaf.") == ""
     assert slug.tidy("dear diary. the wind was nice. i ate a leaf.") != ""
+    quoted = 'dear diary. a loud one typed "he is behind the bus". i ate a leaf.'
+    assert slug.tidy(quoted) == quoted  # a quoted line may say he
+    assert not slug.calm("who wins this") and slug.calm("he is behind the bus")
 
 
 def test_the_lines_of_a_long_match_are_spread_and_strangers_get_numbers(rig):
@@ -231,6 +234,14 @@ def test_the_lines_of_a_long_match_are_spread_and_strangers_get_numbers(rig):
         ("crew", "own line 4"), ("other 1", "stranger line 8"), ("crew", "own line 8"),
     ]  # fmt: skip
     assert all(line.who != "other 2" for line in lines)  # tortillaTank wrote, but wasn't picked
+
+
+def test_a_line_without_a_speaker_is_nobodys(rig):
+    config.save_identity([ME, " "], [DUO])  # a name that cleans to nothing
+    match = rig.start()
+    rig.store.add_message(ts=rig.lab("slug").now - 5, channel="match", text="whose line is this",
+                          speaker_raw="", match_id=match)  # fmt: skip
+    assert rig.lab("slug").chat_lines(match) == [] and rig.lab("slug").own_lines(match) == []
 
 
 def test_a_page_is_never_long():

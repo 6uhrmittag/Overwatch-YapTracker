@@ -166,6 +166,7 @@ class Lab:
             return []
         own = {identity.clean(n).casefold(): "crew" for n in me.crew}
         own |= {identity.clean(n).casefold(): "you" for n in me.me}
+        own.pop("", None)  # a name that cleans to nothing is nobody's
         names = self.read("SELECT display_name FROM players UNION SELECT alias FROM player_aliases")
         keys = {yapped.name_key(n) for n in (*own, *(name for (name,) in names if name))} - {""}
         found: list[OwnLine] = []
@@ -196,6 +197,7 @@ class Lab:
         me = self.identity
         mine = {identity.clean(n).casefold(): "crew" for n in me.crew}
         mine |= {identity.clean(n).casefold(): "you" for n in me.me}
+        mine.pop("", None)  # a name that cleans to nothing is nobody's
         names = self.read("SELECT display_name FROM players UNION SELECT alias FROM player_aliases")
         keys = {yapped.name_key(n) for n in (*mine, *(name for (name,) in names if name))} - {""}
         labels: dict[str, str] = {}
