@@ -86,12 +86,10 @@ def _check_voice() -> bool:
     """The voice's process (#982) starts in the built app and gets as far as loading a model:
     in the exe it is this exe started again. There is no model here (it's a download), so
     "it can't be loaded" is the right answer; no answer at all is the failure."""
-    import importlib
-
+    from yaptracker.voice import sound
     from yaptracker.voice.child import VoiceChild
 
-    if sys.platform == "win32":
-        importlib.import_module("winsound")
+    sound.player()  # on Windows: winmm is there to play with
     said: list = []
     answered = threading.Event()
 
@@ -108,9 +106,13 @@ def _check_voice() -> bool:
         said.append(("no start", repr(error)))
     finally:
         child.stop()
-    print(f"smoke test: the voice's process said: {said[:1]}")
     missing = ("ModuleNotFoundError", "ImportError")  # a module PyInstaller left out
-    return bool(said) and said[0][0] == "broken" and not said[0][1].startswith(missing)
+    fine = bool(said) and said[0][0] == "broken" and not said[0][1].startswith(missing)
+    # Not the reason itself when all is well: it is onnxruntime's "no such file", and the build
+    # takes every "error" in the app's log for one.
+    print("smoke test: the voice's process started and found no model, as it should" if fine
+          else f"smoke test: the voice's process said: {said[:1]}")  # fmt: skip
+    return fine
 
 
 async def _close_window() -> None:

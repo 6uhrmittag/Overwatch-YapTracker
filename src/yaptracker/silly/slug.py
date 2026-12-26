@@ -1,6 +1,7 @@
 """Slug diary (#912): a slug under the tile writes one page about each match, ready in the queue.
-The AI gets map, mode, minutes and up to 6 typed lines of the match, never the result: 3 of yours
-and your crew's and 3 of other players', those without names (#972, the one feature that may).
+The AI gets map, mode, minutes and up to 12 typed lines of the match, never the result: 6 of
+yours and your crew's and 6 of other players', those without names (#972, the one feature that
+may), and picks the curious ones (#988).
 Lines about the result or about how somebody played stay out (`calm`).
 Without a key, or when nothing comes back, the page is the slug's own (`house`).
 
@@ -27,8 +28,9 @@ READING = "the slug reads the chat first. slowly."
 PATIENT_S = 90.0  # after the end, for chat that is still being read
 MAP_S = 20.0  # a missed hero select: an end screen may still name the map
 PATIENCE_S = 25.0  # then her own page shows; the AI's takes its place when it still comes
-LONGEST = 200  # characters of a page; a longer one ends earlier
-HOPELESS = 400  # an answer this long isn't a page: the house page
+LONGEST = 280  # characters of a page; a longer one ends earlier
+HOPELESS = 500  # an answer this long isn't a page: the house page
+FINISH = 60  # a last sentence up to this long gets the big finish
 # "her" is a German word too, so it can't be one of them
 GENDERED = re.compile(r"\b(he|him|his|she|hers|himself|herself)\b", re.IGNORECASE)
 # About the result, or about how somebody played (#753): such a line is no diary material,
@@ -45,29 +47,42 @@ RESULT = re.compile(
 )
 # Who typed a line, as the page says it (#979): the AI mixed them up when it had to translate
 WRITERS = {"you": "the big one", "crew": "the other big one"}
+# What she calls strangers (#988): given here, one each per match, so no label reaches a page
+STRANGERS = ("a loud one", "a tall one", "somebody far away", "a quiet one", "a quick one",
+             "a round one", "somebody behind a wall", "a small one", "a shiny one",
+             "somebody upstairs")  # fmt: skip
 TASK = (
-    "You are a slug under a table and write tonight's page of your diary, about a video game "
-    "match you do not understand. The page is one short line, all lowercase, at most 150 "
-    "characters, so the place gets only a few words. It reads like these two: 'dear diary. we "
-    'went to a bridge. a loud one typed WAHOO and the big one typed "not again". 9 minutes, or '
-    "one leaf. i ate the leaf.' and 'dear diary. today was a tower, too many stairs. somebody "
-    'far away typed "who took my boots". 14 minutes, i moved a bit. i licked the wall.\' Same '
-    "length and same order, but your own silly words: the place, one or two typed lines, the "
-    "minutes in slug terms, and always last what you ate. Quote typed lines word for word from "
-    "the data (a short one, or a short part of one) and never make one up. Every line of the "
-    "data starts with who typed it. 'the big one' and 'the other big one' are the two you live "
-    "with: call them exactly that, and never anything else, also when you quote the same one "
-    "twice. 'stranger 1', 'stranger 2' and so "
-    "on are strangers: call each something a slug would, like 'a loud one', 'a tall one', "
-    "'somebody far away', never 'stranger 1', and never call a stranger big. Skip any "
-    "line that is rude, about winning or losing, or about how somebody played: quote another "
-    "one, or none. You never type. People are 'they', never he or she. Never say that anybody "
-    "yelled, laughed, was ignored, or was sad or happy, and never say how the match went. "
-    "Answer with the page only, once, and nothing before or after it."
+    "You are a small slug who lives under the desk of two people who play a video game, and you "
+    "keep a diary. You understand nothing about the game: you take everything literally and "
+    "judge it by slug standards (damp is good, salt is terror, stairs are far, anything fast is "
+    "suspicious). Write tonight's page about the match in the data: all lowercase, 'dear "
+    "diary.' and then two or three short sentences, 35 words at the very most. Short is the "
+    "whole joke: a slug writes slowly. A good page is about the one or two most curious lines "
+    "somebody typed and what you, a slug, make of them: you take them literally, misunderstand "
+    "them, worry about them or agree for slug reasons. Pick the lines with the most character "
+    "(odd words, stretched letters, a strange question, a word you can't know), not greetings "
+    "like hi, gg or glhf unless there is nothing else. Quote each in exactly this form: <who> "
+    'typed "<line>". The line is copied as it is (a short part is fine), never made up. The place '
+    "and the minutes are seasoning: a few slug words about one of them if it helps, never a "
+    "list. End with one very short sentence about what you did or ate because of it. Never use "
+    "the shape 'we went to X. somebody typed Y. N minutes. i ate Z.'. Three pages to show the "
+    "range, never to reuse: 'dear diary. the big one typed \"is the bridge supposed to do "
+    'that". i checked. the bridge is the table leg. it does nothing. i stayed 9 minutes to be '
+    "sure.' and 'dear diary. a loud one typed \"who put a boat here\" and nobody answered, so "
+    "it was me. i put the boat there. i ate a crumb about it.' and 'dear diary. tonight was a "
+    'tower. somebody far away typed "brb cat on keyboard". i have met the cat. i hid in a '
+    "shoe and ate the lace.' Every line of the data starts with who typed it, and <who> is "
+    "exactly that, never anything else, also when you quote the same one twice. 'the big one' "
+    "and 'the other big one' are the two people you live with. All the others are strangers. "
+    "Skip any line that is rude, about winning or losing, or about how somebody played. You "
+    "never type. People are 'they', never he, him or she. Never say that anybody yelled, "
+    "laughed, was ignored, or was sad or happy, and never say how the match went. Answer with "
+    "the page only, once, and nothing before or after it."
 )
 DEMO = (
-    "dear diary. there was a castle and a wet box on wheels. a loud one typed WAHOOOO and the "
-    "big one promised to swap. 6 minutes, which is one leaf. i ate the leaf."
+    'dear diary. a loud one typed "WAHOOOO". i do not know what a wahoo is, but it must be '
+    "a noise a slug makes when the salt comes. the big one promised to swap. i hid in the "
+    "castle and ate a leaf."
 )
 PLACES = ("we went to {map}. it was not made for slugs.", "today was {map}. too many stairs.",
           "there was {map}. it was loud and dry.", "i saw {map}. i prefer the wall.")  # fmt: skip
@@ -157,8 +172,7 @@ def write(lab) -> dict:
     status, match = lab.status, lab.match_id
     begun, end = status.started_at, status.ended_at
     minutes = max(0, round((end - begun) / 60)) if begun and end else 0
-    lines = [replace(line, who=WRITERS.get(line.who, line.who.replace("other", "stranger")))
-             for line in lab.chat_lines(match, fits=calm)]  # fmt: skip
+    lines = named(match, lab.chat_lines(match, own=6, others=6, fits=calm))
     facts = {"map": status.map_name, "mode": status.mode, "minutes": minutes or None}
     asked = bool(lines) and lab.ai.ask(job(match), TASK, facts, lines, demo_answer=DEMO)
     text = house(match, status.map_name, minutes,
@@ -169,6 +183,18 @@ def write(lab) -> dict:
     if asked:  # until the answer is in: who typed what, to put the page right (`credit`)
         page["said"] = [[line.who, line.text] for line in lines]
     return page
+
+
+def named(match: int, lines: list) -> list:
+    """The lines with their writers as the page calls them: you, your crew, and a nickname for
+    every stranger, the same one for the whole match."""
+    nicknames = list(STRANGERS)
+    random.Random(match).shuffle(nicknames)
+    strangers: dict[str, str] = {}
+    for line in lines:
+        if isinstance(line, OtherLine) and line.who not in strangers:
+            strangers[line.who] = nicknames[len(strangers) % len(nicknames)]
+    return [replace(line, who=WRITERS.get(line.who) or strangers[line.who]) for line in lines]
 
 
 def job(match: int) -> str:
@@ -188,7 +214,7 @@ def tidy(answer: str) -> str:
 # stranger's nickname has no second "a" or "the" in it: "a bridge where somebody" is no writer
 QUOTED = re.compile(
     r"(?:^|(?<=\. )|(?<=, )|(?<=and ))"
-    r"(?P<who>the other big one|the big one"
+    r"(?P<who>the other big one|the big one|" + "|".join(map(re.escape, STRANGERS)) + ""
     r"|(?:a|an|some\w*)(?: (?!(?:a|an|the|some\w*)\b)[a-z]+){0,3})"
     r' typed "(?P<line>[^"]+)"'
 )
@@ -196,20 +222,18 @@ QUOTED = re.compile(
 
 def credit(page: str, said: list) -> str:
     """The page with the right writer in front of every quoted line: the AI likes to give your
-    second line to a stranger it made up. A line of yours or your crew's gets its writer's name,
-    and a stranger who was called big becomes a loud one."""
+    second line to a stranger it made up. Every line that was sent gets its writer as the
+    request named them."""
 
     def right(found: re.Match) -> str:
         line = found["line"].casefold().strip(" .!?,")
         typed = [(w, str(text).casefold()) for w, text in said]
         whole = [w for w, text in typed if line == text.strip(" .!?,")]  # "gg" is not "gg all"
         part = [w for w, text in typed if line and line in text]
-        who = next(iter(whole or part), None)
-        if who in WRITERS.values():
-            return f'{who} typed "{found["line"]}"'
-        if who is not None and "big one" in found["who"]:
-            return f'a loud one typed "{found["line"]}"'
-        return found[0]
+        writers = whole or part
+        if not writers or found["who"] in writers:
+            return found[0]  # not a line that was sent, or its writer is one who typed it
+        return f'{writers[0]} typed "{found["line"]}"'
 
     fair = QUOTED.sub(right, page)
     twice = r'(the (?:other )?big one) typed ("[^"]+") and \1 typed '
@@ -217,9 +241,10 @@ def credit(page: str, said: list) -> str:
 
 
 def ending(text: str) -> tuple[str, str]:
-    """The page and its last sentence, which gets the big finish."""
+    """The page and its last sentence, which gets the big finish when it is short enough for
+    big letters."""
     *first, last = re.split(r"(?<=[.!?])\s+", text)
-    return " ".join(first), last
+    return (" ".join(first), last) if len(last) <= FINISH else (text, "")
 
 
 SLUG = """<svg viewBox="0 0 74 34" width="74" height="34" aria-hidden="true">
@@ -397,7 +422,7 @@ FEATURE = Feature(
     "slug",
     "Slug diary",
     "A slug writes one silly diary page about each match. The AI gets map, mode and length. "
-    "Sends up to 6 typed lines too, also other players', never their names.",
+    "Sends up to 12 typed lines too, also other players', never their names.",
     build,
     ai=True,
     order=70,
