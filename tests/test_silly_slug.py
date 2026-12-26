@@ -261,6 +261,11 @@ def test_every_quoted_line_gets_its_real_writer():
     short = [["the big one", "gg all"], ["a tall one", "gg"]]
     assert slug.credit('a tall one typed "gg".', short) == 'a tall one typed "gg".'
     assert slug.credit('a tall one typed "gg all".', short) == 'the big one typed "gg all".'
+    part = [["the big one", "lolol what"], ["a quiet one", "lol nice lamp"]]
+    assert slug.credit('a quiet one typed "lol".', part) == 'a quiet one typed "lol".'
+    for nickname in slug.STRANGERS:  # every nickname is seen as a writer, the long ones too
+        wrong = f'dear diary. {nickname} typed "ouch". i ate a leaf.'
+        assert slug.credit(wrong, said) == 'dear diary. the big one typed "ouch". i ate a leaf.'
 
 
 def test_your_misread_name_is_still_you(rig):

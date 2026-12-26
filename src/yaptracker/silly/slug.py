@@ -214,7 +214,7 @@ def tidy(answer: str) -> str:
 # stranger's nickname has no second "a" or "the" in it: "a bridge where somebody" is no writer
 QUOTED = re.compile(
     r"(?:^|(?<=\. )|(?<=, )|(?<=and ))"
-    r"(?P<who>the other big one|the big one"
+    r"(?P<who>the other big one|the big one|" + "|".join(map(re.escape, STRANGERS)) + ""
     r"|(?:a|an|some\w*)(?: (?!(?:a|an|the|some\w*)\b)[a-z]+){0,3})"
     r' typed "(?P<line>[^"]+)"'
 )
@@ -230,8 +230,10 @@ def credit(page: str, said: list) -> str:
         typed = [(w, str(text).casefold()) for w, text in said]
         whole = [w for w, text in typed if line == text.strip(" .!?,")]  # "gg" is not "gg all"
         part = [w for w, text in typed if line and line in text]
-        who = next(iter(whole or part), None)
-        return f'{who} typed "{found["line"]}"' if who else found[0]
+        writers = whole or part
+        if not writers or found["who"] in writers:
+            return found[0]  # not a line that was sent, or its writer is one who typed it
+        return f'{writers[0]} typed "{found["line"]}"'
 
     fair = QUOTED.sub(right, page)
     twice = r'(the (?:other )?big one) typed ("[^"]+") and \1 typed '
