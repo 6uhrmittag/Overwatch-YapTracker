@@ -133,6 +133,27 @@ class LabArea:
         self.box.classes(**{"remove" if self._tiles else "add": "yt-hidden"})
 
 
+def pages() -> list[Feature]:
+    """The features that are on and have a tab of their own (#970), in the menu's order."""
+    return [f for f in _lab.active() if f.page is not None]
+
+
+def page_key(feature: Feature) -> str:
+    return f"lab-{feature.id}"
+
+
+def page(feature: Feature) -> None:
+    """Draw a feature's tab. A crash switches the feature off as in Live; its tab then leaves the
+    menu and Live opens."""
+    try:
+        with ui.element("div").classes("yt-view").mark(f"silly-page-{feature.id}"):
+            if feature.css:
+                ui.html(f"<style>{feature.css}</style>", sanitize=False).classes("yt-lab-css")
+            feature.page.render(_lab.Lab(feature, _lab.Moment()))
+    except Exception:
+        _lab.crashed(feature)
+
+
 def experimental_card() -> None:
     """Settings → Experimental: one switch per feature, each with its own hint. No features in
     this build: no card."""

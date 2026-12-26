@@ -1,6 +1,7 @@
 """App frame: logo, icon rail on the left, one content area."""
 
 import contextlib
+import functools
 import logging
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -9,10 +10,12 @@ from pathlib import Path
 from nicegui import Client, app, ui
 
 from yaptracker import chat_colours, demo, runtime
+from yaptracker.silly import _lab
 from yaptracker.ui import (
     icons,
     search,
     sessions,
+    silly_lab,
     timing,
     views,
     yapped_demo,
@@ -60,6 +63,46 @@ def _rail_button(view: View, on_click: Callable[[str], None]) -> ui.element:
     with button:
         ui.html(view.icon, sanitize=False)
     return button
+
+
+def _view(key: str) -> View:
+    """The main view of this name; Live for one that isn't there (a lab tab that went)."""
+    return next((v for v in VIEWS if v.key == key), VIEWS[0])
+
+
+class _LabTabs:
+    """The Silly Lab's own tabs in the rail (#970): there while their feature is on, and they
+    follow its switches at once."""
+
+    def __init__(self, buttons: dict[str, ui.element], on_click: Callable[[str], None]) -> None:
+        self.views: dict[str, View] = {}
+        self._buttons, self._on_click, self._seen = buttons, on_click, None
+        self._slot = ui.element("div").classes("yt-rail-lab")
+        self.follow(None)
+
+    def follow(self, open_view: str | None, leave: Callable[[], None] | None = None) -> None:
+        """`leave` when the view that is open was one of these and is gone now (switched off or
+        crashed)."""
+        if self._seen == _lab.version():
+            return
+        self._seen = _lab.version()
+        now = {silly_lab.page_key(f): f for f in silly_lab.pages()}
+        if list(now) == list(self.views):
+            return
+        was_mine = open_view in self.views
+        for gone in self.views:
+            del self._buttons[gone]
+        self.views.clear()
+        self._slot.clear()
+        with self._slot:
+            for key, feature in now.items():
+                draw = functools.partial(silly_lab.page, feature)
+                self.views[key] = View(key, feature.page.label, feature.page.icon, draw)
+                self._buttons[key] = _rail_button(self.views[key], self._on_click)
+        if open_view in self.views:
+            self._buttons[open_view].classes(add="is-active").props('aria-current="page"')
+        elif was_mine and leave is not None:
+            leave()
 
 
 def _too_new(why: str) -> None:
@@ -131,6 +174,8 @@ def root() -> None:
     current = {"view": None}
 
     def show(key: str, **kwargs) -> None:
+        view = lab_tabs.views.get(key) or _view(key)
+        key = view.key
         current["view"] = key
         client.yt_back = None  # the view says when it opens a sub-page (#404)
         content.classes(remove="yt-calm")
@@ -141,7 +186,7 @@ def root() -> None:
                 button.classes(remove="is-active").props(remove="aria-current")
         content.clear()
         with content, timing.view(key):  # slow views say so in the log (#387)
-            next(v for v in VIEWS if v.key == key).render(**kwargs)
+            view.render(**kwargs)
 
     def rail(key: str) -> None:
         """Another tab opens as always. The tab you're on (#404): from a sub-page back to its main
@@ -165,6 +210,7 @@ def root() -> None:
             for view in VIEWS:
                 if not view.bottom:
                     buttons[view.key] = _rail_button(view, rail)
+            lab_tabs = _LabTabs(buttons, rail)
             ui.element("div").classes("yt-rail-spacer")
             for view in VIEWS:
                 if view.bottom:
@@ -187,7 +233,11 @@ def root() -> None:
             title["paused"] = paused
             ui.page_title("YapTracker - paused" if paused else "YapTracker")
 
-    ui.timer(1.0, update_title)
+    def every_second() -> None:
+        update_title()
+        lab_tabs.follow(current["view"], lambda: show(VIEWS[0].key))
+
+    ui.timer(1.0, every_second)
 
     # Ctrl+Alt+F (#27): the hotkey brings the window forward; here Live opens with
     # "Who's that?" focused, from whichever view was open.

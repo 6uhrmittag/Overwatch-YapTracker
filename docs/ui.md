@@ -151,6 +151,8 @@ is the Silly Lab's own tiles (#901, below).
 
 - **Icon rail:** 76 px wide, 52 px targets, active item = orange filled
   rounded square. Items: Live · Yappers · Sessions · Search · Settings (bottom).
+  A Silly Lab feature may add one item of its own between Search and the spacer while it is
+  switched on (#970, e.g. the slug's diary); the icon is drawn like the others, never an emoji.
   Clicking the **current** tab does nothing on its main view, and from a sub-page (profile,
   transcript, calibration) goes back to the tab's main view, with no opening animation (#404).
 - **Status pill:** Listening (green, pulsing) · Paused (orange) · Waiting for
@@ -242,6 +244,10 @@ How to write one: the docstring of `silly/__init__.py`.
   guess how the user feels, the same after a win and a loss, never judge a player by itself,
   never tell the user to change.
 - Titles may be silly. Hints stay plain and short, and an AI feature's hint says what is sent.
+- **A tab of its own (#970):** a feature may bring one (`page=Page(label, icon, render)`), for
+  things to read in one go, like the slug's whole diary. It is in the menu only while the
+  feature is on, comes and goes without a restart, and says in words when it is empty. Switched
+  off or crashed while open: Live opens.
 
 ## Every UI PR
 

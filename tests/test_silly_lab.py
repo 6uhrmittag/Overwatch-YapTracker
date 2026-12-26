@@ -13,7 +13,7 @@ from nicegui import ui
 from silly_rig import DUO, ME
 from test_hint_texts import problems
 from yaptracker import ai_translate, config, paths, silly
-from yaptracker.silly import Feature, _ai, _lab
+from yaptracker.silly import Feature, Page, _ai, _lab
 from yaptracker.ui import silly_lab
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -44,6 +44,8 @@ def test_every_module_is_found_and_is_a_whole_feature():
         if "animation" in f.css or "transition" in f.css:
             assert "prefers-reduced-motion" in f.css, f.id
         assert "infinite" not in f.css, f"{f.id}: nothing moves while nothing happens"
+        if f.page is not None:
+            assert problems(f.page.label) == [] and f.page.icon.startswith("<svg"), f.id
 
 
 def test_the_build_takes_the_whole_folder_along():
@@ -208,6 +210,63 @@ async def test_all_off_and_surprise_me(rig, monkeypatch):
 
 
 # Sleepy tiles (#935) --------------------------------------------------------------------------
+
+
+def _active(user, key: str) -> bool:
+    return "is-active" in next(iter(user.find(marker=f"nav-{key}").elements)).classes
+
+
+def _book(read) -> Feature:
+    return Feature(
+        "book", "Book", "A book.", lambda lab: None, page=Page("Book", "<svg></svg>", read)
+    )
+
+
+async def test_a_features_own_tab_comes_and_goes_with_its_switch(rig, monkeypatch):
+    """#970: no restart, and an open tab whose feature is switched off makes room for Live."""
+    install(monkeypatch, _book(lambda lab: ui.label(f"book of {lab.feature.id}")),
+            Feature("plain", "Plain", "No tab.", lambda lab: None))  # fmt: skip
+    _lab.switch("plain", True)
+    async with rig.live() as user:
+        assert not _found(user, "nav-lab-book") and not _found(user, "nav-lab-plain")
+        _lab.switch("book", True)
+        await _until(lambda: _found(user, "nav-lab-book"))
+        assert not _found(user, "nav-lab-plain")
+        user.find(marker="nav-lab-book").click()
+        await user.should_see("book of book")
+        assert _active(user, "lab-book") and not _active(user, "live")
+        _lab.switch("plain", False)  # another switch: the open tab stays, and stays marked
+        await _pause()
+        await _pause()
+        await user.should_see("book of book")
+        assert _active(user, "lab-book")
+        _lab.switch("book", False)
+        await _until(lambda: not _found(user, "nav-lab-book"))
+        await user.should_not_see("book of book")
+        assert _active(user, "live")
+
+
+async def test_a_tab_that_crashes_switches_its_feature_off_and_live_opens(rig, monkeypatch):
+    def read(lab):
+        ui.label("half a page")
+        raise RuntimeError("boom")
+
+    install(monkeypatch, _book(read))
+    rig.start()
+    rig.say("tortillaTank", "chat goes on")
+    _lab.switch("book", True)
+    from nicegui.testing import user_simulation
+
+    from yaptracker.ui import shell
+
+    async with user_simulation(root=shell.root) as user:
+        await user.open("/")
+        user.find(marker="nav-lab-book").click()
+        await _until(lambda: not _found(user, "nav-lab-book"))
+        assert config.silly_on() == set() and config.silly_crashed() == {"book"}
+        await user.should_see("chat goes on")
+        await user.should_not_see("half a page")
+        assert _active(user, "live")
 
 
 def _tile(user, feature: str) -> set[str]:

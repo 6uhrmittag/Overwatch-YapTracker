@@ -61,6 +61,7 @@ html, body { background: var(--yt-night); }
   .yt-rail { width: 76px; flex-shrink: 0; box-sizing: border-box; padding: 16px 0; display: flex; flex-direction: column; align-items: center; gap: 10px; background: var(--yt-night); border-right: 1px solid var(--yt-line); }
   .yt-logo { width: 48px; height: 48px; margin-bottom: 14px; border-radius: 14px; background: var(--yt-accent); display: flex; align-items: center; justify-content: center; transform: rotate(-6deg); box-shadow: 0 4px 0 var(--yt-accent-shadow); }
   .yt-rail-spacer { flex-grow: 1; }
+  .yt-rail-lab { display: contents; }  /* the Silly Lab's own tabs (#970) */
   .yt-rail-item { width: 52px; height: 52px; border: 0; border-radius: 14px; display: flex; align-items: center; justify-content: center; background: transparent; color: var(--yt-muted); cursor: pointer; transition: background-color .15s, color .15s, transform .15s; }
   .yt-rail-item:hover { background: var(--yt-panel); color: var(--yt-text); }
   .yt-rail-item:active { transform: translateY(2px); }
