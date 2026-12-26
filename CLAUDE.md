@@ -363,8 +363,9 @@ of view, like OBS or the Snipping Tool.
   nothing ever waits for an answer, and without a key or on any error a feature shows its house
   version. Tests use a fake sender.
   One exception inside it (#972, Marv 2026-12-26, "it's an experimental feature" and "this chat
-  is considered public anyway"): the **Slug diary** also sends up to 3 typed lines of **other
-  players** of that match, labelled "other 1", "other 2": never their names, no line with a known
+  is considered public anyway"): the **Slug diary** also sends up to 6 typed lines of **other
+  players** of that match (3 until #988, Marv the same day: "adding names or lines you should and
+  can"), under nicknames the app gives ("a loud one"): never their names, no line with a known
   name in it, no flagged or deleted line, and none about the result or how somebody played
   (`slug.calm`). Only the features in `_ai.WHOLE_CHAT` may (`OtherLine`, made by
   `Lab.chat_lines`); every other lab feature is refused as before.
