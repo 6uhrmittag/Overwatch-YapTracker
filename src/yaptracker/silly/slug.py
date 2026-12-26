@@ -3,7 +3,8 @@ The AI gets map, mode, minutes and up to 5 of your and your crew's own lines, ne
 Without a key, or when nothing comes back, the page is the slug's own (`house`).
 
 A page is saved the moment the match is over, with the house text in it, so a restart or a
-redrawn tile never asks the AI twice about one match."""
+redrawn tile never asks the AI twice about one match. Every page stays in the file (#969); the
+tile shows tonight's."""
 
 import random
 import re
@@ -75,11 +76,25 @@ def shorten(text: str) -> str:
     return text[: LONGEST - 3].rsplit(" ", 1)[0].rstrip(" ,;:-.") + "..."
 
 
+def diary(pages: object) -> list[dict]:
+    """Every saved page, oldest first; whatever else is in the file is left out."""
+    if not isinstance(pages, list):
+        return []
+    whole = [p for p in pages if isinstance(p, dict) and {"match", "day", "at", "text"} <= p.keys()]
+    return sorted(whole, key=lambda p: p["at"])
+
+
 def tonight(pages: object, now: float) -> list[dict]:
-    """The saved pages of this evening; anything else in the file is an old diary."""
+    """The saved pages of this evening."""
     today = days.day_of(now)
-    return [p for p in pages if isinstance(p, dict) and p.get("day") == today
-            and {"match", "at", "text"} <= p.keys()] if isinstance(pages, list) else []  # fmt: skip
+    return [p for p in diary(pages) if p["day"] == today]
+
+
+def keep(lab, book: list[dict]) -> None:
+    """Save the whole diary. A page another window wrote meanwhile stays in it."""
+    have = {p["match"] for p in book}
+    book[:] = diary([*(p for p in diary(lab.state.get("pages")) if p["match"] not in have), *book])
+    lab.save({"pages": book})
 
 
 def settled(lab) -> bool:
@@ -148,7 +163,8 @@ CSS = """
 
 
 def build(lab):
-    pages = tonight(lab.state.get("pages"), lab.now)
+    book = diary(lab.state.get("pages"))  # every evening's pages
+    pages = tonight(book, lab.now)  # the tile's: the same records
     at = [len(pages) - 1]  # the page that is open
     soon = [False]  # the match is over, its page not written yet
     shown = [()]
@@ -181,10 +197,12 @@ def build(lab):
                 )
         missing = all(p["match"] != lab.match_id for p in pages)
         if missing and settled(lab):
-            pages[:] = [*tonight(pages, lab.now), write(lab)]
+            book.append(write(lab))
+            pages[:] = tonight(book, lab.now)
             at[0], changed = len(pages) - 1, True
         if changed:
-            lab.save({"pages": pages})
+            keep(lab, book)
+            pages[:] = tonight(book, lab.now)
         ended = lab.status.ended_at if lab.status is not None and lab.status.ended else None
         soon[0] = missing and not changed and lab.now - (ended or 0.0) <= PATIENT_S
         draw()
