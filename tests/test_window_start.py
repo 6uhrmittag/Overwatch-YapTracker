@@ -571,10 +571,20 @@ def test_the_vitals_of_a_real_process_and_the_pcs_load():
         found = looks(os.getpid())
     assert found.cpu_s - before.cpu_s >= 0.2
     assert found.priority == priority.class_of(os.getpid()) and found.priority is not None
-    assert found.load is not None and 0 <= found.load <= 100
+    assert found.load is not None and 0 <= found.load <= 100  # 0.2 s of work lie in between
+    assert looks().load == found.load  # asked again at once: no time to measure, it still holds
     assert str(found).startswith("CPU time ") and f"priority {found.priority}; PC's CPU " in (
         str(found))  # fmt: skip
     assert looks().cpu_s is None and looks(None).priority is None  # only the PC's load
+
+
+def test_the_pcs_load_asked_twice_in_a_row_still_holds(monkeypatch):
+    times = iter([(10.0, 100.0), (15.0, 108.0), (15.0, 108.0), (15.01, 108.02), (None)])
+    monkeypatch.setattr(window_start.priority, "pc_times", lambda: next(times))
+    looks = window_start.Looks()
+    assert looks().load == pytest.approx(62.5)
+    assert looks().load == pytest.approx(62.5) and looks().load == pytest.approx(62.5)
+    assert looks().load == pytest.approx(62.5)  # Windows doesn't say: the last one known
 
 
 def test_vitals_nobody_knows_are_said_as_unknown():
