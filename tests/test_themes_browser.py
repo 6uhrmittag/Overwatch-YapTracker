@@ -29,6 +29,10 @@ ui.run(shell.root, port=int(sys.argv[1]), show=False, **app.run_options(dev=Fals
 LOOK = """(() => {
   const css = (sel, what) => { const e = document.querySelector(sel);
                                return e && getComputedStyle(e)[what] };
+  const pinned = () => { const e = document.body.appendChild(document.createElement('div'));
+                         e.className = 'yt-pinned';
+                         const team = getComputedStyle(e).getPropertyValue('--yt-team').trim();
+                         e.remove(); return team };
   return {page: css('.yt-app', 'backgroundColor'), body: css('body', 'backgroundColor'),
           card: css('.yt-card', 'backgroundColor'), text: css('.yt-h1', 'color'),
           radius: css('.yt-card', 'borderTopLeftRadius'),
@@ -36,6 +40,7 @@ LOOK = """(() => {
           dark: document.body.classList.contains('body--dark'),
           primary: document.body.style.getPropertyValue('--q-primary'),
           team: getComputedStyle(document.documentElement).getPropertyValue('--yt-team').trim(),
+          quasarDark: !!document.querySelector('.q-field--dark'), yapped: pinned(),
           classes: [...document.documentElement.classList].filter(c => c.startsWith('yt-')).sort()}
 })()"""
 
@@ -52,6 +57,7 @@ def expected(theme_id: str) -> dict:
         "page": rgb(c["ground"]), "body": rgb(c["night"]), "card": rgb(c["panel"]),
         "text": rgb(c["text"]), "radius": "8px" if soft else "18px",
         "heading": "none" if soft else "uppercase", "dark": theme.dark, "primary": c["accent"],
+        "quasarDark": theme.dark, "yapped": chat_colours.DEFAULTS["team"],
         "team": themes.chat_colour(theme, "team", chat_colours.DEFAULTS["team"]),
         "classes": ["yt-buttons-soft", "yt-corners-soft", "yt-headings-plain"] if soft else [],
     }  # fmt: skip
@@ -101,6 +107,19 @@ def test_switching_themes_changes_the_open_page_and_the_next_one(tmp_path):
             await page.until_js("!!document.querySelector('.yt-strip')", 30)
             await looks_like(page, theme_id, "Live, loaded again")
             await to(page, "Settings", ".yt-theme")
+        await a_file(page)
+
+    async def a_file(page: Page) -> None:
+        """Picked in the browser: its file filter, the upload and the import."""
+        moss = themes.Theme("Moss", "#0c140e", "#5fbf77", headings="plain")
+        path = themes.export(moss, tmp_path / "shared")
+        root = (await page.call("DOM.getDocument"))["root"]["nodeId"]
+        field = await page.call("DOM.querySelector", nodeId=root, selector=".q-uploader__input")
+        await page.call("DOM.setFileInputFiles", nodeId=field["nodeId"], files=[str(path)])
+        await page.until_js(
+            "document.querySelector('.yt-theme.is-on')?.innerText.includes('Moss')", 30
+        )
+        assert await page.js("document.body.style.getPropertyValue('--q-primary')") == "#5fbf77"
 
     assert "PYTEST_CURRENT_TEST" in os.environ  # App.start takes it out again: no ui.run with it
     app.start()

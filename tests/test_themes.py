@@ -167,6 +167,7 @@ def test_a_theme_goes_out_and_comes_back_the_same(tmp_path):
         b"[]",
         b"{}",
         b"[scheme]\ntext = ffffff",  # no main colour
+        b"[x]\nmain=000000\n" * 3000,  # each one would be drawn
         text({**BASIC, "yaptracker_theme": 2}),
         text({**BASIC, "yaptracker_theme": True}),
         text({**BASIC, "base": None}),

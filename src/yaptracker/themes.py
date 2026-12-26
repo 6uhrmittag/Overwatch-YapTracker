@@ -72,6 +72,7 @@ MAX_TEXT = 64 * 1024  # theme.json, pasted text, color.ini
 MAX_FILE = 20 * 1024 * 1024  # a .yaptheme with its picture
 MAX_ENTRIES = 100  # files in a .yaptheme; ours has two
 MAX_NAME = 40
+MAX_SCHEMES = 24  # looks taken from one color.ini
 SUFFIX = ".yaptheme"
 PICTURES = ("picture.png", "picture.jpg", "picture.webp")
 CHANNELS = ("team", "match", "group", "system", "chat")
@@ -542,10 +543,12 @@ def _from_color_ini(text: str) -> list[Import]:
             key, value = (part.strip() for part in line.split("=", 1))
             if colour := _INI_COLOUR.fullmatch(value):
                 schemes[-1][1][key.lower()] = "#" + colour.group(1).lower()
-    found = [_from_scheme(name, colours) for name, colours in schemes if "main" in colours]
-    if not found:
+    usable = [(name, colours) for name, colours in schemes if "main" in colours]
+    if not usable:
         raise ThemeError("I can't find a theme in this. A color.ini needs a main colour.")
-    return found
+    if len(usable) > MAX_SCHEMES:  # thousands fit in 64 KB, and each one is worked out and drawn
+        raise ThemeError(f"There are too many looks in it. {MAX_SCHEMES} is the most.")
+    return [_from_scheme(name, colours) for name, colours in usable]
 
 
 def _from_scheme(name: str, scheme: dict[str, str]) -> Import:
