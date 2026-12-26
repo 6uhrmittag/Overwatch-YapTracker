@@ -12,7 +12,7 @@ from nicegui import app, ui
 from nicegui.run import io_bound
 
 from yaptracker import autostart as start_with_windows
-from yaptracker import config, cpu_parts, demo, paths, priority, runtime, system_info
+from yaptracker import config, cpu_parts, demo, paths, priority, runtime, system_info, themes
 from yaptracker.capture_wiring import capture_region, start_watcher  # noqa: F401 (#311)
 from yaptracker.cpu_parts import CPU
 from yaptracker.ui import shell
@@ -537,7 +537,7 @@ def native_window_args(background: bool) -> dict:
     """pywebview's window settings (they don't apply in --dev's browser)."""
     return {
         # Paint the window in the night colour before the page loads - no white flash.
-        "background_color": "#0d1016",
+        "background_color": themes.colour("night"),
         # Started with Windows: sit in the taskbar and wait for Overwatch (#45).
         "minimized": background,
         # pywebview turns text selection off by default: chat couldn't be copied (#221).
@@ -632,7 +632,7 @@ def run_options(dev: bool) -> dict:
         "title": TITLE,
         # .ico because the native window loads it with LoadImage; browsers take it too.
         "favicon": shell.STATIC_DIR / "yaptracker.ico",
-        "dark": True,
+        "dark": themes.MODE == "dark",
         "reload": False,
         "reconnect_timeout": RECONNECT_S,  # the page survives a stall (#562)
         "show_welcome_message": dev,

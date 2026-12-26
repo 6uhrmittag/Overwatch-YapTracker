@@ -98,7 +98,7 @@ def show(slides: Sequence[Slide], title: str, on_close: Callable[[], None] | Non
     with client.layout:
         stage = (
             ui.element("div")
-            .classes("yp-stage")
+            .classes("yp-stage yt-pinned")  # no theme gets in here (#981)
             .props(f'tabindex="-1" role="dialog" aria-label="{title}"')
             .mark("yapped-stage")
         )

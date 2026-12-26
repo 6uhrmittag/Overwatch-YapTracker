@@ -7,7 +7,7 @@ default (Marv: Overwatch's yellow is too bright here); "Chat" is a line no chann
 
 import re
 
-from yaptracker import config
+from yaptracker import config, themes
 
 DEFAULTS = {
     "team": "#00c1ff",
@@ -17,7 +17,7 @@ DEFAULTS = {
     "chat": "#9aa3b5",
 }
 NAMES = {"team": "Team", "match": "Match", "group": "Group", "system": "System", "chat": "Chat"}
-PANEL = "#1a1f29"  # the card the lines sit on
+PANEL = themes.colour("panel")  # the card the lines sit on
 READABLE = 3.0  # WCAG contrast for bold text: below it, a colour is hard to read on the panel
 _HEX = re.compile(r"^#[0-9a-f]{6}$")
 

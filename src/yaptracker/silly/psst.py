@@ -97,8 +97,8 @@ CSS = """
 .yt-silly-psst-side { min-width: 0; }
 .yt-silly-psst-head { font-size: 15px; font-weight: 700; color: var(--yt-muted); }
 .yt-silly-psst-said { font-size: 18px; font-weight: 700; line-height: 1.25; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.yt-silly-psst--you { background: var(--yt-accent); color: var(--yt-ground); }
-.yt-silly-psst--you .yt-silly-psst-head { color: var(--yt-ground); font-size: 15px; font-weight: 800; }
+.yt-silly-psst--you { background: var(--yt-accent); color: var(--yt-on-accent); }
+.yt-silly-psst--you .yt-silly-psst-head { color: var(--yt-on-accent); font-size: 15px; font-weight: 800; }
 .yt-silly-psst--you .yt-silly-psst-said { font-size: 24px; font-weight: 800; line-height: 1.15; }
 .yt-silly-psst--you .yt-silly-psst-big { animation: yt-silly-psst-pop .35s ease-out; }
 @keyframes yt-silly-psst-pop { from { transform: scale(.5) rotate(-12deg); } 60% { transform: scale(1.2) rotate(4deg); } to { transform: none; } }
