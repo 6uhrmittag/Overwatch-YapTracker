@@ -189,6 +189,7 @@ def test_a_theme_goes_out_and_comes_back_the_same(tmp_path):
         packed({f"{n}.txt": "x" for n in range(200)} | {"theme.json": text(BASIC)}),
         packed({"theme.json": text(BASIC)})[:60],
     ],
+    ids=lambda data: f"{len(data)} bytes",  # the bytes of a zip hold the time: never as an id
 )
 def test_a_broken_file_changes_nothing_and_says_why(data):
     with pytest.raises(ThemeError) as why:
