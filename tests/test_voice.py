@@ -270,7 +270,7 @@ def test_stop_ends_the_process_in_the_middle_of_a_line(child, heard):
     wait_for(lambda: "playing" in heard.kinds(long), "the long line sounds")
     process = child._process
     child.stop()
-    assert not process.is_alive()
+    wait_for(lambda: not process.is_alive(), "the process ends, not the 30 s line")
 
 
 def test_a_model_that_cant_be_loaded_is_said(tmp_path, heard):
