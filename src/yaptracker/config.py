@@ -685,6 +685,14 @@ def save_read_aloud_translation(on: bool, path: Path | None = None) -> None:
     _save(path, data)
 
 
+def read_aloud_steps(path: Path | None = None) -> int:
+    """How many rounds the voice takes to make a line (#986): 8. No switch in Settings;
+    "read_aloud_steps": 6 or 4 in config.json makes a line with less CPU, to compare. 4 lost a
+    word in the first test."""
+    saved = _load(path or paths.config_file()).get("read_aloud_steps")
+    return saved if saved in (4, 6, 8) and type(saved) is int else 8
+
+
 def read_aloud_voices(path: Path | None = None) -> tuple[int, ...]:
     """The voices (0-9) that are given to players; never none."""
     saved = _load(path or paths.config_file()).get("read_aloud_voices")

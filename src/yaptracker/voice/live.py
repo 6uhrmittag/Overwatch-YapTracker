@@ -13,7 +13,8 @@ or dead voice can't touch capture, reading or storing. What is spoken:
   one; a line that is about to be translated is waited for, TRANSLATION_S at most, and no
   translation is ever asked for here.
 - at most MAX_QUEUE lines wait for the voice; one that is older than MAX_AGE_S when its turn
-  comes is dropped. A line that is late is worse than a line that is missing.
+  comes is dropped. A line that is late is worse than a line that is missing. Its turn comes
+  when the line before starts to sound: the voice makes it meanwhile (#986).
 - Pause and Mute cut the sound at once and forget what was waiting.
 
 The log has the delay from first seen to first sound for every line, and per match how many
@@ -276,6 +277,7 @@ class LiveVoice:
                 return
             job, line, sent = self._job
             if kind == "playing":
+                self._job = None  # the next line may be made while this one sounds (#986)
                 delay = self._now() - line.seen
                 self._delays.append(delay)
                 self._counts["spoken"] += 1

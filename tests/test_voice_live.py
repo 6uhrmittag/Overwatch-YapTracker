@@ -30,7 +30,7 @@ class FakeVoice:
         """The line the voice has now sounds and ends."""
         job = len(self.said)
         self.tell("playing", job, 0.0, 0.9, 0.8, 2.0)
-        self.tell("done", job, True, 1.0)
+        self.tell("done", job, True, 300.0, 1.0)
 
 
 class Rig:
@@ -155,7 +155,7 @@ def test_mute_and_pause_cut_the_sound_and_forget_what_waited(rig):
     assert rig.texts() == ["first line here"] and rig.voice.hushed == 0
     assert rig.live.mute() is True
     assert rig.voice.hushed == 1 and not rig.live._ready
-    rig.voice.tell("done", 1, False, 1.0)  # the cut line's end
+    rig.voice.tell("done", 1, False, 300.0, 1.0)  # the cut line's end
     rig.line("typed while muted")
     rig.wait(5)
     assert rig.texts() == ["first line here"]
@@ -318,3 +318,35 @@ def test_a_picked_voice_is_kept_in_the_database_and_follows_a_merge(tmp_path):
         assert store.voice_of(lena) is None
     finally:
         store.close()
+
+
+def test_the_next_line_goes_to_the_voice_when_this_one_starts_to_sound(rig):
+    """#986: it is made meanwhile; only one more, the rest waits here and may still be dropped."""
+    for n in (1, 2, 3):
+        rig.line(f"line number {n}")
+    rig.wait(2.5)
+    assert rig.texts() == ["line number 1"]
+    rig.wait(1)
+    assert rig.texts() == ["line number 1"]  # not before the voice says it sounds
+    rig.voice.tell("playing", 1, 0.0, 1.8, 1.8, 2.3)
+    rig.wait(0.25)
+    assert rig.texts() == ["line number 1", "line number 2"]
+    rig.wait(1)
+    assert rig.texts() == ["line number 1", "line number 2"]  # 3 waits for 2 to sound
+    rig.voice.tell("done", 1, True, 300.0, 1.0)
+    rig.voice.tell("playing", 2, 0.0, 1.8, 1.8, 2.3)
+    rig.wait(0.25)
+    assert rig.texts()[-1] == "line number 3"
+
+
+def test_the_hidden_steps_setting_takes_only_what_was_measured():
+    import json
+
+    from yaptracker import paths
+
+    assert config.read_aloud_steps() == 8
+    for saved, steps in ((6, 6), (4, 4), (5, 8), ("6", 8), (True, 8)):
+        paths.config_file().parent.mkdir(parents=True, exist_ok=True)
+        paths.config_file().write_text(json.dumps({"read_aloud_steps": saved}))
+        config.forget()
+        assert config.read_aloud_steps() == steps

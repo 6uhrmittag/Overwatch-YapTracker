@@ -90,7 +90,7 @@ def test_the_words_for_each_state(service):
     assert state_text(service) == "The voice is on this PC. It's off, so it uses no memory."
     service.switch(True)
     assert state_text(service) == "The voice is waking up."
-    service._child.on_event("ready", 1.0, 1.0)
+    service._child.on_event("ready", 1.0, 300.0, 1.0)
     assert state_text(service) == "The voice is ready."
 
 
