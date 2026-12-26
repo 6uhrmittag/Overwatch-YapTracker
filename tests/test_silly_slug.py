@@ -241,8 +241,10 @@ def test_every_quoted_line_gets_its_real_writer():
     """#979: the AI gave your second line to a stranger it made up."""
     said = [["the big one", "haaaappy pewpew :3"], ["the big one", "ouch"],
             ["the other big one", "moin"], ["stranger 1", "WAHOOOO"]]  # fmt: skip
-    page = ('dear diary. a loud one typed "haaaappy pewpew :3" and somebody far away typed '
-            '"ouch". a tall one typed "moin". the big one typed "WAHOOOO". i ate a leaf.')  # fmt: skip
+    page = (
+        'dear diary. a loud one typed "haaaappy pewpew :3" and somebody far away typed "ouch". '
+        'a tall one typed "moin". the big one typed "WAHOOOO". i ate a leaf.'
+    )
     assert slug.credit(page, said) == (
         'dear diary. the big one typed "haaaappy pewpew :3" and then "ouch". the other big one '
         'typed "moin". a loud one typed "WAHOOOO". i ate a leaf.')  # fmt: skip
