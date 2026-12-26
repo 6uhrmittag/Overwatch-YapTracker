@@ -12,10 +12,9 @@ from yaptracker.voice.engine import VOICES
 from yaptracker.voice.service import voice_name
 
 ABOUT = (
-    f"The voice is a {voice_model.SIZE / 1e6:.0f} MB download from GitHub "
-    f"({voice_model.SOURCE}). It runs on your PC: no chat text is sent anywhere, and only you "
-    "hear it."
+    f"The voice is a {voice_model.SIZE / 1e6:.0f} MB download from GitHub ({voice_model.SOURCE})."
 )
+PRIVATE = "It runs on your PC. No chat text is sent anywhere. Only you hear it."
 SWITCH_HINT = (
     "A voice on your PC for the chat. For now you can try the voices here. Reading the chat "
     "in Live comes next."
@@ -71,6 +70,7 @@ def read_aloud_card() -> None:  # noqa: C901 - a card builder: its handlers need
                 numbers = ui.label().classes("yt-meta").mark("voice-numbers")
                 button("Cancel", lambda: cancel(), "quiet").mark("voice-cancel")
             ui.label(ABOUT).classes("yt-hint")
+            ui.label(PRIVATE).classes("yt-hint")
             ui.label("Voices").classes("yt-setting-name")
             ui.label(
                 "Every yapper gets one of the ticked voices and keeps it. Voice 1 to 5 are "
