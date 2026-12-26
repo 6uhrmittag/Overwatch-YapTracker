@@ -8,10 +8,13 @@ from yaptracker.store.repo import Store
 from yaptracker.voice.cast import Cast, key_of, own_voice
 from yaptracker.voice.live import MAX_AGE_S, LiveVoice, language, speakable
 
+FRUITS = ("apples", "bananas", "cherries", "damsons", "elderberries", "figs")
+
 
 class FakeVoice:
     def __init__(self):
         self.running, self.listeners, self.said, self.hushed = True, [], [], 0
+        self.generation = 0
 
     def say(self, text, lang, voice):
         if not self.running:
@@ -56,6 +59,11 @@ class Rig:
             ts=self.t - ago, text=text, speaker_raw=who,
             match_id=self.match if match == "same" else match, **more,
         )  # fmt: skip
+
+    def add(self, who):
+        if who not in self.players:
+            self.players[who] = self.store.add_player(who, self.t)
+        return self.players[who]
 
     def wait(self, seconds):
         """Time goes by, looked at four times a second as the app does."""
@@ -128,19 +136,19 @@ def test_nothing_from_before_the_switch_and_nothing_while_it_is_off(rig):
 
 
 def test_a_chat_faster_than_the_voice_skips_the_oldest_and_late_lines_are_dropped(rig):
-    for n in range(1, 7):
-        rig.line(f"line number {n}")
+    for fruit in FRUITS:  # six lines that are not readings of each other
+        rig.line(f"I like {fruit}")
     rig.wait(2.5)  # all six settle together: only three may wait, the newest three
-    assert rig.texts() == ["line number 4"]
-    assert [line.text for line in rig.live._ready] == ["line number 5", "line number 6"]
+    assert rig.texts() == ["I like damsons"]
+    assert [line.text for line in rig.live._ready] == ["I like elderberries", "I like figs"]
     rig.wait(4)
     rig.voice.finish()
     rig.wait(0.25)
-    assert rig.texts()[-1] == "line number 5"  # 6.75 s old: still in time
+    assert rig.texts()[-1] == "I like elderberries"  # 6.75 s old: still in time
     rig.wait(4)
     rig.voice.finish()
     rig.wait(0.25)
-    assert rig.texts() == ["line number 4", "line number 5"]  # 6 is older than 10 s by now
+    assert rig.texts() == ["I like damsons", "I like elderberries"]  # 6 is older than 10 s by now
     assert rig.live._counts["too late"] == 1 and rig.live._counts["skipped, chat too fast"] == 3
     assert rig.live._counts["spoken"] == 2
     rig.line("a fresh one")
@@ -245,3 +253,118 @@ def test_everybody_keeps_a_voice_and_a_match_shares_none_while_one_is_free():
     assert alone.voice(5, (2,)) == 2  # its voice was unticked: one of those left
     assert key_of(None, "Ana ") == key_of(None, "ana") != key_of(None, "Lena")
     assert key_of(7, "Ana") == 7
+
+
+# Found by the review of #984 ----------------------------------------------------------------
+
+
+def test_a_restarted_voice_speaks_again_at_once(rig):
+    rig.line("the voice dies while this one is made")
+    rig.wait(2.5)
+    assert len(rig.voice.said) == 1
+    rig.voice.generation += 1  # its process died and was started once more: no "done" ever
+    rig.line("and this one is heard")
+    rig.wait(2.5)
+    assert rig.texts()[-1] == "and this one is heard"
+
+
+def test_a_line_that_got_the_id_of_a_removed_one_is_spoken(rig):
+    """SQLite hands the newest ids out again after the tidy-up removed those lines for good."""
+    rig.store.set_notes(rig.add("Ana"), "stays, whatever happens to her lines")
+    first = rig.line("this is the first line")
+    rig.wait(2.5)
+    rig.voice.finish()
+    rig.store.remove_lines([first])
+    rig.wait(1)
+    again = rig.line("a new line under the old number")
+    assert again == first
+    rig.wait(2.5)
+    assert rig.texts() == ["this is the first line", "a new line under the old number"]
+    rig.voice.finish()
+    rig.store.remove_lines([again])
+    again = rig.line("and once more without a look between")  # removed and stored in one go
+    assert again == first
+    rig.wait(2.5)
+    assert rig.texts()[-1] == "and once more without a look between"
+
+
+def test_icon_tags_are_not_read_out(rig):
+    assert speakable("Thanks! [icon:thumbs-up] \u25c7") == "Thanks!"
+    rig.line("Thanks! [icon:thumbs-up]")
+    rig.wait(2.5)
+    assert rig.texts() == ["Thanks!"]
+
+
+def test_a_line_flagged_or_deleted_while_it_waits_for_its_turn_stays_silent(rig):
+    rig.line("a long line the voice is busy with")
+    rig.wait(2.5)
+    flagged, deleted, kept = (rig.line(f"I like {fruit}", who="Lena") for fruit in FRUITS[:3])
+    rig.wait(2.5)
+    assert len(rig.voice.said) == 1  # the three have settled and wait for the voice
+    rig.store.set_flag(flagged, "manual")
+    rig.store.delete_message(deleted, rig.t)
+    rig.voice.finish()
+    rig.wait(0.25)
+    assert rig.texts() == ["a long line the voice is busy with", "I like cherries"]
+    assert rig.live._counts["gone"] == 2 and kept
+
+
+def test_a_line_read_late_from_another_match_changes_nothing(rig):
+    config.save_read_aloud_voices((0, 1))
+    own = {who: own_voice(key_of(rig.add(who), None), (0, 1)) for who in ("Ana", "Bo", "Cy")}
+    first, second = next(  # two voices, three people: two of them share one
+        (a, b) for a in own for b in own if a < b and own[a] == own[b]
+    )
+    rig.line("the first one speaks here", who=first)
+    rig.wait(2.5)
+    rig.voice.finish()
+    rig.line("the second takes the other voice", who=second)
+    rig.wait(2.5)
+    rig.voice.finish()
+    before = [said[2] for said in rig.voice.said]
+    assert before[0] != before[1]
+    rig.line("a kept frame of the match before", who=second, ago=300, match=None)
+    rig.line("and speaks again after it", who=second)
+    rig.wait(2.5)
+    assert rig.voice.said[-1][2] == before[1]  # the same match, the same voices
+    assert rig.live._counts["read late"] == 1 and rig.live._counts["spoken"] == 2
+
+
+def test_a_name_is_not_said_before_nothing(rig):
+    config.save_read_aloud_names(True)
+    rig.line("\u25c7", who="Lena")
+    rig.wait(2.5)
+    assert rig.voice.said == [] and rig.live._counts["nothing to say"] == 1
+
+
+def test_people_i_know_never_means_a_nope_even_with_notes(rig):
+    config.save_read_aloud_whose("known")
+    for who, verdict, notes in (("Nope", "avoid", "flamed the whole match"),
+                                ("Noted", None, "the nice Lucio"), ("Fun", "fun", "")):  # fmt: skip
+        player = rig.add(who)
+        rig.store.set_verdict(player, verdict)
+        rig.store.set_notes(player, notes)
+        rig.line(f"a line by {who}", who=who)
+    rig.wait(2.5)
+    rig.voice.finish()
+    rig.wait(0.25)
+    assert rig.texts() == ["a line by Noted", "a line by Fun"]
+    assert rig.store.sticker(999) is None
+
+
+def test_a_repeated_reading_and_a_piece_are_said_once(rig):
+    """The light reader stores them as lines of their own until the tidy-up removes them."""
+    rig.line("can we group up before the next fight")
+    rig.wait(2.5)
+    rig.voice.finish()
+    rig.line("can we group up before the next figh")  # read once more, a letter short
+    rig.line("can we group")  # a piece
+    rig.line("can we group up before the next fight", who="Lena")  # somebody else may
+    rig.wait(2.5)
+    assert rig.texts()[-1] == "can we group up before the next fight" and len(rig.voice.said) == 2
+    assert rig.live._counts["repeat"] == 2
+    rig.voice.finish()
+    rig.wait(20)
+    rig.line("can we group up before the next fight")  # later: they said it again
+    rig.wait(2.5)
+    assert len(rig.voice.said) == 3

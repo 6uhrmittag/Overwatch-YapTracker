@@ -934,6 +934,12 @@ class Store:
                 conn.execute("ROLLBACK")
                 raise
 
+    def sticker(self, player_id: int) -> tuple[str | None, str] | None:
+        """A player's verdict and notes and nothing else: asked for every line that could be
+        read aloud (#984), where player() with its counts is far too much. None: no such one."""
+        rows = self._read("SELECT verdict, notes FROM players WHERE id = ?", (player_id,))
+        return (rows[0][0], rows[0][1] or "") if rows else None
+
     def set_verdict(self, player_id: int, verdict: str | None) -> None:
         self._write("UPDATE players SET verdict = ? WHERE id = ?", (verdict, player_id))
 
