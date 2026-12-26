@@ -655,7 +655,7 @@ html.yt-corners-soft { --yt-radius-card: 8px; --yt-radius-tile: 8px; --yt-radius
   html.yt-buttons-soft :is(.yt-btn, .yt-verdict, .yt-seg-item, .yt-new-yaps, .yt-logo):not(.yt-pinned *) { box-shadow: none; }
   html.yt-buttons-soft .yt-btn:active:not(.yt-pinned *) { transform: none; }
   html.yt-buttons-soft .yt-btn--primary:not(.yt-pinned *) { background: color-mix(in srgb, var(--yt-accent) 15%, transparent); color: var(--yt-text); }
-  html.yt-buttons-soft .yt-btn--primary:hover:not([disabled], .yt-pinned *) { background: color-mix(in srgb, var(--yt-accent) 30%, transparent); }
+  html.yt-buttons-soft .yt-btn--primary:hover:not([disabled]):not(.yt-pinned *) { background: color-mix(in srgb, var(--yt-accent) 30%, transparent); }
   html.yt-headings-plain :is(.yt-h1, .yt-h2, .yt-yapper-name, .yt-profile-name, .yt-tile-value, .yt-strip-label, .yt-face-chip-name, .yt-lookup-name, .yt-face-banner, .yt-face-name, .yt-who-name, .yt-wrote-name, .yt-theory-kicker, .yt-anyway-lead, .yt-lab-nap-title, .yt-update-what):not(.yt-pinned *) { font-family: var(--yt-body); font-style: normal; font-weight: 800; text-transform: none; }
 }
 
