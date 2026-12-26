@@ -52,6 +52,10 @@ TITLE = "A word from YapTracker"
 NO_WINDOW = "YapTracker is recording, but its window couldn't open."
 LOW_MEMORY = " Your PC is low on memory. Close some apps, then open YapTracker again."
 TRY_AGAIN = " Open YapTracker again to try once more."
+BUSY_PC = ("YapTracker is recording. Its window is slow to open because your PC is very busy. "
+           "It should appear on its own.")  # fmt: skip
+_WM_CLOSE = 0x10
+_DIALOG = "#32770"  # the window class of a Windows message box
 
 
 @dataclass(frozen=True)
@@ -212,19 +216,59 @@ def message(low: bool) -> str:
     return NO_WINDOW + (LOW_MEMORY if low else TRY_AGAIN)
 
 
-def say(text: str) -> None:
+def say(text: str) -> Callable[[], None]:
     """A plain Windows message on its own thread: it waits for OK. Not on top and not pushed
-    to the front: it may come up in the middle of a match."""
+    to the front: it may come up in the middle of a match. Returns what closes it again (the
+    window opened after all, #898); closing one that is gone, or not there yet, is fine."""
     if sys.platform != "win32":
-        return
+        return lambda: None
+    import ctypes
+    from ctypes import wintypes
+
+    user32 = ctypes.WinDLL("user32", use_last_error=True)
+    callback = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+    user32.EnumThreadWindows.argtypes = [wintypes.DWORD, callback, wintypes.LPARAM]
+    user32.GetClassNameW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
+    user32.PostMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM,
+                                    wintypes.LPARAM]  # fmt: skip
+    user32.MessageBoxW.argtypes = [wintypes.HWND, wintypes.LPCWSTR, wintypes.LPCWSTR,
+                                   wintypes.UINT]  # fmt: skip
+    shown: dict = {"thread": None}
+    over = threading.Event()  # closed, or OK was clicked
 
     def show() -> None:
-        import ctypes
+        shown["thread"] = threading.get_native_id()
+        if not over.is_set():
+            # Not titled "YapTracker...": the app window is found by that (single_instance).
+            user32.MessageBoxW(None, text, TITLE, 0x30)  # OK, warning sign
+        over.set()
 
-        # Not titled "YapTracker...": the app window is found by that (single_instance).
-        ctypes.windll.user32.MessageBoxW(None, text, TITLE, 0x30)  # OK, warning sign
+    box = threading.Thread(target=show, name="window message", daemon=True)
 
-    threading.Thread(target=show, name="window message", daemon=True).start()
+    @callback
+    def close_dialog(hwnd, _) -> bool:
+        name = ctypes.create_unicode_buffer(32)
+        user32.GetClassNameW(hwnd, name, 32)
+        if name.value == _DIALOG:
+            user32.PostMessageW(hwnd, _WM_CLOSE, 0, 0)  # an OK-only box closes on it
+        return True
+
+    def closing() -> None:
+        # The box may not be on screen yet, and on a busy PC that can take: ask until its
+        # thread is done, however long (a daemon thread, like the box's).
+        while box.is_alive():
+            if shown["thread"] is not None:
+                user32.EnumThreadWindows(shown["thread"], close_dialog, 0)
+            box.join(0.2)
+
+    def close() -> None:
+        if over.is_set():
+            return
+        over.set()  # one that hasn't come up yet doesn't
+        threading.Thread(target=closing, name="window message close", daemon=True).start()
+
+    box.start()
+    return close
 
 
 def own_log() -> str:
@@ -254,7 +298,7 @@ class Window:
         *,
         server_up: Callable[[], bool] = lambda: True,
         on_screen: Callable[[], bool] = lambda: False,
-        tell: Callable[[str], None] | None = say,
+        tell: Callable[[str], Callable[[], None] | None] | None = say,
         to_front: Callable[[], object] | None = None,
         memory: Callable[[], Memory | None] = memory,
         lowered: Callable[..., None] = priority.window,
@@ -282,6 +326,9 @@ class Window:
         self._began = 0.0
         self._before = 0  # page loads before the try under way: an earlier try's don't count
         self._low = False  # memory was low at some point of the tries
+        self._said: list[Callable[[], None]] = []  # what closes the messages still up
+        self._said_busy = False
+        self._quitting: str | None = None  # why the app ends on purpose ("for an update")
         self.state = "new"  # new | opening | open | none | closed: for the log and the tests
 
     # --- what NiceGUI uses -----------------------------------------------------------------
@@ -298,6 +345,11 @@ class Window:
 
     def stop(self) -> None:
         self._stop.set()
+
+    def quitting(self, why: str) -> None:
+        """The app is about to end on purpose (#898): the window's process ending now, however
+        it ends (the setup ends it if it is slow to go), is no error and never tried again."""
+        self._quitting = why
 
     def again(self) -> None:
         """YapTracker was started again while this one runs (#878). Without a window that
@@ -370,12 +422,43 @@ class Window:
         log.error("window: no window after %d %s, recording goes on without it%s", tries,
                   "tries" if tries > 1 else "more try",
                   " (low on memory)" if self._low else "")  # fmt: skip
-        if self._tell is not None:
-            try:
-                self._tell(message(self._low))
-            except Exception:  # low on memory, even a message box can fail
-                log.exception("window: couldn't say so in a message")
+        self._unsay()  # "it should appear on its own" no longer holds
+        self._say(message(self._low))
         return "none"
+
+    def _say(self, text: str) -> None:
+        if self._tell is None:
+            return
+        try:
+            close = self._tell(text)
+        except Exception:  # low on memory, even a message box can fail
+            log.exception("window: couldn't say so in a message")
+            return
+        if close is not None:
+            self._said.append(close)
+
+    def _unsay(self) -> bool:
+        """Close the messages still up; True if there were any."""
+        said, self._said = self._said, []
+        for close in said:
+            try:
+                close()
+            except Exception:
+                log.exception("window: couldn't close its message")
+        return bool(said)
+
+    def _opened(self) -> None:
+        """The window is there: what was said about it not coming is taken back (#898)."""
+        if self._unsay():
+            log.info("window: it opened, so the message about it was closed")
+
+    def _quit(self, process) -> bool:
+        """Its process ended while the app quits on purpose: said calmly, True."""
+        if self._quitting is None:
+            return False
+        log.info("window: its process (pid %s) ended with exit code %s as YapTracker quits %s",
+                 process.pid, process.exitcode, self._quitting)  # fmt: skip
+        return True
 
     def _priority(self, process, lowered: bool, quiet: bool = False) -> None:
         """Normal while the window starts, the game first once its page is up (#896)."""
@@ -415,10 +498,13 @@ class Window:
             if self._loads() > self._before:
                 self.state = "open"
                 log.info("window: page loaded after %.1f s (pid %s)", took, process.pid)
+                self._opened()
                 return "open"
             if not process.is_alive():
                 if process.exitcode == 0:  # opened and closed faster than we look
                     log.info("window: closed (exit code 0) before its page was seen")
+                    return "closed"
+                if self._quit(process):
                     return "closed"
                 return (
                     f"its process (pid {process.pid}) ended with exit code "
@@ -446,6 +532,9 @@ class Window:
                 log.warning("window: no page after %.0f s%s, window %s; its process (pid %s) "
                             "is slow but gets somewhere, left to open; free: %s", took, server,
                             where, process.pid, self._free(progress.vitals))  # fmt: skip
+                if progress.vitals.busy and not self._said_busy:
+                    self._said_busy = True  # once, however long it takes
+                    self._say(BUSY_PC)
             self._wait(POLL_S)
         return "stopped"
 
@@ -462,12 +551,15 @@ class Window:
                 self.state = "open"
                 log.warning("window: opened after all, %.0f s after the start",
                             self._clock() - self._began)  # fmt: skip
+                self._opened()
                 if self.asked:
                     self._front()
                 return "open"
             if process is not None and not process.is_alive():
                 if process.exitcode == 0:
                     log.info("window: closed (exit code 0) without ever loading its page")
+                    return "closed"
+                if self._quit(process):
                     return "closed"
                 log.error("window: its process (pid %s), left to itself, ended with exit code %s",
                           process.pid, process.exitcode)  # fmt: skip
@@ -524,6 +616,8 @@ class Window:
             return "stopped"
         if process.exitcode == 0:
             log.info("window: closed (exit code 0)")
+        elif self._quit(process):
+            pass
         else:  # not the user's doing; the app ends with its window all the same
             log.error("window: its process (pid %s) ended with exit code %s; its own log says: %s",
                       process.pid, process.exitcode, self._own_log() or "nothing")  # fmt: skip
@@ -576,6 +670,12 @@ def again() -> None:
     """A second start of YapTracker asked for the window (#878)."""
     for window in _windows[-1:]:
         window.again()
+
+
+def quitting(why: str) -> None:
+    """The app ends on purpose, e.g. "for an update" (#898)."""
+    for window in _windows[-1:]:
+        window.quitting(why)
 
 
 def asked() -> bool:
