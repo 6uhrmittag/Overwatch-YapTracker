@@ -41,6 +41,7 @@ STEP_CPU_S = 0.2
 # process that uses real CPU time is never ended, however long it takes.
 NO_STEP_S = 600.0
 TICKING_S = 3.0  # CPU time in NO_STEP_S that is only waiting (0.75 s) with room to spare
+MIN_SPAN_S = 0.1  # CPU seconds of all cores together between two looks at the PC's load
 LOOK_S = 5.0  # how often CPU time is looked at (a walk through the process list)
 POLL_S = 0.5
 UP_S = 120.0  # a page asked for is taken as up after this, connected or not
@@ -133,16 +134,22 @@ class Looks:
 
     def __init__(self) -> None:
         self._before = priority.pc_times()
+        self._load: float | None = None  # as last worked out
 
     def __call__(self, pid: int | None = None, earlier: tuple[int, ...] = ()) -> Vitals:
         """`earlier`: window processes of tries before; a WebView2 browser one of them started
         can live on and do this one's work (see priority.window)."""
         try:
             now, before = priority.pc_times(), self._before
-            load = None
-            if now is not None and before is not None and now[1] > before[1]:
-                load = min(100.0, max(0.0, 100 * (now[0] - before[0]) / (now[1] - before[1])))
+            # Asked again within a moment (Windows counts in ticks of 16 ms): no time has
+            # passed to measure, the load of the look before still holds.
+            if now is not None and before is not None and now[1] - before[1] >= MIN_SPAN_S:
+                busy = 100 * (now[0] - before[0]) / (now[1] - before[1])
+                self._load = min(100.0, max(0.0, busy))
                 self._before = now
+            elif before is None:
+                self._before = now
+            load = self._load
             if pid is None:
                 return Vitals(load=load)
             tree = [pid]
