@@ -120,3 +120,18 @@ async def test_no_matches_together_says_so(user: User, store):
     await user.should_see("Biscuit")
     user.find(marker=f"yapper-{biscuit}").click()
     await user.should_see("No matches together yet.")
+
+
+async def test_a_voice_for_this_yapper_only_with_read_chat_aloud_on(user: User, store):
+    """#985: picked here, it wins over the voice that picks itself."""
+    await open_profile(user)
+    await user.should_not_see("Picks itself")  # Read chat aloud is off: no row
+    user.find(marker="back-to-yappers").click()
+    config.save_read_aloud(True)
+    await open_profile(user)
+    await user.should_see("Picks itself")
+    assert store.voice_of(1) is None
+    user.find(marker="player-voice-4").click()
+    assert store.voice_of(1) == 3  # Voice 4 is the model's index 3
+    user.find(marker="player-voice-auto").click()
+    assert store.voice_of(1) is None

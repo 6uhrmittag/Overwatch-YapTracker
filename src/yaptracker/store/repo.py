@@ -882,6 +882,14 @@ class Store:
         """Mark a line as spicy ('manual') or take it back (None) (#77)."""
         self._write("UPDATE chat_messages SET flagged = ? WHERE id = ?", (flagged, message_id))
 
+    def voice_of(self, player_id: int) -> int | None:
+        """The voice (0-9) picked for this yapper (#982); None: it picks itself."""
+        rows = self._read("SELECT voice FROM players WHERE id = ?", (player_id,))
+        return rows[0][0] if rows else None
+
+    def set_voice(self, player_id: int, voice: int | None) -> None:
+        self._write("UPDATE players SET voice = ? WHERE id = ?", (voice, player_id))
+
     def set_notes(self, player_id: int, notes: str) -> None:
         self._write("UPDATE players SET notes = ? WHERE id = ?", (notes, player_id))
 
@@ -893,12 +901,13 @@ class Store:
         """OCR made two players of one person (#28): source goes into target, nothing is lost.
 
         Their lines move over, notes are joined, source's names become target's aliases, a
-        missing verdict is taken over, first/last met combined. One transaction.
+        missing verdict (and picked voice, #982) is taken over, first/last met combined. One
+        transaction.
         """
         with self._lock:
             conn = self._conn
             source = conn.execute(
-                "SELECT display_name, verdict, notes, first_seen, last_seen FROM players "
+                "SELECT display_name, verdict, notes, first_seen, last_seen, voice FROM players "
                 "WHERE id = ?", (source_id,)
             ).fetchone()  # fmt: skip
             target = conn.execute(
@@ -907,7 +916,7 @@ class Store:
             ).fetchone()
             if source is None or target is None or source_id == target_id:
                 return
-            name, verdict, notes, first, last = source
+            name, verdict, notes, first, last, voice = source
             joined = "\n\n".join(n.strip() for n in (target[1], notes) if n and n.strip())
             firsts = [t for t in (target[2], first) if t is not None]
             lasts = [t for t in (target[3], last) if t is not None]
@@ -924,9 +933,9 @@ class Store:
                 )
                 conn.execute(
                     "UPDATE players SET notes = ?, verdict = COALESCE(verdict, ?), "
-                    "first_seen = ?, last_seen = ? WHERE id = ?",
-                    (joined, verdict, min(firsts, default=None), max(lasts, default=None),
-                     target_id),
+                    "voice = COALESCE(voice, ?), first_seen = ?, last_seen = ? WHERE id = ?",
+                    (joined, verdict, voice, min(firsts, default=None),
+                     max(lasts, default=None), target_id),
                 )  # fmt: skip
                 conn.execute("DELETE FROM players WHERE id = ?", (source_id,))
                 conn.execute("COMMIT")

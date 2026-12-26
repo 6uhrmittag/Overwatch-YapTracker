@@ -673,6 +673,18 @@ def save_read_aloud_names(on: bool, path: Path | None = None) -> None:
     _save(path, data)
 
 
+def read_aloud_translation(path: Path | None = None) -> bool:
+    """Read the translation instead of the line when it has one: off unless switched on."""
+    return _load(path or paths.config_file()).get("read_aloud_translation") is True
+
+
+def save_read_aloud_translation(on: bool, path: Path | None = None) -> None:
+    path = path or paths.config_file()
+    data = _load(path)
+    data["read_aloud_translation"] = bool(on)
+    _save(path, data)
+
+
 def read_aloud_voices(path: Path | None = None) -> tuple[int, ...]:
     """The voices (0-9) that are given to players; never none."""
     saved = _load(path or paths.config_file()).get("read_aloud_voices")
