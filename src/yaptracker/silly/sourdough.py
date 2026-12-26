@@ -150,7 +150,7 @@ CSS = """
 .yt-silly-sourdough { display: flex; align-items: center; gap: 16px; min-height: 94px; }
 .yt-silly-sourdough-picture { flex: none; line-height: 0; }
 .yt-silly-sourdough-side { flex: 1; min-width: 0; }
-.yt-silly-sourdough-big { font: italic 800 28px/1 var(--yt-display); text-transform: uppercase; }
+.yt-silly-sourdough-big { font: var(--yt-display-style) 800 28px/1 var(--yt-display); text-transform: var(--yt-display-case); }
 .yt-silly-sourdough-foam { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 6px; }
 .yt-silly-sourdough-bubble { padding: 1px 10px 2px; border-radius: 99px; background: #f0dcb4; color: #3a2412; font-size: 15px; font-weight: 800; }
 .yt-silly-sourdough-still { font-size: 15px; font-weight: 700; color: var(--yt-muted); }

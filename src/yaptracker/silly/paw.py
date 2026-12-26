@@ -111,12 +111,12 @@ CSS = """
 .yt-silly-paw-paw { flex: none; line-height: 0; }
 .yt-silly-paw-side { flex: 1; min-width: 0; }
 .yt-silly-paw-small { font-size: 15px; font-weight: 700; color: var(--yt-text-soft); }
-.yt-silly-paw-big { font: italic 800 24px/1.1 var(--yt-display); }
-.yt-silly-paw-big--up { font-size: 52px; line-height: 1; padding: 4px 0; transform: rotate(-4deg); transform-origin: left; color: var(--yt-accent); }
+.yt-silly-paw-big { font: var(--yt-display-style) 800 24px/1.1 var(--yt-display); }
+.yt-silly-paw-big--up { font-size: 52px; line-height: 1; padding: 4px 0; transform: rotate(-4deg); transform-origin: left; color: var(--yt-accent-text); }
 .yt-silly-paw-big--up.yt-silly-paw-big--long { font-size: 30px; }
 .yt-silly-paw-ask { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 6px; padding-bottom: 4px; }
 .yt-silly-paw-btn { height: 40px; padding: 0 8px; }
-.yt-silly-paw-field { grid-column: span 2; height: 40px; padding: 0 12px; border-radius: 12px; background: var(--yt-ground); border: 2px solid var(--yt-line-strong); font-weight: 600; }
+.yt-silly-paw-field { grid-column: span 2; height: 40px; padding: 0 12px; border-radius: var(--yt-radius-field); background: var(--yt-ground); border: 2px solid var(--yt-line-strong); font-weight: 600; }
 .yt-silly-paw-paw--up { animation: yt-silly-paw-wave .7s ease-out; }
 @keyframes yt-silly-paw-wave { from { transform: translateY(40px) rotate(-30deg); } 50% { transform: translateY(-4px) rotate(20deg); } to { transform: none; } }
 @media (prefers-reduced-motion: reduce) { .yt-silly-paw-paw--up { animation: none; } }

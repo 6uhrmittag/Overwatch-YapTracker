@@ -178,7 +178,7 @@ CSS = """
 .yt-silly-egg-picture { flex: none; line-height: 0; }
 .yt-silly-egg-picture:empty { display: none; }
 .yt-silly-egg-side { flex: 1; min-width: 0; }
-.yt-silly-egg-big { font: italic 800 32px/1 var(--yt-display); text-transform: uppercase; }
+.yt-silly-egg-big { font: var(--yt-display-style) 800 32px/1 var(--yt-display); text-transform: var(--yt-display-case); }
 .yt-silly-egg-small { font-size: 15px; font-weight: 700; color: var(--yt-muted); }
 .yt-silly-egg-nest { display: flex; align-items: center; gap: 6px; margin-top: 6px; line-height: 0; }
 .yt-silly-egg-nest .yt-silly-egg-new { animation: none; }

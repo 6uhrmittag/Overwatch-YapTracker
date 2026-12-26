@@ -124,7 +124,7 @@ CSS = """
 .yt-silly-first-side { flex: 1; min-width: 0; }
 .yt-silly-first-word { font-size: 17px; line-height: 1.15; font-weight: 700; color: var(--yt-muted); overflow-wrap: anywhere; }
 .yt-silly-first-small { margin-top: 2px; font-size: 15px; line-height: 1.3; color: var(--yt-muted); }
-.yt-silly-first--new .yt-silly-first-word { font: italic 800 34px/1 var(--yt-display); text-transform: uppercase; color: var(--yt-accent); }
+.yt-silly-first--new .yt-silly-first-word { font: var(--yt-display-style) 800 34px/1 var(--yt-display); text-transform: var(--yt-display-case); color: var(--yt-accent-text); }
 .yt-silly-first--new .yt-silly-first-star { opacity: 1; animation: yt-silly-first-pop .5s ease-out; }
 @keyframes yt-silly-first-pop { from { transform: scale(0) rotate(-160deg); } 70% { transform: scale(1.2) rotate(10deg); } to { transform: none; } }
 @media (prefers-reduced-motion: reduce) { .yt-silly-first--new .yt-silly-first-star { animation: none; } }

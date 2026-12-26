@@ -93,7 +93,7 @@ def build(lab):
 
 CSS = """
 .yt-silly-psst { display: flex; align-items: center; gap: 14px; margin: -10px -12px; padding: 10px 12px; min-height: 64px; box-sizing: border-box; }
-.yt-silly-psst-big { font: italic 800 46px/1 var(--yt-display); flex: none; }
+.yt-silly-psst-big { font: var(--yt-display-style) 800 46px/1 var(--yt-display); flex: none; }
 .yt-silly-psst-side { min-width: 0; }
 .yt-silly-psst-head { font-size: 15px; font-weight: 700; color: var(--yt-muted); }
 .yt-silly-psst-said { font-size: 18px; font-weight: 700; line-height: 1.25; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }

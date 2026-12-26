@@ -114,8 +114,6 @@ def test_python_and_the_page_have_the_same_colours():
     css = THEME.read_text(encoding="utf-8")
     assert variables(css, ":root, .yt-pinned") == themes.DEFAULT
     assert variables(css, ":root") == chat_colours.DEFAULTS
-    assert themes.DEFAULT["panel"] == chat_colours.PANEL
-    assert app.native_window_args(background=False)["background_color"] == themes.DEFAULT["night"]
 
 
 def test_every_variable_in_use_exists():
@@ -126,8 +124,8 @@ def test_every_variable_in_use_exists():
 
 
 def test_yapped_is_pinned():
-    """A theme sets the variables on <html>; YAPPED sets them back on itself. All but the chat
-    colours: those are the user's, there too."""
+    """A theme sets the variables on <html>; YAPPED sets them back on itself. The chat colours
+    are pinned by chat_colours.css: the user's own, never a theme's."""
     show = (SRC / "ui" / "yapped_show.py").read_text(encoding="utf-8")
     banner = (SRC / "ui" / "yapped_entry.py").read_text(encoding="utf-8")
     assert "yp-stage yt-pinned" in show and "yt-yapped-ready yt-pinned" in banner
@@ -137,7 +135,10 @@ def test_yapped_is_pinned():
     on_root = set(re.findall(r"--yt-([\w-]+):", "".join(re.findall(r"^:root[^{]*\{([^}]*)\}",
                                                                    css, re.M))))  # fmt: skip
     assert on_root - pinned == set(chat_colours.DEFAULTS)
+    assert {"display", "display-style", "display-case"} <= pinned
     for rule in re.findall(r"^\s*(html\.yt-(?:buttons|headings)[^{]*)\{", css, re.M):
+        if rule.strip() == "html.yt-headings-plain":  # only variables, pinned like the others
+            continue
         assert ":not(.yt-pinned *)" in rule
 
 

@@ -129,7 +129,7 @@ CSS = """
 .yt-silly-switchboard { max-width: 376px; margin: 0 auto; }
 .yt-silly-switchboard-names { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); height: 20px; }
 .yt-silly-switchboard-name { text-align: center; font-size: 15px; line-height: 20px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 0 3px; }
-.yt-silly-switchboard-name--you { color: var(--yt-accent); font: italic 800 20px/20px var(--yt-display); text-transform: uppercase; }
+.yt-silly-switchboard-name--you { color: var(--yt-accent-text); font: var(--yt-display-style) 800 20px/20px var(--yt-display); text-transform: var(--yt-display-case); }
 .yt-silly-switchboard-board svg { display: block; }
 .yt-silly-switchboard-what { text-align: center; font-size: 15px; line-height: 1.2; font-weight: 700; color: var(--yt-muted); }
 .yt-silly-switchboard-cable { transform-box: fill-box; transform-origin: 50% 0; }

@@ -59,10 +59,12 @@ CSS = """
 .yt-silly-goldfish-fish { flex: none; height: 70px; }
 .yt-silly-goldfish-side { flex: 1; min-width: 0; }
 .yt-silly-goldfish-sign { width: fit-content; max-width: 100%; padding: 3px 18px 7px;
-  border-radius: 8px; background: var(--yt-text); color: var(--yt-ground);
+  border-radius: calc(var(--yt-radius-row) - 2px);
+  background: var(--yt-text); color: var(--yt-ground);
   box-shadow: 0 4px 0 var(--yt-line-strong); rotate: -2deg; transform-origin: left bottom;
   animation: yt-silly-goldfish-up .35s ease-out; }
-.yt-silly-goldfish-word { font: italic 800 50px/1 var(--yt-display); letter-spacing: .5px;
+.yt-silly-goldfish-word { font: var(--yt-display-style) 800 50px/1 var(--yt-display);
+  letter-spacing: .5px;
   white-space: nowrap; }
 .yt-silly-goldfish-who { margin-top: 7px; font-size: 15px; line-height: 1.2; font-weight: 700;
   color: var(--yt-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

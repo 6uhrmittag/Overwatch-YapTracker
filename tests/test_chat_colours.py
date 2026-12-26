@@ -1,12 +1,14 @@
 """Chat colours (#401): Overwatch's defaults, changeable in Settings, applied without a restart,
 a warning for hard-to-read colours, and yap snaps in the night look follow them."""
 
+import re
+
 import pytest
 from nicegui.testing import User, user_simulation
 
-from yaptracker import chat_colours, config
+from yaptracker import chat_colours, config, themes
 from yaptracker.snaps import PRESETS, Style, preset_of, remembered, with_preset
-from yaptracker.ui import shell
+from yaptracker.ui import look, shell
 
 
 def test_overwatch_defaults_with_system_grey_and_what_you_saved():
@@ -20,16 +22,50 @@ def test_overwatch_defaults_with_system_grey_and_what_you_saved():
 
 
 def test_readable_on_the_dark_panel():
-    assert round(chat_colours.contrast("#000000", "#ffffff")) == 21
+    assert round(themes.contrast("#000000", "#ffffff")) == 21
     assert all(chat_colours.readable(c) for c in ("#00c1ff", "#fd8d00", "#ffff00", "#8a93a6"))
     assert not chat_colours.readable("#3a2a6a")  # a dark purple
 
 
 def test_css_and_js_set_the_theme_variables():
-    colours = {**chat_colours.DEFAULTS, "team": "#123456"}
-    assert "--yt-team: #123456;" in chat_colours.css(colours)
-    assert chat_colours.css(colours).startswith("html:root {")  # wins over theme.css
-    assert "s.setProperty('--yt-team', '#123456');" in chat_colours.js(colours)
+    chat_colours.save("team", "#123456")
+    assert "--yt-team: #123456;" in chat_colours.css()
+    assert chat_colours.css().startswith("html:root {")  # wins over theme.css
+    assert "--yt-team: #123456;" in themes.js(themes.active(), look.css())  # an open page too
+
+
+def test_the_window_follows_the_theme_snaps_and_yapped_dont():
+    """#981: yours beat the theme's in the window; snaps, clips and YAPPED never see the theme's."""
+    themes.use("daylight")
+    own = themes.BUILT_IN["daylight"].chat
+    assert chat_colours.window() == own
+    assert chat_colours.current() == chat_colours.DEFAULTS
+    page, yapped = chat_colours.css().splitlines()
+    assert page.startswith("html:root") and f"--yt-team: {own['team']};" in page
+    assert yapped.startswith(".yt-pinned") and "--yt-team: #00c1ff;" in yapped
+    assert set(re.findall(r"--yt-(\w+):", yapped)) == set(chat_colours.DEFAULTS)
+    assert remembered(Style().to_dict(), chat_colours.current()).team == "#00c1ff"
+
+    chat_colours.save("team", "#aa0044")
+    assert config.chat_colours() == {"team": "#aa0044"}  # only what was picked is stored
+    for theme_id in ("daylight", "the-void", "yaptracker"):
+        themes.use(theme_id)
+        assert chat_colours.window()["team"] == chat_colours.current()["team"] == "#aa0044"
+        assert chat_colours.window()["match"] == (own | {} if theme_id == "daylight" else
+                                                  chat_colours.DEFAULTS)["match"]  # fmt: skip
+
+
+def test_five_colours_saved_at_once_dont_block_a_theme():
+    config.save_chat_colours({**chat_colours.DEFAULTS, "group": "#ABCDEF"})  # before #981
+    themes.use("daylight")
+    assert chat_colours.picked() == {"group": "#abcdef"}
+    assert chat_colours.window()["team"] == "#0077a8"
+
+
+def test_readable_goes_by_the_themes_cards():
+    assert chat_colours.readable("#ffff00") and not chat_colours.readable("#3a2a6a")
+    themes.use("daylight")
+    assert not chat_colours.readable("#ffff00") and chat_colours.readable("#3a2a6a")
 
 
 def test_snaps_in_the_night_look_follow_the_chat_colours():

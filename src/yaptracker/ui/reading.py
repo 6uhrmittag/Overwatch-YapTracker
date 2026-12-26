@@ -167,7 +167,7 @@ def ai_correction_row() -> None:
     with ui.element("p").classes("yt-hint").mark("ai-correct-status"):
         status = ui.label().style("display: inline")
         where = ui.link("Translate chat → AI", "#translate").style(
-            "color: var(--yt-accent); margin-left: 4px"
+            "color: var(--yt-accent-text); margin-left: 4px"
         )
         where.mark("ai-correct-key-link")
 

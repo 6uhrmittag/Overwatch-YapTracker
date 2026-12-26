@@ -120,9 +120,9 @@ def build(lab):
 
 
 CSS = """
-.yt-silly-stars-sky { border-radius: 10px; overflow: hidden; background: linear-gradient(#0b0f24, #1b1740); }
+.yt-silly-stars-sky { border-radius: var(--yt-radius-row); overflow: hidden; background: linear-gradient(#0b0f24, #1b1740); }
 .yt-silly-stars-sky svg { display: block; width: 100%; height: auto; }
-.yt-silly-stars-name { margin-top: 6px; font: italic 800 26px/1.1 var(--yt-display); text-transform: uppercase; color: var(--yt-text); }
+.yt-silly-stars-name { margin-top: 6px; font: var(--yt-display-style) 800 26px/1.1 var(--yt-display); text-transform: var(--yt-display-case); color: var(--yt-text); }
 .yt-silly-stars-small { font-size: 15px; line-height: 1.3; color: var(--yt-muted); }
 .yt-silly-stars-lines { animation: yt-silly-stars-in 1.2s ease-out; }
 .yt-silly-stars-now { animation: yt-silly-stars-pop .6s ease-out; }

@@ -103,6 +103,7 @@ sentence count, tech words) with a small allowlist, each entry with its reason.
 | `danger` | `#ff5c66` | Nope, errors |
 | `panel-hover` | `#2a303d` | Chips on a raised panel, hovered |
 | `on-accent` | `#12151c` | Text and icons on `accent` (`new-yaps-ink` `#1a1205`: on Live's "new yaps" button) |
+| `accent-text` | `#ff9c2a` | Words and icons in the accent colour |
 | `accent-light` | `#ffb45a` | The meter's second stripe |
 | `ok-ground`, `ok-line` | `#1c2a22`, `#2f5a3a` | Behind and around `ok`: Listening, Saved, Victory |
 | `danger-ground` | `#2b1214` | Behind `danger`: Defeat, a Nope's chip |
@@ -118,8 +119,17 @@ sentence count, tech words) with a small allowlist, each entry with its reason.
 `color-mix(in srgb, var(--yt-accent) 16%, transparent)`. A new token goes into the first `:root`
 block of `theme.css` and into `themes.py`, written out (never as another variable).
 `tests/test_theme_colours.py` checks both. YAPPED looks the same under every theme: `.yt-pinned` on
-its stage and its banner sets every token back to these values, all but the chat colours. Snaps,
+its stage and its banner sets every token back to these values, and `chat_colours.css` the chat colours
+to the user's own. Snaps,
 clips and receipts are drawn as pictures and never see a theme.
+
+**Themes** (Settings → Theme, #981, `themes.py`). A theme is a few choices, never CSS: a base colour,
+an accent, dark or light, corners, buttons and headings, plus single colours if it wants. YapTracker
+works out every token above from them and makes text readable (main text 4.5:1, the rest 3:1).
+Layout, sizes and words never change. Built in: YapTracker (exactly the table above), The Void
+(by @VoidCrowned) and Daylight (light). So check a new screen in all three. `accent` is for fills and
+borders, `accent-text` for words and icons: on light cards the two can differ. Your own chat colours
+beat a theme's; YAPPED and the pictures use yours or Overwatch's, never a theme's.
 
 **Chat channels** (defaults; **configurable** in Settings → Chat colours, #401): Team `#00c1ff` ·
 Match `#fd8d00` · Group `#7ce38b` · System `#8a93a6` grey (italic; Marv: yellow is too bright as a

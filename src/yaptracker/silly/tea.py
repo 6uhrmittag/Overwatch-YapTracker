@@ -117,7 +117,7 @@ CSS = """
 .yt-silly-tea { display: flex; align-items: center; gap: 16px; min-height: 60px; }
 .yt-silly-tea-cup { flex: none; line-height: 0; }
 .yt-silly-tea-side { flex: 1; min-width: 0; }
-.yt-silly-tea-big { font: italic 800 30px/1.05 var(--yt-display); }
+.yt-silly-tea-big { font: var(--yt-display-style) 800 30px/1.05 var(--yt-display); }
 .yt-silly-tea-small { white-space: pre-line; line-height: 1.3; font-size: 15px; font-weight: 700; color: var(--yt-muted); }
 .yt-silly-tea-steam { opacity: 0; }
 .yt-silly-tea--hot .yt-silly-tea-steam { opacity: 1; animation: yt-silly-tea-puff 1.2s ease-out; }

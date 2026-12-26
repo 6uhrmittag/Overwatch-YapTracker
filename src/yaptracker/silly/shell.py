@@ -126,7 +126,7 @@ CSS = """
 .yt-silly-shell { display: flex; align-items: center; gap: 12px; min-height: 48px; }
 .yt-silly-shell-crab { flex: none; line-height: 0; animation: yt-silly-shell-walk .8s ease-out; }
 .yt-silly-shell-side { flex: 1; min-width: 0; }
-.yt-silly-shell-map { font: italic 800 26px/1 var(--yt-display); text-transform: uppercase; }
+.yt-silly-shell-map { font: var(--yt-display-style) 800 26px/1 var(--yt-display); text-transform: var(--yt-display-case); }
 .yt-silly-shell-top { font-size: 15px; font-weight: 700; color: var(--yt-muted); }
 .yt-silly-shell-line { font-size: 18px; font-weight: 700; line-height: 1.2; margin-top: 2px; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 @keyframes yt-silly-shell-walk { from { transform: translateX(-90px); } 30% { transform: translateX(-60px) rotate(-6deg); } 60% { transform: translateX(-25px) rotate(6deg); } to { transform: none; } }
