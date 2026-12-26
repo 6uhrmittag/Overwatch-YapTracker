@@ -38,6 +38,27 @@ def test_only_tonights_pages_count(rig):
     old = {"match": 0, "day": "2020-01-01", "at": 0, "text": "x"}
     assert slug.tonight([old, today, "junk"], now) == [today]
     assert slug.tonight(None, now) == []
+    assert slug.diary([today, {"match": 2}, old, "junk"]) == [old, today]
+
+
+async def test_older_evenings_stay_in_the_diary(rig):
+    """#969: the evening's first page used to erase every older one."""
+    old = {"match": 900, "day": "2020-01-01", "at": 5.0, "text": "dear diary. an old leaf.",
+           "asked": False}  # fmt: skip
+    rig.lab("slug").save({"pages": [old]})
+    match = rig.start(ago=305)
+    rig.end()
+    async with rig.live("slug") as user:
+        await user.should_see("page 1 of 1 tonight", retries=60)
+        assert "an old leaf" not in words(user)
+        elsewhere = {**old, "match": 901, "at": 6.0}  # another window wrote one meanwhile
+        saved = rig.lab("slug").state["pages"]
+        rig.lab("slug").save({"pages": [*saved, elsewhere]})
+        rig.start(ago=125)
+        rig.end()
+        await user.should_see("page 2 of 2 tonight", retries=60)
+    saved = rig.lab("slug").state["pages"]
+    assert [p["match"] for p in saved] == [900, 901, match, match + 1]
 
 
 def test_an_answer_that_isnt_fit_leaves_the_house_page():
