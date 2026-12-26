@@ -65,3 +65,12 @@ def rig(monkeypatch):
     made = Rig(monkeypatch)
     yield made
     made.store.close()
+
+
+@pytest.fixture(autouse=True)
+def _no_voice_download(monkeypatch):
+    """No test downloads the voice (#982): 129 MB from GitHub. Its own tests pass a local
+    server's `allow`; everything else is refused before a connection is made."""
+    from yaptracker.voice import model
+
+    monkeypatch.setattr(model, "allowed", lambda url, redirect=False: False)

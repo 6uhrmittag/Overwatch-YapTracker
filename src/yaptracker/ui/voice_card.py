@@ -1,0 +1,210 @@
+"""Settings -> Read chat aloud (#982): off by default. The voice is a download the user starts
+(its size and source are on the button's line), it runs on this PC in its own process, and it
+can be deleted again. Ten voices, each to try and to tick: only ticked ones are given to players.
+"""
+
+from nicegui import ui
+
+from yaptracker import config, runtime
+from yaptracker.ui.components import button, megabytes, saved_chip, set_switch, switch
+from yaptracker.voice import model as voice_model
+from yaptracker.voice.engine import VOICES
+from yaptracker.voice.service import voice_name
+
+ABOUT = (
+    f"The voice is a {voice_model.SIZE / 1e6:.0f} MB download from GitHub ({voice_model.SOURCE})."
+)
+PRIVATE = "It runs on your PC. No chat text is sent anywhere. Only you hear it."
+SWITCH_HINT = (
+    "A voice on your PC for the chat. For now you can try the voices here. Reading the chat "
+    "in Live comes next."
+)
+SPEEDS = {0.9: "slow", 1.0: "calm", 1.1: "normal", 1.2: "fast", 1.3: "very fast"}
+NOT_ON = "Switch on Read chat aloud and download the voice first"
+LAST_ONE = "One voice has to stay ticked."
+
+
+def download_text(done: int, total: int | None) -> tuple[str, float]:
+    """ "41 of 129 MB" and how full the bar is."""
+    total = total or voice_model.SIZE
+    return f"{done / 1e6:.0f} of {total / 1e6:.0f} MB", min(1.0, done / total)
+
+
+def state_text(service) -> str:
+    """One plain line: where the voice is right now."""
+    state = service.model.state
+    if state == "downloading":
+        return "Downloading the voice. YapTracker keeps reading chat meanwhile."
+    if state == "unpacking":
+        return "Unpacking the voice. A few seconds."
+    if state == "missing":
+        return "No voice on this PC yet."
+    if not config.read_aloud():
+        return "The voice is on this PC. It's off, so it uses no memory."
+    if service.running and not service.ready:
+        return "The voice is waking up."
+    return "The voice is ready." if service.running else "The voice is on this PC."
+
+
+def read_aloud_card() -> None:  # noqa: C901 - a card builder: its handlers need its elements
+    service = runtime.read_aloud
+    if service is None:
+        return
+    with ui.element("section").classes("yt-card").mark("read-aloud").props('id="read-aloud"'):
+        with ui.element("div").classes("yt-card-head"):
+            ui.label("Read chat aloud").classes("yt-h2")
+            status = ui.element("div")
+        with ui.element("div").classes("yt-card-body"):
+            on_off = switch("Read chat aloud", config.read_aloud(), lambda on: flip(on),
+                            hint=SWITCH_HINT).mark("read-aloud-switch")  # fmt: skip
+            said = ui.label().classes("yt-meta").mark("voice-said")
+            problem = ui.label().classes("yt-hint yt-hint--warn").mark("voice-problem")
+            with ui.element("div").classes("yt-row yt-filters") as get_row:
+                button(f"Download the voice ({voice_model.SIZE / 1e6:.0f} MB)",
+                       lambda: begin(), "secondary").mark("voice-download")  # fmt: skip
+                ui.link("The voice's license: OpenRAIL-M", voice_model.LICENSE_URL,
+                        new_tab=True).classes("yt-hint").mark("voice-license")  # fmt: skip
+            with ui.element("div").classes("yt-update-bar yt-hidden").mark("voice-bar") as bar:
+                with ui.element("div").classes("yt-meter"):
+                    fill = ui.element("div").classes("yt-meter-fill")
+                numbers = ui.label().classes("yt-meta").mark("voice-numbers")
+                button("Cancel", lambda: cancel(), "quiet").mark("voice-cancel")
+            ui.label(ABOUT).classes("yt-hint")
+            ui.label(PRIVATE).classes("yt-hint")
+            ui.label("Voices").classes("yt-setting-name")
+            ui.label(
+                "Every yapper gets one of the ticked voices and keeps it. Voice 1 to 5 are "
+                "higher, 6 to 10 are lower."
+            ).classes("yt-hint")
+            tries, ticks = [], []
+            with ui.element("div").classes("yt-voices").mark("voices"):
+                for index in range(VOICES):
+                    with ui.element("div").classes("yt-voice-row"):
+                        ui.label(voice_name(index)).classes("yt-switch-label")
+                        tries.append(
+                            button("Try it", lambda index=index: try_it(index), "quiet")
+                            .mark(f"voice-try-{index + 1}")
+                        )  # fmt: skip
+                        tick = ui.element("button").classes("yt-seg-item yt-voice-tick")
+                        tick.props('type="button"').mark(f"voice-use-{index + 1}")
+                        with tick:
+                            ui.label("Use it")
+                        tick.on("click", lambda index=index: use(index))
+                        ticks.append(tick)
+            last_one = ui.label().classes("yt-hint").mark("voice-last-one")
+            with ui.element("div").classes("yt-row yt-cap"):
+                loud = ui.label().classes("yt-switch-label").mark("voice-volume-label")
+                volume = ui.slider(min=0, max=100, step=5, value=config.read_aloud_volume())
+                volume.classes("yt-grow").mark("voice-volume")
+            with ui.element("div").classes("yt-row yt-cap"):
+                fast = ui.label().classes("yt-switch-label").mark("voice-speed-label")
+                steps = list(SPEEDS)
+                speed = ui.slider(min=0, max=len(steps) - 1, step=1,
+                                  value=steps.index(config.read_aloud_speed()))  # fmt: skip
+                speed.classes("yt-grow").props("markers snap").mark("voice-speed")
+            with ui.element("div").classes("yt-row yt-filters yt-hidden") as have_row:
+                size = ui.label().classes("yt-meta").mark("voice-size")
+                ui.element("div").classes("yt-grow")
+                button("Delete the voice", lambda: delete(), "quiet").mark("voice-delete")
+
+    shown: dict = {"state": None, "can_try": None}
+
+    def saved() -> None:
+        status.clear()
+        with status:
+            saved_chip()
+
+    def show(element: ui.element, on: bool) -> None:
+        element.classes(add="" if on else "yt-hidden", remove="yt-hidden" if on else "")
+
+    def show_ticks() -> None:
+        chosen = config.read_aloud_voices()
+        for index, tick in enumerate(ticks):
+            on = index in chosen
+            tick.classes(add="is-active" if on else "", remove="" if on else "is-active")
+            tick.props(f'aria-pressed="{str(on).lower()}"')
+
+    def show_sliders() -> None:
+        loud.set_text(f"Volume: {int(volume.value)} %")
+        fast.set_text(f"Speed: {SPEEDS[steps[int(speed.value)]]}")
+
+    def refresh() -> None:
+        state = service.model.state
+        if state == "downloading":
+            progress = service.model.progress()
+            if progress is not None:
+                text, share = download_text(progress.done, progress.total)
+                numbers.set_text(text)
+                fill.style(f"width: {share * 100:.1f}%")
+        said.set_text(state_text(service))
+        wrong = service.problem or service.model.problem or ""
+        problem.set_text(wrong)
+        show(problem, bool(wrong))
+        if config.read_aloud() != (on_off.props.get("aria-checked") == "true"):
+            set_switch(on_off, config.read_aloud())  # it switched itself off: the voice died
+        can_try = service.running
+        if can_try != shown["can_try"]:
+            shown["can_try"] = can_try
+            for b in tries:
+                if can_try:
+                    b.props(remove="disabled title")
+                else:
+                    b.props(f'disabled title="{NOT_ON}"')
+        if state == shown["state"]:
+            return
+        shown["state"] = state
+        show(get_row, state == "missing")
+        show(bar, state == "downloading")
+        show(have_row, state == "ready")
+        if state == "ready":
+            taken = megabytes(voice_model.size_on_disk(service.model.path))
+            size.set_text(f"The voice takes {taken} on disk.")
+
+    def flip(on: bool) -> None:
+        service.switch(on)
+        saved()
+        refresh()
+
+    def begin() -> None:
+        service.model.begin()
+        refresh()
+
+    def cancel() -> None:
+        service.model.cancel()
+        refresh()
+
+    def delete() -> None:
+        service.delete_voice()
+        refresh()
+
+    def try_it(index: int) -> None:
+        service.try_it(index)
+
+    def use(index: int) -> None:
+        chosen = set(config.read_aloud_voices()) ^ {index}
+        if not chosen:
+            last_one.set_text(LAST_ONE)
+            return
+        last_one.set_text("")
+        config.save_read_aloud_voices(chosen)
+        saved()
+        show_ticks()
+
+    def save_volume() -> None:
+        if int(volume.value) != config.read_aloud_volume():
+            config.save_read_aloud_volume(int(volume.value))
+            saved()
+
+    def save_speed() -> None:
+        if steps[int(speed.value)] != config.read_aloud_speed():
+            config.save_read_aloud_speed(steps[int(speed.value)])
+            saved()
+
+    volume.on_value_change(show_sliders)
+    speed.on_value_change(show_sliders)
+    volume.on("change", save_volume)
+    speed.on("change", save_speed)
+    show_ticks()
+    show_sliders()
+    refresh()
+    ui.timer(0.5, refresh)

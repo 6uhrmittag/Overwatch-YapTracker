@@ -82,7 +82,43 @@ def _check_silly() -> bool:
     return "_lab" in silly.modules() and len(silly.features()) == len(found)
 
 
+def _check_voice() -> bool:
+    """The voice's process (#982) starts in the built app and gets as far as loading a model:
+    in the exe it is this exe started again. There is no model here (it's a download), so
+    "it can't be loaded" is the right answer; no answer at all is the failure."""
+    from yaptracker.voice import sound
+    from yaptracker.voice.child import VoiceChild
+
+    sound.player()  # on Windows: winmm is there to play with
+    said: list = []
+    answered = threading.Event()
+
+    def heard(*event) -> None:
+        said.append(event)
+        answered.set()
+
+    child = VoiceChild(paths.data_dir() / "no-voice-here", on_event=heard,
+                       on_gone=lambda why: heard("gone", why))  # fmt: skip
+    try:
+        child.start()
+        answered.wait(40.0)
+    except OSError as error:
+        said.append(("no start", repr(error)))
+    finally:
+        child.stop()
+    missing = ("ModuleNotFoundError", "ImportError")  # a module PyInstaller left out
+    fine = bool(said) and said[0][0] == "broken" and not said[0][1].startswith(missing)
+    # Not the reason itself when all is well: it is onnxruntime's "no such file", and the build
+    # takes every "error" in the app's log for one.
+    print("smoke test: the voice's process started and found no model, as it should" if fine
+          else f"smoke test: the voice's process said: {said[:1]}")  # fmt: skip
+    return fine
+
+
 async def _close_window() -> None:
+    if not await io_bound(_check_voice):
+        print("smoke test: the voice's process did not start")
+        _give_up()
     if not _check_silly():
         print("smoke test: a Silly Lab module is missing or can't be loaded")
         _give_up()
@@ -577,6 +613,19 @@ def _translator(dev: bool) -> None:
     app.on_shutdown(runtime.auto_translate.stop)
 
 
+def _read_aloud(smoke_test: bool) -> None:
+    """Read chat aloud (#982): the voice's process starts with the app only when the switch is
+    on and the voice was downloaded. Off: nothing starts, nothing is loaded."""
+    from yaptracker.voice.service import ReadAloud
+
+    runtime.read_aloud = ReadAloud()
+    cpu_parts.others = lambda: runtime.read_aloud.cpu_s
+    if not smoke_test:
+        app.on_startup(lambda: threading.Thread(
+            target=runtime.read_aloud.sync, name="voice start", daemon=True).start())  # fmt: skip
+    app.on_shutdown(runtime.read_aloud.stop)
+
+
 def run_options(dev: bool) -> dict:
     """What ui.run gets in the window and in --dev alike."""
     return {
@@ -608,6 +657,7 @@ def run(
     _watch_for_overwatch(dev)
     _check_for_updates(smoke_test)
     _translator(dev)
+    _read_aloud(smoke_test)
     app.on_shutdown(close_store)
     if smoke_test:
         _arm_smoke_test()

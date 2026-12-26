@@ -4,6 +4,16 @@ What changed in YapTracker, newest first, in plain words. Every merge is a pre-r
 
 ## v1.4: on the way to v1.4.0
 
+### 2026-12-27 · Read chat aloud, step 1: the voice speaks (#983)
+- New in Settings: **Read chat aloud**, off by default. Download the voice (129 MB, from GitHub, only when you click), then try 10 voices and tick the ones you like. Volume and speed are yours.
+- The voice runs on your PC, in its own little process, only while the switch is on. No chat text is sent anywhere for it. "Delete the voice" removes it again.
+- Reading the chat in Live comes next (#984).
+
+### 2026-12-26 · Silly Lab: the slug has opinions now (#988)
+- The slug's diary pages are no longer one recipe. She picks the most curious lines of the match and writes what a slug makes of them: "i do not know what a wahoo is, but it sounds like a noise a slug makes when the salt comes."
+- She chooses from more of the chat. With an OpenRouter key, Slug diary now sends up to 12 typed lines per match (6 of yours and your crew's, 6 of other players'), still without names.
+- Pages may be a bit longer, up to 280 characters.
+
 ### 2026-12-26 · Silly Lab: the slug knows who typed what (#979)
 - In the slug's diary "the big one" is always you and "the other big one" your crew. Two lines of yours are no longer split between you and a made-up stranger.
 

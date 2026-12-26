@@ -61,6 +61,7 @@ from yaptracker.ui.snap_dialog import snap_dialog
 from yaptracker.ui.theme_card import theme_card
 from yaptracker.ui.translate_card import translate_card
 from yaptracker.ui.updates import update_banner, update_section
+from yaptracker.ui.voice_card import read_aloud_card
 from yaptracker.ui.who_wrote import WhoWrote
 
 
@@ -955,6 +956,7 @@ def settings() -> None:  # noqa: C901 - a page builder: its handlers need the pa
             reading_card()
             crew_card()
             translate_card()  # DeepL, opt-in (#468)
+            read_aloud_card()  # a local voice for the chat, opt-in (#982)
             theme_card(lambda: chat_again())  # (#981)
             chat_again = chat_colours_card()
             startup_card()
