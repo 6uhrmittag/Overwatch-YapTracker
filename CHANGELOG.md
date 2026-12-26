@@ -4,6 +4,10 @@ What changed in YapTracker, newest first, in plain words. Every merge is a pre-r
 
 ## v1.4: on the way to v1.4.0
 
+### 2026-12-26 · A slow window is left to open (#897)
+- A window that is slow to open but still working is no longer ended and started from zero after a minute, and opening YapTracker again doesn't end it either. It is only tried again when its process died or is really stuck.
+- Behind the scenes: the log now has the PC's CPU load and the window process's CPU time and priority next to the free memory.
+
 ### 2026-12-26 · Silly Lab: the newest tiles sleep too (#962)
 - Your ghost, the star map, the mixtape, the switchboard, the radio and the first-word star lie down too while they have nothing to say.
 
