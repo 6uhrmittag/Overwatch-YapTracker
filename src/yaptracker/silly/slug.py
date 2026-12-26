@@ -8,11 +8,12 @@ tile shows tonight's."""
 
 import random
 import re
+import time
 
 from nicegui import ui
 
 from yaptracker import days
-from yaptracker.silly import Feature
+from yaptracker.silly import Feature, Page
 from yaptracker.ui import backlog
 from yaptracker.ui.components import button
 
@@ -159,6 +160,11 @@ CSS = """
   color: var(--yt-accent); }
 .yt-silly-slug-nav { display: flex; align-items: center; gap: 4px; margin: 6px 0 0 -8px; }
 .yt-silly-slug-btn { height: 32px; padding: 0 8px; font-size: 15px; }
+.yt-silly-slug-book { display: flex; flex-direction: column; gap: 12px; max-width: 720px; }
+.yt-silly-slug-day { margin-top: 10px; color: var(--yt-muted); }
+.yt-silly-slug-leaf .yt-silly-slug-page { margin-top: 0; }
+.yt-silly-slug-foot { display: flex; align-items: flex-end; gap: 12px; }
+.yt-silly-slug-foot .yt-silly-slug-end { flex: 1 1 auto; min-width: 0; }
 """
 
 
@@ -228,6 +234,86 @@ def build(lab):
     return tick
 
 
+STEP = 30  # pages of the diary at a time
+NO_PAGES = "No pages yet. The slug writes one when a match is over, and they all stay here."
+BOOK = (
+    '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" '
+    'stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'
+    '<path d="M12 7C10 5.4 7 4.8 3.5 5.2v13c3.5-.4 6.5.2 8.5 1.8 2-1.6 5-2.2 8.5-1.8v-13'
+    'C17 4.8 14 5.4 12 7z"/><path d="M12 7v13"/></svg>'
+)
+
+
+def read(lab) -> None:
+    """The slug's own tab (#970): the whole diary, newest evening first."""
+    book = diary(lab.state.get("pages"))[::-1]
+    shown = [STEP]
+    evenings = len({p["day"] for p in book})
+    with ui.element("header").classes("yt-header"):
+        ui.html(SLUG, sanitize=False).classes("yt-silly-slug-pet")
+        ui.label("Slug diary").classes("yt-h1")
+        if book:
+            count = f"{_many(len(book), 'page')} from {_many(evenings, 'evening')}"
+            ui.label(count).classes("yt-meta").mark("slug-count")
+    pages = ui.element("div").classes("yt-silly-slug-book").mark("slug-book")
+
+    def more() -> None:
+        shown[0] += STEP
+        draw()
+
+    def copy(text: str) -> None:
+        ui.clipboard.write(text)
+        ui.notify("Page copied.")
+
+    def draw() -> None:
+        pages.clear()
+        with pages:
+            if not book:
+                with ui.element("section").classes("yt-card"):
+                    with ui.element("div").classes("yt-card-body"):
+                        ui.label(NO_PAGES).classes("yt-hint").mark("slug-no-pages")
+                return
+            now = book[: shown[0]]
+            marks = ",".join("?" * len(now))
+            maps = dict(lab.read(f"SELECT id, map FROM matches WHERE id IN ({marks})",
+                                 tuple(p["match"] for p in now)))  # fmt: skip
+            day = None
+            for p in now:
+                if p["day"] != day:
+                    day = p["day"]
+                    ui.label(days.title(day, "%A, %b %d %Y")).classes(
+                        "yt-h2 yt-silly-slug-day"
+                    ).mark(f"slug-day-{day}")
+                _leaf(p, maps.get(p["match"]), lab.safe(lambda *_, text=p["text"]: copy(text)))
+            left = len(book) - shown[0]
+            if left > 0:
+                button(f"Show {min(STEP, left)} more", lab.safe(lambda *_: more()),
+                       "quiet").mark("slug-more")  # fmt: skip
+
+    draw()
+
+
+def _leaf(page: dict, map_name: str | None, copy) -> None:
+    """One page of the diary."""
+    first, last = ending(shorten(page["text"]))
+    at = time.strftime("%H:%M", time.localtime(page["at"]))
+    with (
+        ui.element("section")
+        .classes("yt-card yt-silly-slug-leaf")
+        .mark(f"slug-leaf-{page['match']}")
+    ):
+        with ui.element("div").classes("yt-card-body"):
+            ui.label(" \u00b7 ".join(filter(None, (map_name, at)))).classes("yt-meta")
+            ui.label(first).classes("yt-silly-slug-page")
+            with ui.element("div").classes("yt-silly-slug-foot"):
+                ui.label(last).classes("yt-silly-slug-end")
+                _small("Copy", copy, f"slug-copy-{page['match']}")
+
+
+def _many(count: int, word: str) -> str:
+    return f"{count} {word}" if count == 1 else f"{count} {word}s"
+
+
 def _small(label: str, action, marker: str) -> ui.element:
     return button(label, action, "quiet").classes("yt-silly-slug-btn").mark(marker)
 
@@ -241,4 +327,5 @@ FEATURE = Feature(
     ai=True,
     order=70,
     css=CSS,
+    page=Page("Slug diary", BOOK, read),
 )

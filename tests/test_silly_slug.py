@@ -195,3 +195,51 @@ def test_a_page_is_never_long():
     for match in range(60):
         house = slug.house(match, "Watchpoint: Gibraltar", 14, ["x" * 60])
         assert len(house) <= slug.LONGEST
+
+
+def _page(match: int, day: str, at: float, text: str) -> dict:
+    return {"match": match, "day": day, "at": at, "text": text, "asked": False}
+
+
+async def test_the_diary_tab_shows_every_evening_newest_first(rig):
+    """#970"""
+    first = rig.start("Busan", ago=905)
+    rig.end(ago=305)
+    now = rig.lab("slug").now
+    today = slug.days.day_of(now)
+    rig.lab("slug").save({"pages": [
+        _page(900, "2026-11-03", 1793700000.0, "dear diary. an old bridge. i ate a leaf."),
+        _page(first, today, now - 300, "dear diary. busan was wet. i ate moss."),
+    ]})  # fmt: skip
+    async with rig.live("slug") as user:
+        user.find(marker="nav-lab-slug").click()
+        await user.should_see("2 pages from 2 evenings")
+        (book,) = user.find(marker="slug-book").elements
+        order = [" ".join(child._markers) for child in book.default_slot.children]
+        assert order == [f"slug-day-{today}", f"slug-leaf-{first}", "slug-day-2026-11-03",
+                         "slug-leaf-900"]  # fmt: skip
+        said = words(user)
+        assert "Tuesday, Nov 3 2026" in said and "an old bridge." in said
+        assert "Busan \u00b7" in said  # the map of a match the database knows
+        user.find(marker="slug-copy-900").click()
+
+
+async def test_an_empty_diary_says_what_will_come(rig):
+    async with rig.live("slug") as user:
+        user.find(marker="nav-lab-slug").click()
+        await user.should_see(slug.NO_PAGES)
+        assert not config.silly_crashed()
+
+
+async def test_a_long_diary_comes_in_steps(rig):
+    pages = [_page(n, "2026-11-03", 1793700000.0 + n, f"dear diary. leaf number {n}.")
+             for n in range(slug.STEP + 5)]  # fmt: skip
+    rig.lab("slug").save({"pages": pages})
+    async with rig.live("slug") as user:
+        user.find(marker="nav-lab-slug").click()
+        await user.should_see(f"leaf number {slug.STEP + 4}.")
+        await user.should_not_see("leaf number 4.")
+        await user.should_see("Show 5 more")
+        user.find(marker="slug-more").click()
+        await user.should_see("leaf number 4.")
+        await user.should_not_see("Show 5 more")

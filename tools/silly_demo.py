@@ -54,10 +54,11 @@ VERDICT = {"tortillaTank": ("friend", "the wahoo guy, brings maracas"), "Baprico
 
 def fill(store, now: float, scene: str, result: str) -> None:
     """The evening, straight into the store and the running app's match tracker."""
-    from yaptracker import config, runtime
+    from yaptracker import config, days, runtime
     from yaptracker.familiar import FamiliarFaces
     from yaptracker.matches import MatchTracker
     from yaptracker.pause import Pause
+    from yaptracker.silly import _files, slug
 
     config.save_setup_state("done")
     config.save_identity([ME], [DUO])
@@ -72,14 +73,19 @@ def fill(store, now: float, scene: str, result: str) -> None:
                           hero=hero, role=ROLE.get(who), player_id=players[who])  # fmt: skip
         return players[who]
 
+    diary = []  # the slug's older pages, for her tab (#970)
     for ago, map_name, mode, outcome, lines in OLD:
         start = now - ago * DAY
         session = store.start_session(start)
         match = store.start_match(session, start, "heroselect", mode, map_name)
+        mine = [text for who, _, text in lines if who in ROLE]
+        diary.append({"match": match, "day": days.day_of(start), "at": start + 560,
+                      "text": slug.house(match, map_name, 9, mine), "asked": False})  # fmt: skip
         for n, (who, channel, text) in enumerate(lines):
             say(match, start + 60 + 40 * n, who, channel, None, text)
         store.end_match(match, start + 540, outcome)
         store.end_session(session, start + 560)
+    _files.save("slug", {"pages": diary})
     for who, (verdict, notes) in VERDICT.items():
         store.set_verdict(players[who], verdict)
         store.set_notes(players[who], notes)
@@ -170,7 +176,7 @@ def main() -> None:
     parser.add_argument("--on", default="", help="feature ids, comma separated, or all")
     parser.add_argument("--scene", choices=["match", "queue"], default="match")
     parser.add_argument("--result", choices=["victory", "defeat"], default="victory")
-    parser.add_argument("--view", choices=["live", "settings"], default="live")
+    parser.add_argument("--view", default="live", help="live, settings, or a lab tab: lab-slug")
     parser.add_argument("--port", type=int, default=8080)
     parser.add_argument("--shot", type=Path)
     parser.add_argument("--width", default="1500", help="one or more, comma separated")
