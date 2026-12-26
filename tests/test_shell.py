@@ -429,7 +429,7 @@ async def test_live_streams_the_chat_of_this_match(user: User, monkeypatch, tmp_
     await user.should_see("NoodleBonk:")
     await user.should_see("you:")  # own lines (#74)
     await user.should_see("1:05")  # time in the match
-    await user.should_see("3 yaps · 2 yappers")
+    await user.should_see("2 yaps · 2 yappers")
     store.update_message(glitch, channel="system", speaker_raw="gremlin.exe",
                          text="[gremlin.exe] started playing Overwatch.")  # fmt: skip
     await user.should_not_see("Overwatch. EM", retries=50)  # the better reading replaced it

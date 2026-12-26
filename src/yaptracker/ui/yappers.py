@@ -7,11 +7,12 @@ from nicegui import ui
 from rapidfuzz import fuzz
 
 from yaptracker import config, runtime
-from yaptracker.ui.components import VERDICTS, count, sticker, sub_page, when
+from yaptracker.ui.components import VERDICTS, button, count, sticker, sub_page, when
 from yaptracker.ui.profile import profile
 from yaptracker.ui.quick_verdict import quick_buttons, set_verdict
 
 FOUND = 60  # rapidfuzz WRatio: typos and half names still find someone
+STEP = 100  # rows at a time: a row is 13 elements, thousands of them froze the app (#942)
 _FILTERS = {"all": "Everyone", **{k: label for k, (label, _) in VERDICTS.items()},
             "none": "No verdict yet", "spicy": "Spicy yaps"}  # fmt: skip
 _SORTS = {"last": "Last met", "times": "Times met"}
@@ -28,6 +29,19 @@ def matching(players: list, names: list[tuple[int, str]], query: str) -> list:
         best[pid] = max(best.get(pid, 0), score)
     found = [p for p in players if best.get(p.id, 0) >= FOUND]
     return sorted(found, key=lambda p: -best[p.id])
+
+
+def _picked(players: list, verdict: str, sort: str) -> list:
+    """The players the filter lets through, in the chosen order."""
+    if verdict == "none":
+        players = [p for p in players if p.verdict is None]
+    elif verdict == "spicy":  # #77
+        players = [p for p in players if p.spicy]
+    elif verdict != "all":
+        players = [p for p in players if p.verdict == verdict]
+    if sort == "last":
+        return sorted(players, key=lambda p: -(p.last_seen or 0))
+    return sorted(players, key=lambda p: (-p.matches, -(p.last_seen or 0)))
 
 
 def yappers(player_id: int | None = None) -> None:
@@ -54,7 +68,7 @@ def yappers(player_id: int | None = None) -> None:
 
 
 def _list(open_profile: Callable[[int], None]) -> None:
-    state = {"query": "", "filter": "all", "sort": "last"}
+    state = {"query": "", "filter": "all", "sort": "last", "shown": STEP}
     with ui.element("header").classes("yt-header"):
         ui.label("Yappers").classes("yt-h1")
         met_count = ui.label().classes("yt-meta").mark("yapper-count")
@@ -86,6 +100,7 @@ def _list(open_profile: Callable[[int], None]) -> None:
 
     def choose(key: str, value: str) -> None:
         state[key] = value
+        state["shown"] = STEP
         render()
 
     def render() -> None:
@@ -103,16 +118,7 @@ def _list(open_profile: Callable[[int], None]) -> None:
                     "yt-hint"
                 )
                 return
-            if state["filter"] == "none":
-                players = [p for p in players if p.verdict is None]
-            elif state["filter"] == "spicy":  # #77
-                players = [p for p in players if p.spicy]
-            elif state["filter"] != "all":
-                players = [p for p in players if p.verdict == state["filter"]]
-            if state["sort"] == "last":
-                players.sort(key=lambda p: -(p.last_seen or 0))
-            else:
-                players.sort(key=lambda p: (-p.matches, -(p.last_seen or 0)))
+            players = _picked(players, state["filter"], state["sort"])
             players = matching(players, store.player_names(), state["query"])
             if not players:
                 ui.label(
@@ -121,26 +127,50 @@ def _list(open_profile: Callable[[int], None]) -> None:
                     else "Nobody with that verdict yet."
                 ).classes("yt-hint").mark("yapper-none")
                 return
-            for player in players:
-                row = ui.element("div").classes("yt-yapper").mark(f"yapper yapper-{player.id}")
-                row.on("click", lambda pid=player.id: open_profile(pid))
-                with row:
-                    ui.label(player.display_name).classes("yt-yapper-name")
-                    if player.verdict:
-                        sticker(player.verdict)
-                    if crew.role(player.display_name) == "crew":
-                        ui.label("crew").classes("yt-crew-badge")
-                    ui.element("div").classes("yt-grow")
-                    matches = count(player.matches, "match", "matches")
-                    yaps = count(player.yaps, "yap", "yaps")
-                    met = when(player.last_seen)
-                    ui.label(f"last met {met} \u00b7 {matches} \u00b7 {yaps}").classes("yt-meta")
-                    if crew.role(player.display_name) is None:  # not you, not crew (#220)
-                        pick = lambda v, pid=player.id: set_verdict(pid, v, render)  # noqa: E731
-                        quick_buttons(player.verdict, pick)
+            for player in players[: state["shown"]]:
+                add_row(player, crew)
+            more_button(players, crew)
+
+    def more_button(players: list, crew) -> None:
+        """At the end of the list, while there's somebody left to show (#942)."""
+        left = len(players) - state["shown"]
+        if left <= 0:
+            return
+
+        def more() -> None:
+            start = state["shown"]
+            state["shown"] += STEP
+            foot.delete()
+            with body:
+                for player in players[start : state["shown"]]:
+                    add_row(player, crew)
+                more_button(players, crew)
+
+        with ui.element("div").classes("yt-row") as foot:
+            button(f"Show {min(STEP, left)} more", more, "quiet").mark("yapper-more")
+            ui.label(f"{state['shown']} of {len(players)} shown").classes("yt-hint")
+
+    def add_row(player, crew) -> None:
+        row = ui.element("div").classes("yt-yapper").mark(f"yapper yapper-{player.id}")
+        row.on("click", lambda pid=player.id: open_profile(pid))
+        with row:
+            ui.label(player.display_name).classes("yt-yapper-name")
+            if player.verdict:
+                sticker(player.verdict)
+            if crew.role(player.display_name) == "crew":
+                ui.label("crew").classes("yt-crew-badge")
+            ui.element("div").classes("yt-grow")
+            matches = count(player.matches, "match", "matches")
+            yaps = count(player.yaps, "yap", "yaps")
+            met = when(player.last_seen)
+            ui.label(f"last met {met} \u00b7 {matches} \u00b7 {yaps}").classes("yt-meta")
+            if crew.role(player.display_name) is None:  # not you, not crew (#220)
+                pick = lambda v, pid=player.id: set_verdict(pid, v, render)  # noqa: E731
+                quick_buttons(player.verdict, pick)
 
     def on_search(e) -> None:
         state["query"] = e.value or ""
+        state["shown"] = STEP
         render()
 
     search.on_value_change(on_search)

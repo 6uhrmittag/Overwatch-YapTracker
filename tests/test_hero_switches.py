@@ -223,6 +223,23 @@ def test_a_new_name_is_only_tried_against_the_known_switches(monkeypatch):
     assert tried and max(tried) == 3
 
 
+def test_the_fast_match_picks_whom_the_speaker_rule_picks():
+    """#943: the quick pick beforehand must never lose or change an owner."""
+    from yaptracker.hero_switches import _closest, _Known
+    from yaptracker.identity import MATCH, clean
+    from yaptracker.players import similarity
+
+    names = [(1, "NoodleBonk"), (2, "NoodleBonks"), (3, "noodlebonk#2718"), (4, "Bo"), (5, "Bob"),
+             (6, "Zap"), (7, "zap"), (8, "\u00c4pfelchen"), (9, "MoonPebble"), (10, "MoonPebbles"),
+             (11, "\u0130zmirli"), (12, "")]  # fmt: skip
+    for read in ("NoodleBonk", "noodlebonkl", "Bo", "bob", "Boo", "ZAP", "\u00e4pfelchem",
+                 "MoonPebb1e", "\u0130zmirli", "Stranger", ""):  # fmt: skip
+        scores = [(similarity(read, clean(name)), -pid) for pid, name in names]
+        score, pid = max(scores)
+        assert _closest(read, _Known(names)) == ((-pid, score) if score >= MATCH else None), read
+    assert _closest("NoodleBonk", _Known([])) is None
+
+
 def test_met_before_reads_the_switches_once(store, monkeypatch):
     _only_switched(store)
     calls = []

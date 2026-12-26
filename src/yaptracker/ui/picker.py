@@ -9,10 +9,18 @@ from collections.abc import Callable
 
 from nicegui import ui
 
+from yaptracker import config
 from yaptracker.snaps import MAX_LINES
 from yaptracker.ui.components import button, set_button_label
 
 VIDEO_LINES = 4 * MAX_LINES  # a video's pick: enough for a whole loud match, in parts
+
+
+def visible_lines(messages: list) -> list:
+    """The rows Live and a transcript show: comms-wheel callouts only with the Callouts switch
+    on (#289)."""
+    callouts = config.show_callouts()
+    return [m for m in messages if callouts or not m.hero]
 
 
 class LinePicker:

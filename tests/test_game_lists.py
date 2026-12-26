@@ -25,3 +25,9 @@ def test_misread_heroes_in_comms_lines_are_corrected_unknown_ones_kept():
     said = ["zappy (Zenyata): Group up!", "Pickle (Kirko) to you: Thanks!", "Bo (Qwxzt): Hello!"]
     lines = [OcrLine(text, 0.95, Region(64, 10 + 30 * n, 400, 24)) for n, text in enumerate(said)]
     assert [line.hero for line in parse(lines)] == ["Zenyatta", "Kiriko", "Qwxzt"]
+
+
+def test_the_newest_hero_is_in_the_list():
+    """#891: a comms line named a hero the list of 2026-11-15 didn't have yet."""
+    assert game_lists.hero("Hudson") == "Hudson"
+    assert game_lists.hero("Hudsom") == "Hudson"  # a letter misread

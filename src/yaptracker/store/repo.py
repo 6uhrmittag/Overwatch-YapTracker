@@ -35,6 +35,12 @@ class Message:
     speaker_ocr: str | None = None  # OCR's name, when the AI changed it
     translation_note: str | None = None  # a plain version's word note (#665)
 
+    @property
+    def is_yap(self) -> bool:
+        """What counts as a yap (#765): a typed line, no comms-wheel callout (#182), no system
+        line. In SQL: _YAPS."""
+        return not self.hero and self.channel != "system"
+
 
 @dataclass(frozen=True)
 class PlayerRow:
@@ -101,6 +107,8 @@ class Stats:
     players: int
 
 
+# How many yaps among the lines `c` (#765), as Message.is_yap; 0 for a match without lines.
+_YAPS = "COUNT(CASE WHEN COALESCE(c.hero, '') = '' AND c.channel IS NOT 'system' THEN c.id END)"
 _MESSAGE_COLUMNS = (
     "id, match_id, ts, channel, speaker_raw, player_id, hero, text, ocr_confidence, flagged, role, "
     "has_glyphs, edited_at, original_text, translation, translation_from, translation_to, "
@@ -381,7 +389,7 @@ class Store:
             "COALESCE((SELECT MAX(COALESCE(ended_at, started_at)) FROM matches "
             "WHERE session_id = s.id), 0))), "
             f"(SELECT COUNT(*) FROM matches p WHERE p.session_id = s.id AND {_played('p')}) AS n, "
-            "(SELECT COUNT(*) FROM live_messages c JOIN matches m ON m.id = c.match_id "
+            f"(SELECT {_YAPS} FROM live_messages c JOIN matches m ON m.id = c.match_id "
             "WHERE m.session_id = s.id) "
             "FROM sessions s WHERE n > 0 ORDER BY s.started_at DESC, s.id DESC"
         )
@@ -434,7 +442,7 @@ class Store:
     def _match_rows(self, where: str, params: tuple, also: Iterable[int] = ()) -> list[MatchRow]:
         also = tuple(also)
         rows = self._read(
-            "SELECT m.id, m.started_at, m.ended_at, m.outcome, m.map, m.mode, COUNT(c.id), "
+            f"SELECT m.id, m.started_at, m.ended_at, m.outcome, m.map, m.mode, {_YAPS}, "
             f"MAX(c.ts), m.loved_at, m.session_id, {_day('m')}, m.queue_source FROM matches m "
             f"LEFT JOIN live_messages c ON c.match_id = m.id {where}GROUP BY m.id "
             "HAVING COUNT(c.id) > 0 OR m.outcome IS NOT NULL "
@@ -477,12 +485,16 @@ class Store:
 
     def players(self) -> list[PlayerRow]:
         """Every player with how often you met them and how much they said."""
+        return self._player_rows()
+
+    def _player_rows(self, where: str = "", params: tuple = ()) -> list[PlayerRow]:
         rows = self._read(
             "SELECT p.id, p.display_name, p.verdict, p.notes, p.first_seen, p.last_seen, "
             # yaps are typed lines; comms-wheel callouts (the lines with a hero) apart (#182)
             "COUNT(DISTINCT c.match_id), COUNT(c.id) - COUNT(c.hero), COUNT(c.flagged), "
             "COUNT(c.hero) "
-            "FROM players p LEFT JOIN live_messages c ON c.player_id = p.id GROUP BY p.id"
+            f"FROM players p LEFT JOIN live_messages c ON c.player_id = p.id {where}GROUP BY p.id",
+            params,
         )
         return self._with_switches([PlayerRow(*row) for row in rows])
 
@@ -542,7 +554,8 @@ class Store:
         return out
 
     def player(self, player_id: int) -> PlayerRow | None:
-        found = [p for p in self.players() if p.id == player_id]
+        """The same row as in players(), read for them alone (#960)."""
+        found = self._player_rows("WHERE p.id = ? ", (player_id,))
         return found[0] if found else None
 
     def aliases(self, player_id: int) -> list[str]:

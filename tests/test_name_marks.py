@@ -13,7 +13,7 @@ from yaptracker.identity import Identity
 from yaptracker.matches import MatchTracker
 from yaptracker.pause import Pause
 from yaptracker.store.repo import Store
-from yaptracker.ui import shell
+from yaptracker.ui import quick_verdict, shell
 from yaptracker.ui.name_marks import MET, NameMarks, system_name
 
 
@@ -222,6 +222,64 @@ async def test_a_line_linked_after_it_was_drawn_gets_the_sticker_too(
     user.find(marker="undo").click()
     await until(lambda: stickers(user) == BEFORE)
     await until(lambda: coloured(user) == colours)
+
+
+@pytest.mark.parametrize("where", ["live", "transcript"])
+async def test_a_relinked_name_opens_the_menu_of_who_it_is_now(
+    user: User, store, monkeypatch, where
+):
+    """#855: nothing else happens between the relink and the click, no new line, no sticker."""
+    config.save_setup_state("done")
+    config.save_identity([], ["Void"])
+    tracker, now, ids = evening(store)
+    wrong = store.add_message(ts=120.0, channel="team", text="same", match_id=now,
+                              speaker_raw="Kett1e", player_id=ids["Pebble"])  # fmt: skip
+    mine = store.add_message(ts=121.0, channel="team", text="brb", match_id=now,
+                             speaker_raw="Vo1d", player_id=ids["Pebble"])  # fmt: skip
+    monkeypatch.setattr(runtime, "store", store)
+    monkeypatch.setattr(runtime, "matches", tracker)
+    await user.open("/")
+    if where == "transcript":
+        await open_transcript(user, now)
+    await user.should_see("brb")
+    store.set_message_player(wrong, ids["Kettle"])
+    store.set_message_player(mine, None)
+    user.find(content="Vo1d:").click()  # nobody's now
+    await user.should_not_see(marker="who-menu")
+    user.find(content="Kett1e:").click()
+    await user.should_see("Quick note, Enter saves")
+    user.find(marker="quick-fun").click()
+    assert store.player(ids["Kettle"]).verdict == "fun"
+    assert store.player(ids["Pebble"]).verdict is None
+
+
+@pytest.mark.parametrize("where", ["live", "transcript"])
+async def test_a_name_linked_later_gets_its_menu(user: User, store, monkeypatch, where):
+    """#855: drawn for nobody, so its click was the line's (the picture)."""
+    config.save_setup_state("done")
+    tracker, now, ids = evening(store)
+    nobody = store.add_message(ts=120.0, channel="team", text="me too", match_id=now,
+                               speaker_raw="Kett1e")  # fmt: skip
+    monkeypatch.setattr(runtime, "store", store)
+    monkeypatch.setattr(runtime, "matches", tracker)
+    await user.open("/")
+    if where == "transcript":
+        await open_transcript(user, now)
+    await user.should_see("me too")
+
+    def has_menu() -> bool:
+        (name,) = user.find(content="Kett1e:").elements
+        return "yt-line-name--who" in name.classes
+
+    assert not has_menu()
+    store.set_message_player(nobody, ids["Kettle"])
+    if where == "transcript":  # it looks again after a sticker or a merge
+        quick_verdict.changed()
+    await until(has_menu)
+    user.find(content="Kett1e:").click()
+    await user.should_see("Quick note, Enter saves")
+    user.find(marker="quick-fun").click()
+    assert store.player(ids["Kettle"]).verdict == "fun"
 
 
 NOPED = {"hello": "avoid", ENDORSED: "avoid"}  # Pebble's lines, once they're a Nope

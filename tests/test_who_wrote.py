@@ -82,7 +82,7 @@ async def test_live_opens_who_wrote_and_a_sticker_shows_on_the_entry(user: User,
     store.set_verdict(store.ids["PixelPanda"], "fun")
     await user.open("/")
     await user.should_see("nice shot")
-    await user.should_see("7 yaps · 5 yappers")  # the header's count stays as it was (#182)
+    await user.should_see("6 yaps · 5 yappers")  # typed lines only (#182, #765)
     strip = user.find(marker="who-wrote").elements.pop()
     assert "yt-hidden" in strip.classes  # closed by default: the layout stays as it is
     user.find(marker="who-wrote-toggle").click()
@@ -142,7 +142,7 @@ async def test_a_transcript_has_it_too(user: User, store):
     user.find(marker="day").click()
     user.find(marker=f"match-{match}").click()
     await user.should_see("nice shot")
-    await user.should_see("7 yaps · 5 yappers")
+    await user.should_see("6 yaps · 5 yappers")
     user.find(marker="who-wrote-toggle").click()
     assert entries(user) == ["TofuTank", "SaltShaker", "PixelPanda"]
     panda = store.ids["PixelPanda"]
