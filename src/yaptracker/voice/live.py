@@ -7,7 +7,9 @@ or dead voice can't touch capture, reading or storing. What is spoken:
   your own lines and flagged lines never. A line that is read late (the after-match tidy-up, a
   re-read) is stored with the time it was on screen, so it is too old on arrival and stays
   silent; an AI correction changes a line that is there and makes no new one.
-- a line waits until it has stopped changing for SETTLE_S (the reader still completes it).
+- a line waits until it has stopped changing for SETTLE_S (the reader still completes it),
+  and is read from the store once more when its turn comes: flagged or deleted meanwhile, it
+  stays silent. The same words by the same speaker within REPEAT_S are said once.
 - the words are made for a voice first (voice/words.py): shorthand spelled out, no emoji, no
   links. With "Read the translation" on, a line's translation is spoken instead when it has
   one; a line that is about to be translated is waited for, TRANSLATION_S at most, and no
@@ -28,7 +30,9 @@ from collections import Counter, OrderedDict, deque
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from yaptracker import config, languages
+from rapidfuzz import fuzz
+
+from yaptracker import config, glyphs, languages
 from yaptracker.voice.cast import Cast, key_of
 from yaptracker.voice.words import for_voice
 
@@ -40,9 +44,12 @@ MAX_QUEUE = 3
 MAX_AGE_S = 10.0  # from first seen on screen to its turn
 TRANSLATION_S = 3.0  # how long a line waits for its translation, from when it was stored
 BATCH = 50
-REMEMBER = 5000  # spoken message ids kept: none is spoken twice
+REMEMBER = 5000  # message ids kept: none is taken twice
 LOST_S = 45.0  # no word from the voice about a line for this long: it is given up
-GLYPH = "\u25c7"
+SAME_S = 1.0  # a line's time moves by milliseconds at most; another line under its id: by more
+REPEAT_S = 15.0  # the same speaker, the same words within this: a repeated reading, said once
+SAME_TEXT = 90  # rapidfuzz ratio from which two readings are the same line
+PIECE = 4  # letters from which the start or end of the line before counts as a piece of it
 KNOWN = ("friend", "fun", "neutral")
 SAYS = {"en": "{name} says: {text}", "de": "{name} sagt: {text}"}
 
@@ -72,7 +79,8 @@ def language(text: str) -> str | None:
 
 
 def speakable(text: str) -> str:
-    return " ".join(text.replace(GLYPH, " ").split())
+    """Without icons: a named one is stored as a tag in the text (glyphs.py), others as "◇"."""
+    return " ".join(glyphs.unnamed(text).replace(glyphs.GLYPH, " ").split())
 
 
 class LiveVoice:
@@ -93,7 +101,10 @@ class LiveVoice:
         self._waiting: OrderedDict[int, _Line] = OrderedDict()  # still changing, maybe
         self._ready: deque[_Line] = deque()  # settled, waiting for the voice
         self._job: tuple[int, _Line, float] | None = None  # the line the voice has now
-        self._spoken: OrderedDict[int, None] = OrderedDict()
+        self._last_ts: float | None = None  # its time: the same id can be another line later
+        self._taken: OrderedDict[int, float] = OrderedDict()  # id -> time: none is taken twice
+        self._recent: deque[tuple[int, str, float]] = deque()  # (speaker, text, when) just said
+        self._generation = service.generation
         self._was_paused = False
         self._match: int | None = None
         self._cast = Cast()
@@ -142,9 +153,11 @@ class LiveVoice:
             if paused and not self._was_paused:
                 self._hush("paused")
             self._was_paused = paused
+            if self._service.generation != self._generation:  # its process was started anew
+                self._generation, self._job = self._service.generation, None
             self._take_new(store, quiet=paused or self.muted)
             self._settle(store)
-            self._next()
+            self._next(store)
 
     def _forget(self) -> None:
         """Switched off (or no voice): what was said meanwhile stays unsaid."""
@@ -155,18 +168,31 @@ class LiveVoice:
         self._ready.clear()
 
     def _take_new(self, store, quiet: bool) -> None:
+        if self._last is not None:
+            self._look_back(store)
         lines = store.messages_after(self._last, BATCH)
         if self._last is None:  # just switched on: from now on
-            self._last = lines[-1].id if lines else 0
+            self._last, self._last_ts = (lines[-1].id, lines[-1].ts) if lines else (0, None)
             return
         for message in lines:
-            self._last = message.id
-            if message.id in self._spoken or not self._wanted(message, store):
+            self._last, self._last_ts = message.id, message.ts
+            taken = self._taken.get(message.id)
+            if taken is not None and abs(taken - message.ts) < SAME_S:
+                continue
+            self._taken[message.id] = message.ts
+            if len(self._taken) > REMEMBER:
+                self._taken.popitem(last=False)
+            if not self._typed_by_others(message):
+                continue
+            if self._now() - message.ts > MAX_AGE_S:
+                # The tidy-up, a re-read, a kept frame of the match before: never spoken later,
+                # and no reason to think another match began.
+                self._counts["read late"] += 1
+                continue
+            if not self._whose(message, store):
                 continue
             self._in_match(message.match_id)
-            if self._now() - message.ts > MAX_AGE_S:
-                self._counts["read late"] += 1  # the tidy-up, a re-read: never spoken later
-            elif quiet:
+            if quiet:
                 self._counts["muted" if self.muted else "paused"] += 1
             else:
                 self._waiting[message.id] = _Line(
@@ -174,21 +200,42 @@ class LiveVoice:
                     message.player_id, message.speaker_raw, arrived=self._clock(),
                 )  # fmt: skip
 
-    def _wanted(self, message, store) -> bool:
-        if not message.is_yap or message.role == "me" or message.flagged:
+    def _look_back(self, store) -> None:
+        """Ids come again: when the newest lines are removed for good (the tidy-up's repeats),
+        SQLite gives their ids to the next new lines, and those would never be "after the
+        newest line looked at". So that line is checked: gone, or another one now (its time
+        differs), and we step back behind it."""
+        if not self._last or self._last_ts is None:
+            return
+        row = store.message(self._last)
+        if row is not None and abs(row.ts - self._last_ts) < SAME_S:
+            return
+        newest = store.messages_after(None)
+        self._last = min(self._last - 1, newest[-1].id if newest else 0)
+        row = store.message(self._last) if self._last else None
+        self._last_ts = row.ts if row is not None else None  # None: nothing to check against
+
+    @staticmethod
+    def _typed_by_others(message) -> bool:
+        return bool(message.is_yap and message.role != "me" and not message.flagged)
+
+    @staticmethod
+    def _whose(message, store) -> bool:
+        """Read lines from: everybody, or only people I know (a sticker that isn't Nope, or
+        notes) and my crew."""
+        if config.read_aloud_whose() != "known" or message.role == "crew":
+            return True
+        known = store.sticker(message.player_id) if message.player_id is not None else None
+        if known is None or known[0] == "avoid":
             return False
-        if config.read_aloud_whose() == "known" and message.role != "crew":
-            player = store.player(message.player_id) if message.player_id is not None else None
-            if player is None or not (player.verdict in KNOWN or (player.notes or "").strip()):
-                return False
-        return True
+        return known[0] in KNOWN or bool(known[1].strip())
 
     def _settle(self, store) -> None:
         now = self._clock()
         for line in list(self._waiting.values()):
             fresh = store.message(line.id) if store.is_live(line.id) else None
-            if fresh is None or not self._wanted(fresh, store):
-                del self._waiting[line.id]  # deleted, flagged or it became somebody else's
+            if fresh is None or not self._typed_by_others(fresh):
+                del self._waiting[line.id]  # deleted, flagged or it turned out to be yours
                 self._counts["gone"] += 1
                 continue
             if fresh.text != line.text or fresh.player_id != line.player_id:
@@ -216,7 +263,33 @@ class LiveVoice:
             return False
         return languages.skip(line.text, config.read_languages()) is None
 
-    def _next(self) -> None:
+    def _still_wanted(self, line: _Line, store) -> bool:
+        """Its turn has come, seconds after it settled: flagged, deleted or changed meanwhile?
+        Read once more, so the voice says what is stored now or nothing."""
+        fresh = store.message(line.id) if store.is_live(line.id) else None
+        if fresh is None or not self._typed_by_others(fresh) or not self._whose(fresh, store):
+            return False
+        line.text, line.player_id, line.speaker = fresh.text, fresh.player_id, fresh.speaker_raw
+        line.translation, line.translation_to = fresh.translation, fresh.translation_to
+        return True
+
+    def _repeat(self, key: int, text: str) -> bool:
+        """The same speaker said this a moment ago, or a line this is a piece of: the light
+        reader stores repeats and pieces as lines of their own until the tidy-up removes them
+        (tidy.py), and nobody wants to hear a line twice."""
+        now, said = self._clock(), text.casefold()
+        while self._recent and now - self._recent[0][2] > REPEAT_S:
+            self._recent.popleft()
+        for who, before, _ in self._recent:
+            if who != key:
+                continue
+            piece = len(said) >= PIECE and (before.startswith(said) or before.endswith(said))
+            if piece or fuzz.ratio(said, before) >= SAME_TEXT:
+                return True
+        self._recent.append((key, said, now))
+        return False
+
+    def _next(self, store) -> None:
         if self._job is not None:
             if self._clock() - self._job[2] < LOST_S:
                 return
@@ -227,8 +300,12 @@ class LiveVoice:
             if self._now() - line.seen > MAX_AGE_S:
                 self._counts["too late"] += 1
                 continue
+            if not self._still_wanted(line, store):
+                self._counts["gone"] += 1
+                continue
+            plain = speakable(line.text)
             key = key_of(line.player_id, line.speaker)
-            lang = language(speakable(line.text)) or self._languages.get(key) or "en"
+            lang = language(plain) or self._languages.get(key) or "en"
             self._languages[key] = lang
             self._languages.move_to_end(key)
             if len(self._languages) > REMEMBER:
@@ -237,19 +314,16 @@ class LiveVoice:
             if config.read_aloud_translation() and line.translation:
                 said, lang = line.translation, (line.translation_to or lang).lower()
             text = for_voice(said, lang)
-            self._spoken[line.id] = None
-            if len(self._spoken) > REMEMBER:
-                self._spoken.popitem(last=False)
-            if not text:  # only a kaomoji, a link, shorthand nobody knows
+            if not text:  # only a kaomoji, an icon, a link, shorthand nobody knows
                 self._counts["nothing to say"] += 1
+                continue
+            if self._repeat(key, plain):
+                self._counts["repeat"] += 1
                 continue
             if config.read_aloud_names() and key != self._last_speaker and line.speaker:
                 text = SAYS.get(lang, "{name}: {text}").format(name=line.speaker, text=text)
-            store = self._store()
-            picked = None
-            if store is not None and line.player_id is not None:
-                picked = store.voice_of(line.player_id)  # chosen on their profile
-            voice = self._cast.voice(key, config.read_aloud_voices(), picked)
+            picked = store.voice_of(line.player_id) if line.player_id is not None else None
+            voice = self._cast.voice(key, config.read_aloud_voices(), picked)  # on the profile
             job = self._service.say(text, lang, voice)
             if job is None:  # the voice just went away
                 self._counts["no voice"] += 1
@@ -263,8 +337,6 @@ class LiveVoice:
         dropped = len(self._waiting) + len(self._ready)
         if dropped:
             self._counts[why] += dropped
-        for line in (*self._waiting.values(), *self._ready):
-            self._spoken[line.id] = None
         self._waiting.clear()
         self._ready.clear()
         self._service.hush()
