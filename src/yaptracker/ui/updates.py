@@ -6,7 +6,7 @@ from collections.abc import Callable
 
 from nicegui import app, background_tasks, run, ui
 
-from yaptracker import config, paths, runtime, updates
+from yaptracker import config, paths, runtime, updates, window_start
 from yaptracker.ui.components import button, switch
 from yaptracker.update_download import Progress
 
@@ -226,6 +226,7 @@ def update_now_button() -> Callable[[], None]:
         if problem:  # nothing started: YapTracker keeps running
             said.set_text(problem)
         else:
+            window_start.quitting("for an update")  # its window ending is no error (#898)
             ui.timer(1.5, quit_app, once=True)
             refresh()
 
