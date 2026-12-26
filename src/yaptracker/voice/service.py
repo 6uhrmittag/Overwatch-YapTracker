@@ -41,6 +41,7 @@ class ReadAloud:
         self._restarted = False
         self._past_cpu_s = 0.0
         self._said: dict[int, tuple[str, int, int]] = {}  # id -> (lang, voice, chars), for the log
+        self.generation = 0  # goes up when a process ends: its line numbers mean nothing now
         self.ready = False  # the model is loaded in the process: a line sounds within a second
         self.problem: str | None = None  # shown in Settings until the switch is flipped again
         self.listeners: list[Callable[..., None]] = []  # every event of the voice's process
@@ -126,6 +127,7 @@ class ReadAloud:
 
     def _end(self) -> None:
         child, self._child = self._child, None
+        self.generation += 1
         self.ready = False
         self._said.clear()
         if child is not None:

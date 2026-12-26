@@ -21,6 +21,7 @@ ACTIONS = {
         "Only if YapTracker missed a hero select or a result screen.",
     ),
     "save": ("Save the last 20 s", "Keeps chat I read badly as a debug sample."),
+    "mute": ("Mute the voice", "Read chat aloud goes quiet at once. Again: it speaks again."),
 }
 _KEY = re.compile(r"^(?:Key([A-Z])|Digit([0-9])|(F[0-9]{1,2}))$")
 # The browser's map of where keys are to what they type on the user's layout (#245), e.g.

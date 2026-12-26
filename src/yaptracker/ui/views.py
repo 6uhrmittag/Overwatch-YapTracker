@@ -393,6 +393,12 @@ def live() -> None:
         setup_wizard(on_done=done)
 
 
+def _toggle_mute() -> None:
+    """Read chat aloud's Mute (#984): silence at once, or speaking again."""
+    if runtime.live_voice is not None:
+        runtime.live_voice.mute()
+
+
 def _live() -> None:
     watcher = runtime.watcher
     with ui.element("header").classes("yt-header"):
@@ -411,6 +417,10 @@ def _live() -> None:
                 "Start match", lambda: new_match(), keycap=runtime.keycap("new_match")
             ).mark("new-match")
             match_button.props(f'title="{MATCH_HINT}"')  # rarely needed (#269)
+            # Read chat aloud's Mute (#984): there whenever the voice is on, never hotkey-only
+            mute_button = button("Mute voice", lambda: (_toggle_mute(), refresh()), "quiet",
+                                 keycap=runtime.keycap("mute")).mark("mute-voice")  # fmt: skip
+            mute_button.classes(add="yt-hidden")
             pause_button = button("Pause", lambda: toggle_pause(), keycap=runtime.keycap("pause"))
             pause_button.mark("pause")
     with ui.element("div").classes("yt-banner yt-hidden").mark("health") as health_banner:
@@ -573,6 +583,7 @@ def _live() -> None:
         match_info=match_info,
         peek=peek,
         pause_button=pause_button,
+        mute_button=mute_button,
         match_button=match_button,
         card_title=card_title,
         heart=heart,
@@ -844,6 +855,10 @@ def _show_status(w, state: str, paused: bool, capturing: bool, meter, said: str)
     else:
         w.hint.set_text(_listening(waiting) if state == "listening" else _HINTS[state])
     set_button_label(w.pause_button, "Resume" if paused else "Pause")
+    voice = runtime.live_voice if config.read_aloud() else None
+    w.mute_button.classes(add="" if voice else "yt-hidden", remove="yt-hidden" if voice else "")
+    if voice is not None:
+        set_button_label(w.mute_button, "Unmute voice" if voice.muted else "Mute voice")
 
 
 def _show_match(w, state: str, where, line: str) -> None:

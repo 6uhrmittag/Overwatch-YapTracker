@@ -439,7 +439,8 @@ def install_hotkeys() -> None:
     from yaptracker.hotkeys import HotkeyListener
 
     actions = {"pause": runtime.pause.toggle, "new_match": new_match, "save": save_chat,
-               "lookup": lookup}  # fmt: skip
+               "lookup": lookup,
+               "mute": lambda: runtime.live_voice and runtime.live_voice.mute()}  # fmt: skip
 
     def bind_hotkeys(on: bool = True) -> None:
         if runtime.hotkeys is not None:

@@ -67,4 +67,5 @@ auto_translate = None  # foreign lines translate themselves (#469); None in test
 ai_spend = None  # what the AI cost this month, shared by translation and correction (#568, #637)
 ai_corrector = None  # doubtful lines re-read by the AI (#637); None in --dev and tests
 read_aloud = None  # ReadAloud: the voice that reads chat aloud (#982); None in tests
+live_voice = None  # LiveVoice: new chat lines to the voice, and Mute (#984); None in tests
 lookup_requested = 0.0  # monotonic time of the last Ctrl+Alt+F; the UI focuses the search box
