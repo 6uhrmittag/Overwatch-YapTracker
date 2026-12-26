@@ -114,8 +114,9 @@ async def test_one_request_per_match_without_the_result(rig, sent):
         await sees(user, "dear diary. i met a bus.")
     assert len(sent) == 1
     asked = json.loads(sent[0])["messages"][1]["content"]
-    assert "you: omw with snacks" in asked and "crew: zero snacks here" in asked
-    assert "other 1: a strangers words" in asked and "Ilios" in asked  # #972
+    assert "the big one: omw with snacks" in asked  # as the page says it (#979)
+    assert "the other big one: zero snacks here" in asked
+    assert "stranger 1: a strangers words" in asked and "Ilios" in asked  # #972
     for bad in ("defeat", "tortillaTank", "gremlin", ME, DUO, "diff", "where are you",
                 "Group up", "a marked line"):  # fmt: skip
         assert bad not in asked
@@ -234,6 +235,38 @@ def test_the_lines_of_a_long_match_are_spread_and_strangers_get_numbers(rig):
         ("crew", "own line 4"), ("other 1", "stranger line 8"), ("crew", "own line 8"),
     ]  # fmt: skip
     assert all(line.who != "other 2" for line in lines)  # tortillaTank wrote, but wasn't picked
+
+
+def test_every_quoted_line_gets_its_real_writer():
+    """#979: the AI gave your second line to a stranger it made up."""
+    said = [["the big one", "haaaappy pewpew :3"], ["the big one", "ouch"],
+            ["the other big one", "moin"], ["stranger 1", "WAHOOOO"]]  # fmt: skip
+    page = (
+        'dear diary. a loud one typed "haaaappy pewpew :3" and somebody far away typed "ouch". '
+        'a tall one typed "moin". the big one typed "WAHOOOO". i ate a leaf.'
+    )
+    assert slug.credit(page, said) == (
+        'dear diary. the big one typed "haaaappy pewpew :3" and then "ouch". the other big one '
+        'typed "moin". a loud one typed "WAHOOOO". i ate a leaf.')  # fmt: skip
+    fine = 'dear diary. i ate a leaf and a loud one typed "wahoooo". the big one typed "ouch".'
+    assert slug.credit(fine, said) == fine
+    assert slug.credit('a tall one typed "made up".', said) == 'a tall one typed "made up".'
+    assert slug.credit("", said) == "" and slug.credit(fine, []) == fine
+    place = 'dear diary. we went to a bridge where somebody typed "ouch". i ate a leaf.'
+    assert slug.credit(place, said) == place  # no writer at the start of a part: left alone
+    short = [["the big one", "gg all"], ["stranger 1", "gg"]]
+    assert slug.credit('a tall one typed "gg".', short) == 'a tall one typed "gg".'
+    assert slug.credit('a tall one typed "gg all".', short) == 'the big one typed "gg all".'
+
+
+def test_your_misread_name_is_still_you(rig):
+    """As Live decides who is "you": not a stranger because one letter was read wrong."""
+    match = rig.start()
+    rig.store.add_message(ts=rig.lab("slug").now - 5, channel="match", text="ouch",
+                          speaker_raw="NoodleB0nk", match_id=match)  # fmt: skip
+    rig.say("tortillaTank", "hi", ago=1)
+    lines = rig.lab("slug").chat_lines(match)
+    assert [(line.who, line.text) for line in lines] == [("you", "ouch"), ("other 1", "hi")]
 
 
 def test_a_line_without_a_speaker_is_nobodys(rig):

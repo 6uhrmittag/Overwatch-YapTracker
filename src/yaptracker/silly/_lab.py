@@ -202,13 +202,14 @@ class Lab:
         keys = {yapped.name_key(n) for n in (*mine, *(name for (name,) in names if name))} - {""}
         labels: dict[str, str] = {}
         found: list[tuple[int, OwnLine | OtherLine]] = []
-        for n, (speaker, text, role) in enumerate(rows):
-            speaker, plain = identity.clean(speaker or "").casefold(), outgoing(text or "").strip()
-            if role not in ("me", "crew") and speaker and speaker not in mine:
+        for n, (raw, text, role) in enumerate(rows):
+            speaker, plain = identity.clean(raw or "").casefold(), outgoing(text or "").strip()
+            now = me.role(raw)  # as Live decides who is "you": a misread name still counts
+            if now is not None:
+                line = OwnLine("you" if now == "me" else "crew", plain)
+            elif speaker and role not in ("me", "crew"):
                 who = labels.setdefault(speaker, f"other {len(labels) + 1}")
                 line = OtherLine(who, plain)
-            elif speaker in mine:
-                line = OwnLine(mine[speaker], plain)
             else:
                 continue  # no speaker, or a stored role the names in Settings don't back
             if plain and (fits is None or fits(plain)) and yapped_ai.names_nobody(plain, keys):
