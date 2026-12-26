@@ -253,13 +253,13 @@ def say(text: str) -> Callable[[], None]:
             user32.PostMessageW(hwnd, _WM_CLOSE, 0, 0)  # an OK-only box closes on it
         return True
 
-    def closing() -> None:  # the box may not be on screen yet: ask until its thread is done
-        for _ in range(100):
+    def closing() -> None:
+        # The box may not be on screen yet, and on a busy PC that can take: ask until its
+        # thread is done, however long (a daemon thread, like the box's).
+        while box.is_alive():
             if shown["thread"] is not None:
                 user32.EnumThreadWindows(shown["thread"], close_dialog, 0)
             box.join(0.2)
-            if not box.is_alive():
-                return
 
     def close() -> None:
         if over.is_set():
@@ -422,6 +422,7 @@ class Window:
         log.error("window: no window after %d %s, recording goes on without it%s", tries,
                   "tries" if tries > 1 else "more try",
                   " (low on memory)" if self._low else "")  # fmt: skip
+        self._unsay()  # "it should appear on its own" no longer holds
         self._say(message(self._low))
         return "none"
 
@@ -436,15 +437,19 @@ class Window:
         if close is not None:
             self._said.append(close)
 
-    def _opened(self) -> None:
-        """The window is there: what was said about it not coming is taken back (#898)."""
+    def _unsay(self) -> bool:
+        """Close the messages still up; True if there were any."""
         said, self._said = self._said, []
         for close in said:
             try:
                 close()
             except Exception:
                 log.exception("window: couldn't close its message")
-        if said:
+        return bool(said)
+
+    def _opened(self) -> None:
+        """The window is there: what was said about it not coming is taken back (#898)."""
+        if self._unsay():
             log.info("window: it opened, so the message about it was closed")
 
     def _quit(self, process) -> bool:

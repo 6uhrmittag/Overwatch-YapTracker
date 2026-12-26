@@ -742,3 +742,11 @@ def test_the_smoke_tests_shorter_patience():
     world.window._patience = (40.0, 40.0)
     world.run()
     assert world.made[1].started == pytest.approx(40, abs=1)
+
+
+def test_the_busy_message_is_taken_back_before_no_window_is_said():
+    """The busy one ("It should appear on its own") would contradict "couldn't open"."""
+    world = World({"cpu": 0.0}, {"cpu": 0.0}, load=100.0, until=1500.0)
+    world.run()
+    assert world.told == [BUSY_PC, window_start.message(False)]
+    assert world.closed == [(BUSY_PC, pytest.approx(600, abs=1))]
