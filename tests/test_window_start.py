@@ -98,7 +98,8 @@ class World:
         return sum(p.loaded() and p.age() >= p.loads_at + self.connects_after
                    for p in self.made)  # fmt: skip
 
-    def vitals(self, pid=None):
+    def vitals(self, pid=None, earlier=()):
+        self.roots = earlier
         if pid is None or not self.cpu_known:
             return Vitals(load=self.load if self.cpu_known else None)
         proc = next(p for p in self.made if p.pid == pid)
@@ -166,7 +167,7 @@ def test_a_slow_start_that_gets_somewhere_is_never_started_from_zero(caplog):
     """2026-12-25, a PC at 100 % CPU: 0.3 s of CPU in three minutes, the page after six. Each
     try was ended after a minute then; now the first one is left to open."""
     caplog.set_level(logging.INFO)
-    world = World({"loads_at": 365, "cpu": 0.002, "dies_at": 500, "code": 0}, {}, load=100.0)
+    world = World({"loads_at": 365, "cpu": 0.3 / 180, "dies_at": 500, "code": 0}, {}, load=100.0)
     window = world.run()
     assert len(world.made) == 1 and not world.made[0].killed
     assert window.state == "closed" and world.always_alive
@@ -562,7 +563,8 @@ def test_the_vitals_of_a_real_process_and_the_pcs_load():
     import subprocess
 
     looks = window_start.Looks()
-    child = subprocess.Popen([sys.executable, "-c", "while True: pass"])
+    # at normal by name: the tests before may have left this process below normal
+    child = subprocess.Popen([sys.executable, "-c", "while True: pass"], creationflags=0x20)
     try:
         deadline, found = time.monotonic() + 60, looks(child.pid)
         while time.monotonic() < deadline and not (found.cpu_s and found.cpu_s >= 0.2):
@@ -695,3 +697,50 @@ def test_one_dip_below_full_load_doesnt_end_a_start_that_waits_for_cpu():
     world.window._wait = lambda s: (wait(s), world.now >= 150 and setattr(world, "load", 60.0))
     world.run()
     assert world.made[1].started == pytest.approx(300, abs=1)
+
+
+def test_a_window_that_only_waits_on_a_busy_pc_is_stuck_after_ten_minutes_without_a_step():
+    """On a busy PC waiting alone passes for CPU time; a start that works uses far more."""
+    world = World({"cpu": 0.002}, {"loads_at": 4}, load=100.0, until=3600.0)
+    world.run()
+    assert world.made[0].killed and world.made[1].started == pytest.approx(600, abs=6)
+
+
+def test_a_start_that_uses_real_cpu_time_is_never_ended_however_long_it_takes():
+    world = World({"loads_at": 3000, "cpu": 0.05}, {}, load=100.0, until=3600.0)
+    world.run()
+    assert len(world.made) == 1 and world.window.state == "open"
+
+
+def test_opening_again_ends_a_stuck_try_even_when_the_pc_got_busy_after_the_verdict(caplog):
+    world = World({"dies_at": 1, "code": 3}, {}, {"loads_at": 2}, until=900.0)
+    wait = world.wait
+    world.window._wait = lambda s: (
+        wait(s), world.now >= 123 and setattr(world, "load", 100.0),
+        world.now == 135.0 and world.window.again())  # fmt: skip
+    world.run()
+    assert world.made[1].killed and len(world.made) == 3 and world.window.state == "open"
+
+
+def test_a_slow_window_that_was_asked_for_comes_shown_and_to_the_front():
+    world = World({"dies_at": 1, "code": 3}, {"loads_at": 400}, {}, until=900.0)
+    world.procs[1].cpu_s = lambda: 0.0 if world.now < 200 else (world.now - 200) * 0.1
+    front = []
+    world.window._to_front = lambda: front.append(world.now)
+    wait = world.wait
+    world.window._wait = lambda s: (wait(s), world.now == 300.0 and world.window.again())
+    window = world.run()
+    assert window.asked and front == [pytest.approx(401, abs=1)] and len(world.made) == 2
+
+
+def test_an_earlier_tries_webview2_counts_for_the_next_one():
+    world = World({"dies_at": 2}, {"loads_at": 30})
+    world.run()
+    assert world.roots == (100,)
+
+
+def test_the_smoke_tests_shorter_patience():
+    world = World({}, {"loads_at": 4})
+    world.window._patience = (40.0, 40.0)
+    world.run()
+    assert world.made[1].started == pytest.approx(40, abs=1)
