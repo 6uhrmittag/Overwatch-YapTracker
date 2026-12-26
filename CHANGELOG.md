@@ -4,6 +4,13 @@ What changed in YapTracker, newest first, in plain words. Every merge is a pre-r
 
 ## v1.4: on the way to v1.4.0
 
+### 2026-12-26 · Silly Lab: the slug's diary gets its own tab (#970)
+- With Slug diary switched on, the menu has a new book: every page the slug ever wrote, newest evening first, each with its map, time and a Copy button.
+- Switch the slug off and the tab is gone again, without a restart.
+
+### 2026-12-26 · The PC's CPU load in the log (#975)
+- Behind the scenes: the PC's CPU load is no longer "unknown" in a log line written right after another.
+
 ### 2026-12-26 · Silly Lab: the slug keeps her whole diary (#969)
 - The slug no longer throws away older evenings' pages when a new evening starts. The tile still shows tonight's.
 
