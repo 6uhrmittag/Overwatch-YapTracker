@@ -42,19 +42,22 @@ def _overlay(editor: BoxEditor) -> str:
                (r.x + r.width, r.y + r.height)]  # fmt: skip
     handles = "".join(
         f'<rect x="{cx - handle / 2}" y="{cy - handle / 2}" width="{handle}" height="{handle}" '
-        f'rx="{4 * k}" fill="#ff9c2a" stroke="#12151c" stroke-width="{2 * k}"/>'
+        f'rx="{4 * k}" fill="var(--yt-accent)" stroke="var(--yt-on-accent)" '
+        f'stroke-width="{2 * k}"/>'
         for cx, cy in corners
     )
     label_x, label_y = r.x + r.width + 24 * k, r.y + r.height / 2
     return (
         f'<rect x="{r.x}" y="{r.y}" width="{r.width}" height="{r.height}" rx="{8 * k}" '
-        f'fill="rgba(255,156,42,.12)" stroke="#ff9c2a" stroke-width="{3 * k}" '
+        f'fill="var(--yt-accent)" fill-opacity=".12" stroke="var(--yt-accent)" '
+        f'stroke-width="{3 * k}" '
         f'stroke-dasharray="{12 * k} {12 * k}" class="yt-ants" style="--yt-dash: {24 * k}px"/>'
         f"{handles}"
         f'<g transform="translate({label_x} {label_y}) rotate(-3)">'
         f'<rect x="0" y="{-22 * k}" width="{230 * k}" height="{44 * k}" rx="{12 * k}" '
-        f'fill="#ff9c2a"/><text x="{14 * k}" y="{6 * k}" font-size="{15 * k}" font-weight="800" '
-        f'fill="#12151c" font-family="Nunito Sans, sans-serif">&#8592; Chat lives here, right?'
+        f'fill="var(--yt-accent)"/><text x="{14 * k}" y="{6 * k}" font-size="{15 * k}" '
+        f'font-weight="800" fill="var(--yt-on-accent)" font-family="Nunito Sans, sans-serif">'
+        f"&#8592; Chat lives here, right?"
         f"</text></g>"
     )
 
