@@ -314,11 +314,11 @@ def test_a_voice_picked_on_the_profile_wins(rig):
 def test_a_picked_voice_is_kept_in_the_database_and_follows_a_merge(tmp_path):
     store = Store.open(tmp_path / "yaptracker.db", tmp_path / "backups")
     try:
-        ana, anna, lena = (store.add_player(name, 1.0) for name in ("Ana", "Anna", "Lena"))
+        ana, noodle, lena = (store.add_player(name, 1.0) for name in ("Ana", "Noodle", "Lena"))
         assert store.voice_of(ana) is None and store.voice_of(999) is None
-        store.set_voice(anna, 7)
+        store.set_voice(noodle, 7)
         store.set_voice(lena, 2)
-        store.merge_players(anna, ana)  # the one that goes had a voice, the one that stays none
+        store.merge_players(noodle, ana)  # the one that goes had a voice, the one that stays none
         assert store.voice_of(ana) == 7
         store.merge_players(ana, lena)  # both had one: the one that stays keeps its own
         assert store.voice_of(lena) == 2
