@@ -101,6 +101,25 @@ sentence count, tech words) with a small allowlist, each entry with its reason.
 | `accent-shadow` | `#b86a10` | Hard shadow under orange elements |
 | `ok` | `#7ce38b` | Listening, saved |
 | `danger` | `#ff5c66` | Nope, errors |
+| `panel-hover` | `#2a303d` | Chips on a raised panel, hovered |
+| `on-accent` | `#12151c` | Text and icons on `accent` (`new-yaps-ink` `#1a1205`: on Live's "new yaps" button) |
+| `accent-light` | `#ffb45a` | The meter's second stripe |
+| `ok-ground`, `ok-line` | `#1c2a22`, `#2f5a3a` | Behind and around `ok`: Listening, Saved, Victory |
+| `danger-ground` | `#2b1214` | Behind `danger`: Defeat, a Nope's chip |
+| `banner`, `banner-line`, `banner-text` | `#2e2210`, `#5c4216`, `#ffd08a` | Orange banners, Paused, "incomplete" |
+| `shadow` | `#0b0d12` | Hard shadow under buttons and cards |
+| `shadow-soft`, `shadow-strong` | black at 35 %, 45 % | Under switches and the Saved bar, under stickers |
+| `keycap`, `knob` | `#262d3a`, `#f2f4f8` | Keycap chip, a switch's knob |
+| `glyph`, `glyph-ink` | `#2a2236`, `#e7a6ff` | The chip for an icon in a chat line |
+| `hit` | `rgba(255,155,45,.28)` | A search hit in a line |
+| `verdict-<v>`, `verdict-<v>-ink` | see Verdict stickers | Fill and ink of each verdict |
+
+**No fixed colours in UI code (#981).** Use `var(--yt-<token>)`, for a tint
+`color-mix(in srgb, var(--yt-accent) 16%, transparent)`. A new token goes into the first `:root`
+block of `theme.css` and into `themes.py`, written out (never as another variable).
+`tests/test_theme_colours.py` checks both. YAPPED looks the same under every theme: `.yt-pinned` on
+its stage and its banner sets every token back to these values, all but the chat colours. Snaps,
+clips and receipts are drawn as pictures and never see a theme.
 
 **Chat channels** (defaults; **configurable** in Settings → Chat colours, #401): Team `#00c1ff` ·
 Match `#fd8d00` · Group `#7ce38b` · System `#8a93a6` grey (italic; Marv: yellow is too bright as a
@@ -139,6 +158,9 @@ is the Silly Lab's own tiles (#901, below).
 ## Shapes & motion
 
 - Radius: 12–14 px for buttons/inputs, 16–20 px for cards, pills for stickers.
+  Variables: `--yt-radius-card` 18, `-tile` 16, `-control` 14, `-field` 12, `-row` 10 px.
+- A theme's other choices are classes on `<html>` (#981): `yt-corners-soft`, `yt-buttons-soft` (flat)
+  and `yt-headings-plain`. No class = the look described here.
 - **Arcade buttons:** ≥ 44 px tall, hard bottom shadow (`0 4px 0 accent-shadow`
   for primary, `0 3px 0 #0b0d12` for secondary). Pressed: shadow gone, moved
   down 3 px.
