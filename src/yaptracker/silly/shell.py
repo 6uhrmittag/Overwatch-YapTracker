@@ -70,8 +70,8 @@ def drawing(map_name: str) -> str:
         '<path d="M64 46v-10M74 47v-10" stroke="#e8663c" stroke-width="3"/>'
         '<circle cx="64" cy="34" r="4.5" fill="#fff"/><circle cx="74" cy="35" r="4.5" fill="#fff"/>'
         '<circle cx="65" cy="34" r="2" fill="#111"/><circle cx="75" cy="35" r="2" fill="#111"/>'
-        '<circle cx="87" cy="41" r="7" fill="#e8663c"/>'
-        '<path d="M87 41l8-6v7z" fill="var(--yt-panel)"/></svg>'
+        # an open claw: a hole, not a wedge in the card's colour, which can be see-through (#981)
+        '<path d="M87 41L92.6 36.8A7 7 0 1 0 93.95 41.87z" fill="#e8663c"/></svg>'
     )
 
 

@@ -131,6 +131,15 @@ Layout, sizes and words never change. Built in: YapTracker (exactly the table ab
 borders, `accent-text` for words and icons: on light cards the two can differ. Your own chat colours
 beat a theme's; YAPPED and the pictures use yours or Overwatch's, never a theme's.
 
+A theme can have a background picture, and Settings → Theme → New theme or Edit makes one
+(`theme_editor.py`: what you change shows at once on this page only, Save keeps it, Cancel or another
+view drops it). The picture is our own copy (`theme_pictures.py`); blur, brightness, contrast and
+saturation are worked into it **once**, and the window shows a plain image. The game runs next to it:
+no `backdrop-filter`, no CSS blur, no animation on it (`tests/test_theme_pictures.py`). Only the cards
+and the rail are see-through; dialogs, menus, tooltips and the Saved bar stay solid. So inside the
+window never use `--yt-panel*` or `--yt-night` as ink or to cover something up. The page colour covers a
+picture as much as text needs to be readable, and the editor says so.
+
 **Chat channels** (defaults; **configurable** in Settings → Chat colours, #401): Team `#00c1ff` ·
 Match `#fd8d00` · Group `#7ce38b` · System `#8a93a6` grey (italic; Marv: yellow is too bright as a
 default) · unrecognised "Chat" `muted` grey. Channel colour goes on the channel label and the speaker

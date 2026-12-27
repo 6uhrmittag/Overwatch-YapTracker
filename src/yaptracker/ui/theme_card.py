@@ -3,13 +3,15 @@ Themes come from strangers: their names only ever go into labels, and themes.py 
 
 import logging
 from collections.abc import Callable
+from dataclasses import replace
 
-from nicegui import events, ui
+from nicegui import events, run, ui
 
 from yaptracker import logs, paths, themes
 from yaptracker.ui import look
 from yaptracker.ui.components import button, saved_chip, set_button_label
 from yaptracker.ui.exports import failed_because
+from yaptracker.ui.theme_editor import ThemeEditor
 
 log = logging.getLogger(__name__)
 
@@ -23,19 +25,23 @@ _PAINT = ("night", "ground", "panel", "line", "line-strong", "text", "muted", "a
 
 def theme_card(on_change: Callable[[], None]) -> None:  # noqa: C901 - a page builder
     """`on_change`: the theme is another one now (the chat colours below follow it)."""
-    with ui.element("section").classes("yt-card").mark("theme"):
+    with ui.element("section").classes("yt-card").mark("theme") as card:
         with ui.element("div").classes("yt-card-head"):
             ui.label("Theme").classes("yt-h2")
             status = ui.element("div")
             ui.element("div").classes("yt-grow")
             remove = button("Remove", lambda: remove_it(), "quiet").mark("theme-remove")
-            button("Export", lambda: export(), "quiet").mark("theme-export")
-            button("Import", lambda: open_import(not importing.visible)).mark("theme-import")
+            share = button("Export", lambda: export(), "quiet").mark("theme-export")
+            edit = button("Edit", lambda: edit_it(), "quiet").mark("theme-edit")
+            new = button("New theme", lambda: new_one(), "quiet").mark("theme-new")
+            bring = button("Import", lambda: open_import(not importing.visible))
+            bring.mark("theme-import")
         with ui.element("div").classes("yt-card-body"):
             ui.label(HINT).classes("yt-hint")
             grid = ui.element("div").classes("yt-themes")
             hard = ui.label().classes("yt-hint yt-hint--warn").mark("theme-hard")
             said = ui.element("div").classes("yt-theme-said").mark("theme-said")
+            editor = ThemeEditor(lambda saved: edited(saved))
             importing = ui.element("div").classes("yt-theme-import").mark("theme-import-panel")
             with importing:
                 ui.label(IMPORT_HINT).classes("yt-hint")
@@ -68,6 +74,34 @@ def theme_card(on_change: Callable[[], None]) -> None:  # noqa: C901 - a page bu
         importing.set_visibility(on)
         choice.clear()
 
+    async def open_editor(theme: themes.Theme, hint: str = "") -> None:
+        open_import(False)
+        say()
+        for b in (remove, share, edit, new, bring):  # they are about the saved theme
+            b.set_visibility(False)
+        hard.set_visibility(False)
+        await editor.open(theme, hint)
+
+    async def edit_it() -> None:
+        now = themes.active()
+        if now.built_in:
+            await open_editor(
+                replace(now, id="", author="", name=f"My {now.name}"[: themes.MAX_NAME]),
+                f"{now.name} is built in and stays as it is. This is your own copy.",
+            )
+        else:
+            await open_editor(now)
+
+    async def new_one() -> None:
+        await open_editor(replace(themes.active(), id="", author="", name="My theme"),
+                          "It starts with the look you have now.")  # fmt: skip
+
+    def edited(saved: bool) -> None:
+        if saved:
+            changed()
+        else:
+            draw()
+
     def say(*lines: str, bad: bool = False) -> None:
         said.clear()
         with said:
@@ -80,6 +114,8 @@ def theme_card(on_change: Callable[[], None]) -> None:  # noqa: C901 - a page bu
         with grid:
             for theme in themes.all_themes():
                 _preview(theme, theme.id == now.id, lambda t=theme: pick(t), f"theme-{theme.id}")
+        for b in (share, edit, new, bring):
+            b.set_visibility(True)
         remove.set_visibility(not now.built_in)
         set_button_label(remove, "Remove")
         state["remove"] = ""
@@ -88,12 +124,17 @@ def theme_card(on_change: Callable[[], None]) -> None:  # noqa: C901 - a page bu
         hard.set_visibility(bool(found))
 
     def pick(theme: themes.Theme) -> None:
+        if editor.busy:
+            return
+        if editor.is_open:
+            editor.close()
         themes.use(theme.id)
         changed()
         say()
 
     def changed() -> None:
-        look.refresh()
+        with card:  # the button that was clicked can be gone with its panel
+            look.refresh()
         status.clear()
         with status:
             saved_chip()
@@ -105,19 +146,19 @@ def theme_card(on_change: Callable[[], None]) -> None:  # noqa: C901 - a page bu
         if e.file.size() > themes.MAX_FILE:
             too_big()
         else:
-            bring_in(await e.file.read())
+            await bring_in(await e.file.read())
 
     def too_big() -> None:
         # Quasar's own "no" is this too: too big, or not one of FILES
         say("This file is too big, or it isn't a theme.", "Nothing changed.", bad=True)
 
-    def from_text() -> None:
-        bring_in(state["text"].encode("utf-8", "replace"))
+    async def from_text() -> None:
+        await bring_in(state["text"].encode("utf-8", "replace"))
 
-    def bring_in(data: bytes) -> None:
+    async def bring_in(data: bytes) -> None:
         choice.clear()
         try:
-            found = themes.read_import(data)
+            found = await run.io_bound(themes.read_import, data)  # it can have a picture
         except themes.ThemeError as error:
             say(str(error), "Nothing changed.", bad=True)
             return
@@ -126,7 +167,7 @@ def theme_card(on_change: Callable[[], None]) -> None:  # noqa: C901 - a page bu
             say("This file is broken.", "Nothing changed.", bad=True)
             return
         if len(found) == 1:
-            keep(found[0])
+            await keep(found[0])
             return
         say()
         with choice:
@@ -135,12 +176,14 @@ def theme_card(on_change: Callable[[], None]) -> None:  # noqa: C901 - a page bu
                 for n, one in enumerate(found, start=1):
                     _preview(one.theme, False, lambda one=one: keep(one), f"scheme-{n}")
 
-    def keep(new: themes.Import) -> None:
+    async def keep(new: themes.Import) -> None:
         try:
-            theme = themes.add(new.theme)
+            theme = await run.io_bound(themes.add, new.theme, new.picture)
         except OSError as error:
             log.exception("themes: can't save an import")
             say(f"Can't save it: {failed_because(error)}.", "Nothing changed.", bad=True)
+            return
+        if editor.busy or editor.is_open or grid.is_deleted:  # it's there to pick
             return
         open_import(False)
         themes.use(theme.id)

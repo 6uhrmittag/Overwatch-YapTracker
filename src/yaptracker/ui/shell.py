@@ -51,6 +51,7 @@ VIEWS = [
 
 def register_static_files() -> None:
     app.add_static_files(STATIC_URL, STATIC_DIR)
+    look.serve_pictures()  # a theme's (#981)
 
 
 def _rail_button(view: View, on_click: Callable[[str], None]) -> ui.element:
@@ -177,6 +178,7 @@ def root() -> None:
         view = lab_tabs.views.get(key) or _view(key)
         key = view.key
         current["view"] = key
+        look.drop_draft(client)  # a theme you were changing in Settings (#981)
         client.yt_back = None  # the view says when it opens a sub-page (#404)
         content.classes(remove="yt-calm")
         for view_key, button in buttons.items():

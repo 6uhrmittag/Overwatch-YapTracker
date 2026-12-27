@@ -3,21 +3,26 @@ styles), never CSS. YapTracker works out every `--yt-*` colour from them. No UI 
 
 The default look is DEFAULT, the same list as the first block of ui/static/theme.css
 (tests/test_theme_colours.py). Themes come from strangers: `check` lets only known keys, real
-colours and numbers in a range through; names are plain text, never HTML, CSS or a path.
+colours and numbers in a range through; names are plain text, never HTML, CSS or a path. A
+picture is always our own copy of the pixels (theme_pictures.py).
 Your own chat colours beat a theme's (chat_colours.py).
 """
 
+import bisect
 import io
 import json
 import logging
 import re
+import threading
 import unicodedata
 import zipfile
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
-from yaptracker import config, paths
+from PIL.Image import Image
+
+from yaptracker import config, paths, theme_pictures
 
 log = logging.getLogger(__name__)
 
@@ -92,6 +97,9 @@ CLASSES = {  # on <html>; theme.css has their rules
     "yt-buttons-soft": lambda theme: theme.buttons == "soft",
     "yt-headings-plain": lambda theme: theme.headings == "plain",
 }
+SEE_THROUGH = ("night", "panel", "panel-raised", "panel-inset")  # with a picture behind them
+GREYS, CLOSER = ("text-soft", "muted", "faint"), 0.35  # on a picture, this much nearer the text
+PICTURES_URL = "/theme-pictures"
 READABLE_TEXT, READABLE = 4.5, 3.0  # WCAG contrast: main text, everything else
 REFUSED = 3.0  # main text below this on the panels: no theme
 WHITE, BLACK = "#ffffff", "#000000"
@@ -101,6 +109,15 @@ _USER_ID = re.compile(r"[a-z0-9-]{1,40}-[0-9]{1,6}")
 
 class ThemeError(Exception):
     """Why this theme can't be used, in words for the user."""
+
+
+@dataclass(frozen=True)
+class Shown:
+    """The finished picture: its file, and the colours of its bright and its dark parts."""
+
+    file: str
+    bright: str
+    dark: str
 
 
 @dataclass(frozen=True)
@@ -118,6 +135,8 @@ class Theme:
     colours: dict[str, str] = field(default_factory=dict)  # single --yt-<name> colours
     chat: dict[str, str] = field(default_factory=dict)  # channel colours
     id: str = ""  # "" until saved; ours, never from a file
+    image: str = ""  # our copy of its picture, a file in theme_pictures.folder(); ours, too
+    shown: Shown | None = None  # what the window shows of it; None: no picture
 
     @property
     def dark(self) -> bool:
@@ -178,9 +197,12 @@ def is_light(colour: str) -> bool:
     return contrast(colour, BLACK) > contrast(colour, WHITE)
 
 
-def readable(colour: str, grounds: list[str], limit: float = READABLE) -> str:
-    """The colour, made lighter or darker until it can be read on all of these."""
-    end = max(WHITE, BLACK, key=lambda c: worst(c, grounds))
+def readable(
+    colour: str, grounds: list[str], limit: float = READABLE, end: str | None = None
+) -> str:
+    """The colour, made lighter or darker (or towards `end`) until it can be read on all of
+    these."""
+    end = end or max(WHITE, BLACK, key=lambda c: worst(c, grounds))
     for step in range(21):
         if worst(now := mix(colour, end, step / 20), grounds) >= limit:
             return now
@@ -294,21 +316,100 @@ def _is_default(theme: Theme) -> bool:
     return (theme.base, theme.accent, theme.mode) == (mine.base, mine.accent, mine.mode)
 
 
-def derive(theme: Theme) -> dict[str, str]:
+@dataclass(frozen=True)
+class Worked:
+    """A theme worked out. With a picture, `page` % of the page colour lie over it, and `cards`
+    is what a card looks like over its bright and its dark parts."""
+
+    colours: dict[str, str]
+    page: int
+    cards: tuple[str, ...]
+
+
+def work_out(theme: Theme) -> Worked:
     """Every `--yt-<name>` of this theme: worked out, with the theme's own single colours on top,
     and the text that isn't one of those made readable on what it sits on."""
     if _is_default(theme) and not theme.colours:
-        return dict(DEFAULT)
-    colours = (dict(DEFAULT) if _is_default(theme) else _worked_out(theme)) | theme.colours
-    for name, (limit, _) in TEXTS.items():
-        if name not in theme.colours:
-            colours[name] = readable(colours[name], _on(colours, name), limit)
-    return colours
+        colours = dict(DEFAULT)
+    else:
+        colours = (dict(DEFAULT) if _is_default(theme) else _worked_out(theme)) | theme.colours
+        for name, (limit, _) in TEXTS.items():
+            if name not in theme.colours:
+                colours[name] = readable(colours[name], _on(colours, name), limit)
+    if theme.shown is None:
+        return Worked(colours, 0, (colours["panel"],))
+    return _over_picture(theme, theme.shown, colours)
+
+
+def _over_picture(theme: Theme, shown: Shown, colours: dict[str, str]) -> Worked:
+    """Text stays readable on every picture (#981): the greys come nearer to the main text, then
+    the page colour covers the picture more and more until text can be read right on the page.
+    Cards, the rail and what lies in them only mix that with colours the text can be read on
+    already, so they are fine, too, and as see-through as chosen."""
+    colours = colours | {name: mix(colours[name], colours["text"], CLOSER)
+                         for name in GREYS if name not in theme.colours}  # fmt: skip
+    light = luminance(colours["text"]) > luminance(colours["ground"])
+
+    def seen(page: int) -> dict[str, list[str]]:
+        under = [mix(end, colours["ground"], page / 100) for end in (shown.bright, shown.dark)]
+        cards = {name: [mix(end, colours[name], theme.panel_opacity / 100) for end in under]
+                 for name in SEE_THROUGH}  # fmt: skip
+        return {"ground": under, "picked": [mix(end, colours["accent"], 0.3) for end in under],
+                **cards}  # fmt: skip
+
+    def reads(text: str, ground: str) -> float:
+        """Contrast, but light text has to be lighter than all of the picture, dark text darker:
+        in between it would get lost in the mid-tones."""
+        a, b = luminance(text) + 0.05, luminance(ground) + 0.05
+        return a / b if light else b / a
+
+    # a theme's own colour that can't be read on its plain cards either is no reason to go on
+    enough = {name: min(TEXTS[name][0], *(reads(colours[name], g) for g in _on(colours, name)))
+              for name in ("text", *GREYS)}  # fmt: skip
+
+    def fits(page: int) -> bool:
+        now = seen(page)
+        return all(reads(colours[name], ground) >= limit for name, limit in enough.items()
+                   for where in TEXTS[name][1] for ground in now.get(where, ()))  # fmt: skip
+
+    page = bisect.bisect_left(range(100), True, key=fits)  # more of the page never reads worse
+    now, end = seen(page), WHITE if light else BLACK
+    for name, (limit, places) in TEXTS.items():  # accent, green, red, banner text
+        over = [ground for where in places for ground in now.get(where, ())]
+        if over and name not in theme.colours:
+            colours[name] = readable(colours[name], _on(colours, name) + over, limit, end)
+    return Worked(colours, page, (colours["panel"], *now["panel"]))
+
+
+def derive(theme: Theme) -> dict[str, str]:
+    return work_out(theme).colours
+
+
+def covered(theme: Theme) -> tuple[int, int]:
+    """How much of the picture is covered, in %: right on the page, and under a panel. The second
+    is the chosen panel opacity unless the picture needed more for the text."""
+    page = work_out(theme).page
+    return page, round(100 - (100 - page) * (100 - theme.panel_opacity) / 100)
 
 
 def chat_colour(theme: Theme, channel: str, usual: str) -> str:
-    """The theme's colour for a channel, else the usual one, readable on this theme's panels."""
-    return theme.chat.get(channel) or readable(usual, [derive(theme)["panel"]])
+    """The theme's colour for a channel, else the usual one, readable on this theme's panels. The
+    theme's own only changes for its picture: one that can't be read anyway is its own choice."""
+    now, own = work_out(theme), theme.chat.get(channel)
+    if own and (theme.shown is None or contrast(own, now.colours["panel"]) < READABLE):
+        return own
+    if theme.shown is None:
+        return readable(usual, [now.colours["panel"]])
+    light = luminance(now.colours["text"]) > luminance(now.colours["ground"])
+    return readable(own or usual, list(now.cards), end=WHITE if light else BLACK)
+
+
+def accent_from(small: Image, theme: Theme) -> str | None:
+    """A lively colour from the theme's finished picture, readable on its page and its cards.
+    None: the picture has only greys."""
+    found = theme_pictures.accent(theme_pictures.finish(small, theme.picture))
+    colours = derive(theme)
+    return found and readable(found, [colours["ground"], colours["panel"]])
 
 
 def warnings(theme: Theme) -> list[str]:
@@ -428,12 +529,12 @@ class Import:
 
     theme: Theme
     notes: tuple[str, ...] = ()
+    picture: bytes | None = None  # our copy
 
 
-NO_PICTURE_YET = "The picture stays out. YapTracker can't show pictures in a theme yet."
 PICTURE_LINK = (
     "The picture is only a link. YapTracker loads nothing from the internet. "
-    "A picture has to be picked as a file, and that comes later."
+    "Save the picture on this PC, then click Edit and pick the file."
 )
 PICTURE_ACCENT = (
     "The Void took its accent from a picture there. Here it is the colour saved with the theme."
@@ -471,8 +572,8 @@ def _unknown(raw: dict) -> tuple[str, ...]:
 
 
 def _from_zip(data: bytes) -> Import:
-    """theme.json out of a .yaptheme, read by its name and counted while it unpacks (the size in
-    the header can lie). Nothing else is opened, nothing is written to disk."""
+    """theme.json and the picture out of a .yaptheme, read by their names. Nothing else is
+    opened, nothing is written to disk."""
     if len(data) > MAX_FILE:
         raise ThemeError("This file is too big for a theme.")
     if data.count(b"PK\x01\x02") > MAX_ENTRIES:  # before the list of files is built
@@ -482,26 +583,44 @@ def _from_zip(data: bytes) -> Import:
             names = set(pack.namelist())
             if "theme.json" not in names:
                 raise ThemeError("There is no theme in this file.")
-            entry = pack.getinfo("theme.json")
-            # the others can unpack a lot at once, whatever we ask for
-            if entry.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
-                raise ThemeError("This file is packed in a way YapTracker can't read.")
-            with pack.open(entry) as file:
-                text = file.read(MAX_TEXT + 1)
+            text = _entry(pack, "theme.json", MAX_TEXT, "This file is too big for a theme.")
+            image = next((name for name in PICTURES if name in names), None)
+            picture = image and _entry(
+                pack, image, theme_pictures.MAX_BYTES, theme_pictures.TOO_BIG
+            )
     except ThemeError:
         raise
     except (
         Exception
     ):  # a made-up zip finds many ways to fail (an offset past the file: OverflowError)
         raise ThemeError("This file is broken. Ask for it again.") from None
-    if len(text) > MAX_TEXT:
-        raise ThemeError("This file is too big for a theme.")
     try:
         raw = _json(text.decode("utf-8-sig"))
     except UnicodeDecodeError:
         raise ThemeError("This file is broken. Ask for it again.") from None
     theme = check(raw)
-    return Import(theme, _unknown(raw) + ((NO_PICTURE_YET,) if names & set(PICTURES) else ()))
+    return Import(theme, _unknown(raw), picture_from(picture) if picture is not None else None)
+
+
+def _entry(pack: zipfile.ZipFile, name: str, most: int, too_big: str) -> bytes:
+    """One file of the zip, counted while it unpacks (the size in the header can lie)."""
+    entry = pack.getinfo(name)
+    # the others can unpack a lot at once, whatever we ask for
+    if entry.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
+        raise ThemeError("This file is packed in a way YapTracker can't read.")
+    with pack.open(entry) as file:
+        data = file.read(most + 1)
+    if len(data) > most:
+        raise ThemeError(too_big)
+    return data
+
+
+def picture_from(data: bytes) -> bytes:
+    """Our copy of a picture from outside. Takes a second for a big one: not on the UI thread."""
+    try:
+        return theme_pictures.copy_of(data)
+    except theme_pictures.PictureError as error:
+        raise ThemeError(str(error)) from None
 
 
 # The Void (Spicetify), its export text: what it shows for a value that is missing
@@ -582,6 +701,8 @@ def _from_scheme(name: str, scheme: dict[str, str]) -> Import:
 
 # ---------- Your themes on disk ----------
 
+_lock = threading.RLock()  # saving and tidying up run in worker threads
+
 
 def folder() -> Path:
     return paths.data_dir() / "themes"
@@ -616,11 +737,34 @@ def _read(theme_id: str) -> Theme:
         data = file.read(MAX_TEXT + 1)
     if len(data) > MAX_TEXT:
         raise ThemeError("too big")
-    return check(_json(data.decode("utf-8-sig")), theme_id)
+    raw = _json(data.decode("utf-8-sig"))
+    return _with_picture(check(raw, theme_id), raw)
+
+
+def _with_picture(theme: Theme, raw: dict) -> Theme:
+    """Its picture, as we saved it. Something is wrong with it: the theme without one. Only looks
+    at the files, because this runs before the window opens."""
+    image, shown = raw.get("image"), raw.get("shown")
+    if not image:
+        return theme
+    try:
+        if not theme_pictures.COPY.fullmatch(image) or not theme_pictures.whole(image):
+            raise ThemeError("its picture is gone or broken")
+        theme = replace(theme, image=image)  # the editor can finish it again from this one
+        if not theme_pictures.FINISHED.fullmatch(shown["file"]):
+            raise ThemeError("not a finished picture's name")
+        if not theme_pictures.whole(shown["file"]):
+            raise ThemeError("its finished picture is gone or broken")
+        ends = (_colour(shown[key], key) for key in ("bright", "dark"))
+        return replace(theme, shown=Shown(shown["file"], *ends))
+    except Exception as error:
+        log.warning("themes: %s without its picture (%s: %s)", theme.id, type(error).__name__,
+                    error)  # fmt: skip
+        return theme
 
 
 def yours() -> list[Theme]:
-    """The themes you imported; a broken file is skipped."""
+    """The themes you made or imported; a broken file is skipped."""
     found = []
     for path in sorted(folder().glob("*.json")):
         try:
@@ -634,15 +778,47 @@ def all_themes() -> list[Theme]:
     return [*BUILT_IN.values(), *yours()]
 
 
-def add(theme: Theme) -> Theme:
+def add(theme: Theme, picture: bytes | None = None) -> Theme:
     """Saves an imported theme under a name of ours. The same one twice stays one."""
-    for known in yours():
-        if replace(known, id="") == replace(theme, id=""):
-            return known
-    data = as_text(theme).encode("utf-8")
-    path = _new_file(folder(), lambda n: f"{_slug(theme.name)}-{n}.json", data)
-    log.info("themes: %s added", path.stem)
-    return replace(theme, id=path.stem)
+    image = theme_pictures.name_of(picture) if picture else ""
+    with _lock:  # two imports at once (a double click) must not both find it missing
+        for known in yours():
+            if replace(known, id="", shown=None) == replace(theme, id="", image=image, shown=None):
+                return known
+        return save(replace(theme, id=""), picture)
+
+
+def save(theme: Theme, picture: bytes | None = None) -> Theme:
+    """Saves a theme: over the old one if it has an id, else as a new one. `picture`: our copy.
+    The filters are worked in here, once, so not on the UI thread. ThemeError or OSError: nothing
+    changed."""
+    theme = check(as_dict(theme), theme.id)
+    with _lock:
+        saved = {}
+        if picture:
+            image, file, bright, dark = theme_pictures.save(picture, theme.picture)
+            theme = replace(theme, image=image, shown=Shown(file, bright, dark))
+            saved = {"image": image, "shown": {"file": file, "bright": bright, "dark": dark}}
+        data = json.dumps(as_dict(theme) | saved, indent=2, ensure_ascii=False).encode("utf-8")
+        if theme.id:
+            theme_pictures.write(folder() / f"{theme.id}.json", data)
+        else:
+            path = _new_file(folder(), lambda n: f"{_slug(theme.name)}-{n}.json", data)
+            theme = replace(theme, id=path.stem)
+        _forget(theme.id)
+        _tidy_pictures()
+    log.info("themes: %s saved", theme.id)
+    return theme
+
+
+def _tidy_pictures() -> None:
+    """Pictures no theme names go. A broken theme file still names its own."""
+    try:
+        text = "".join(path.read_text(encoding="utf-8", errors="replace")
+                       for path in folder().glob("*.json"))  # fmt: skip
+        theme_pictures.tidy(text)
+    except OSError as error:
+        log.warning("themes: can't tidy the pictures: %s", error)
 
 
 def export(theme: Theme, where: Path) -> Path:
@@ -650,6 +826,8 @@ def export(theme: Theme, where: Path) -> Path:
     out = io.BytesIO()
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as pack:
         pack.writestr("theme.json", as_text(theme))
+        if theme.image:
+            pack.write(theme_pictures.folder() / theme.image, "picture.jpg", zipfile.ZIP_STORED)
     stem = f"theme-{_slug(theme.name)}"
     name = lambda n: f"{stem}{f'-{n}' if n > 1 else ''}{SUFFIX}"  # noqa: E731
     return _new_file(where, name, out.getvalue())
@@ -659,7 +837,9 @@ def remove(theme_id: str) -> None:
     """Deletes one of your themes. The active one: back to the default look."""
     if not _USER_ID.fullmatch(theme_id):
         return
-    (folder() / f"{theme_id}.json").unlink(missing_ok=True)
+    with _lock:
+        (folder() / f"{theme_id}.json").unlink(missing_ok=True)
+        _tidy_pictures()
     log.info("themes: %s removed", theme_id)
     if config.theme() == theme_id:
         use(DEFAULT_ID)
@@ -668,6 +848,13 @@ def remove(theme_id: str) -> None:
 # ---------- The active theme ----------
 
 _active: tuple[Path, str, Theme] | None = None  # read from disk once
+
+
+def _forget(theme_id: str) -> None:
+    """The active theme's file was written again."""
+    global _active
+    if _active is not None and _active[1] == theme_id:
+        _active = None
 
 
 def use(theme_id: str) -> Theme:
@@ -707,7 +894,24 @@ STYLE_ID = "yt-theme"  # the <style> with the theme's variables
 
 def css(theme: Theme) -> str:
     """The theme as variables; `html:root` wins over theme.css whatever loads first."""
-    return "html:root {" + "".join(f" --yt-{k}: {v};" for k, v in derive(theme).items()) + " }"
+    now = work_out(theme)
+    root = "html:root {" + "".join(f" --yt-{k}: {v};" for k, v in now.colours.items()) + " }"
+    return root + (_picture_css(theme, now) if theme.shown else "")
+
+
+def _picture_css(theme: Theme, now: Worked) -> str:
+    """The finished picture behind the app frame. Only the frame's own surfaces are see-through:
+    dialogs, menus, tooltips and the Saved bar are outside of it. The game runs next to this, so
+    never a backdrop-filter, a CSS filter or an animation here (tests/test_theme_pictures.py)."""
+    glass = "".join(f" --yt-{name}: {_rgba(now.colours[name], f'{theme.panel_opacity / 100:g}')};"
+                    for name in SEE_THROUGH)  # fmt: skip
+    page = _rgba(now.colours["ground"], f"{now.page / 100:g}")
+    return (
+        f"\n.yt-app {{ isolation: isolate;{glass} }}"
+        "\n.yt-app::before { content: ''; position: fixed; inset: 0; z-index: -1; "
+        f"background: linear-gradient({page}, {page}), "
+        f"url('{PICTURES_URL}/{theme.shown.file}') center / cover no-repeat; }}"
+    )
 
 
 def class_js(theme: Theme) -> str:
