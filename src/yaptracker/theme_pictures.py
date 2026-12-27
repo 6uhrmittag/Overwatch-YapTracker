@@ -5,6 +5,7 @@ no metadata, and the original is never saved or shown.
 Blur, brightness, contrast and saturation are worked into a finished picture once. The window shows
 that as a plain image: the game runs next to it. No UI code in here."""
 
+import contextlib
 import hashlib
 import io
 import os
@@ -224,10 +225,8 @@ def tidy(in_use: str) -> None:
     named = set(_NAMES.findall(in_use))
     for path in folder().glob("*.jpg"):
         if _NAMES.fullmatch(path.name) and path.name not in named:
-            try:
+            with contextlib.suppress(OSError):  # Windows, while a page still loads it: next time
                 path.unlink()
-            except OSError:  # Windows, while a page still loads it: next time
-                pass
 
 
 def small(copy: bytes) -> Image.Image:

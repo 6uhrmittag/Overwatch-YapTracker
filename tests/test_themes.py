@@ -1,6 +1,7 @@
 """Themes (#981): worked out from a few choices, readable, and safe to take from strangers.
 All theme files here are made up."""
 
+import asyncio
 import io
 import json
 import logging
@@ -10,6 +11,7 @@ import zipfile
 
 import pytest
 from nicegui.testing import User, user_simulation
+from PIL import Image
 
 from yaptracker import app, chat_colours, config, themes
 from yaptracker.themes import ThemeError
@@ -47,6 +49,12 @@ def packed(entries: dict[str, bytes | str], how: int = zipfile.ZIP_DEFLATED) -> 
     with zipfile.ZipFile(out, "w", how) as pack:
         for name, data in entries.items():
             pack.writestr(name, data)
+    return out.getvalue()
+
+
+def png() -> bytes:
+    out = io.BytesIO()
+    Image.new("RGB", (40, 30), "#304050").save(out, "PNG")
     return out.getvalue()
 
 
@@ -217,11 +225,11 @@ def test_only_theme_json_is_opened_and_nothing_is_unpacked(monkeypatch, tmp_path
         opened.append(getattr(name, "filename", name)), real(self, name, *a, **k))[1])  # fmt: skip
     data = {"theme.json": text(BASIC), "../../evil.txt": "x", "custom.css": "body{}"}
     zipped = packed(data)
-    pictured = packed({**data, "picture.png": b"not looked at"})
+    pictured = packed({**data, "picture.png": png(), "picture.jpg": b"only one is looked at"})
     opened.clear()
     assert one(zipped).notes == ()
-    assert one(pictured).notes == (themes.NO_PICTURE_YET,)
-    assert opened == ["theme.json", "theme.json"]
+    assert one(pictured).notes == () and one(pictured).picture
+    assert opened == ["theme.json", *["theme.json", "picture.png"] * 2]
     assert not list(tmp_path.rglob("evil*")) and not list(tmp_path.rglob("*.css"))
 
 
@@ -239,7 +247,11 @@ def test_names_are_plain_text_and_never_a_path():
     theme = themes.add(one({**BASIC, "name": name, "author": "</style><b>"}).theme)
     assert len(theme.name) == 40 and theme.name.isprintable()
     themes.use(theme.id)
-    page = look.css() + themes.class_js(theme) + themes.js(theme, look.css())
+    page = (
+        look.css(themes.active())
+        + themes.class_js(theme)
+        + themes.js(theme, look.css(themes.active()))
+    )
     assert "img" not in page and "<" not in page
     (file,) = themes.folder().iterdir()
     assert re.fullmatch(r"[a-z0-9-]+-1\.json", file.name)
@@ -264,7 +276,7 @@ def test_the_voids_export_with_a_picture_link(monkeypatch):
     assert (t.panel_opacity, t.corners, t.buttons, t.headings) == (40, "soft", "soft", "plain")
     assert new.notes == (themes.PICTURE_LINK,)
     themes.use(themes.add(t).id)
-    assert "example.com" not in look.css() + themes.as_text(themes.active())
+    assert "example.com" not in look.css(themes.active()) + themes.as_text(themes.active())
     solid = {**VOID, "settings": {**VOID["settings"], "panels": "solid", "bgSource": "off"}}
     assert one(solid).theme.panel_opacity == 100 and one(solid).notes == ()
 
@@ -356,6 +368,14 @@ async def user():
         yield user
 
 
+async def until(check) -> None:
+    for _ in range(200):
+        if check():
+            return
+        await asyncio.sleep(0.05)
+    raise AssertionError("timed out")
+
+
 async def paste(user: User, data: str) -> None:
     user.find(marker="theme-import").click()
     user.find(marker="theme-paste").trigger("input", data)
@@ -399,7 +419,7 @@ async def test_pick_import_export_and_remove_in_settings(user: User, monkeypatch
     await user.should_see("There are several looks in it. Which one?")
     assert themes.yours() == []  # nothing saved before the answer
     user.find(marker="scheme-2").click()
-    assert config.theme() == "paper-1"
+    await until(lambda: config.theme() == "paper-1")
 
 
 async def test_a_name_with_html_is_only_text(user: User):

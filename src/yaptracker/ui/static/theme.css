@@ -471,6 +471,11 @@ html, body { background: var(--yt-night); }
   .yt-theme-import { display: flex; flex-direction: column; align-items: stretch; gap: 10px; padding-top: 12px; border-top: 1px solid var(--yt-line); }
   .yt-input.yt-theme-paste { height: auto; min-height: 76px; padding: 10px 14px; resize: vertical; }
   .yt-theme-choice:empty { display: none; }
+  .yt-theme-edit { display: flex; flex-direction: column; align-items: stretch; gap: 10px; padding-top: 12px; border-top: 1px solid var(--yt-line); }
+  .yt-theme-fields { gap: 12px 20px; }
+  .yt-theme-pick { display: flex; flex-direction: column; gap: 4px; }
+  .yt-theme-pick .yt-seg-item { white-space: nowrap; padding: 0 14px; }
+  .yt-theme-sliders { display: flex; flex-direction: column; gap: 2px; padding-right: 10px; }
   .yt-hint--warn { margin-top: -4px; color: var(--yt-danger); }
   .yt-ch-ignored { color: var(--yt-muted); }
   .yt-ch-unknown { color: var(--yt-danger); }

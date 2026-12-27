@@ -4,7 +4,8 @@ styles), never CSS. YapTracker works out every `--yt-*` colour from them. No UI 
 The default look is DEFAULT, the same list as the first block of ui/static/theme.css
 (tests/test_theme_colours.py). Themes come from strangers: `check` lets only known keys, real
 colours and numbers in a range through; names are plain text, never HTML, CSS or a path. A
-picture is always our own copy of the pixels (theme_pictures.py). own chat colours beat a theme's (chat_colours.py).
+picture is always our own copy of the pixels (theme_pictures.py).
+Your own chat colours beat a theme's (chat_colours.py).
 """
 
 import bisect
@@ -18,6 +19,8 @@ import zipfile
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field, replace
 from pathlib import Path
+
+from PIL.Image import Image
 
 from yaptracker import config, paths, theme_pictures
 
@@ -390,14 +393,23 @@ def covered(theme: Theme) -> tuple[int, int]:
 
 
 def chat_colour(theme: Theme, channel: str, usual: str) -> str:
-    """The theme's colour for a channel, else the usual one, readable on this theme's panels."""
-    if channel in theme.chat:
-        return theme.chat[channel]
-    now = work_out(theme)
+    """The theme's colour for a channel, else the usual one, readable on this theme's panels. The
+    theme's own only changes for its picture: one that can't be read anyway is its own choice."""
+    now, own = work_out(theme), theme.chat.get(channel)
+    if own and (theme.shown is None or contrast(own, now.colours["panel"]) < READABLE):
+        return own
     if theme.shown is None:
-        return readable(usual, list(now.cards))
+        return readable(usual, [now.colours["panel"]])
     light = luminance(now.colours["text"]) > luminance(now.colours["ground"])
-    return readable(usual, list(now.cards), end=WHITE if light else BLACK)
+    return readable(own or usual, list(now.cards), end=WHITE if light else BLACK)
+
+
+def accent_from(small: Image, theme: Theme) -> str | None:
+    """A lively colour from the theme's finished picture, readable on its page and its cards.
+    None: the picture has only greys."""
+    found = theme_pictures.accent(theme_pictures.finish(small, theme.picture))
+    colours = derive(theme)
+    return found and readable(found, [colours["ground"], colours["panel"]])
 
 
 def warnings(theme: Theme) -> list[str]:
@@ -409,7 +421,7 @@ def warnings(theme: Theme) -> list[str]:
         hard = [WORDS[n] for n, (limit, _) in TEXTS.items()
                 if worst(colours[n], _on(colours, n)) < limit]  # fmt: skip
     hard += [f"{c.capitalize()} in chat" for c, own in theme.chat.items()
-             if worst(own, work_out(theme).cards) < READABLE]  # fmt: skip
+             if contrast(own, colours["panel"]) < READABLE]  # fmt: skip
     return [f"Hard to read in this theme: {', '.join(hard)}."] if hard else []
 
 
@@ -799,7 +811,7 @@ def save(theme: Theme, picture: bytes | None = None) -> Theme:
 
 
 def _tidy_pictures() -> None:
-    """Pictures no theme names go. A theme file that can't be read keeps its own: nobody can tell."""
+    """Pictures no theme names go. A broken theme file still names its own."""
     try:
         text = "".join(path.read_text(encoding="utf-8", errors="replace")
                        for path in folder().glob("*.json"))  # fmt: skip
