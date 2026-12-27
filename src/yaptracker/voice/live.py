@@ -200,9 +200,11 @@ class LiveVoice:
             if self._now() - message.ts > MAX_AGE_S:
                 # The tidy-up, a re-read, a kept frame of the match before: never spoken later,
                 # and no reason to think another match began.
-                self._counts["read late"] += 1
+                self._left_out("read late", message.id, message.ts, message.text)
                 continue
             if not self._whose(message, store):
+                self._left_out("not one of the people to read", message.id, message.ts,
+                               message.text, count=False)  # fmt: skip
                 continue
             self._in_match(message.match_id)
             if quiet:
@@ -250,7 +252,7 @@ class LiveVoice:
             fresh = store.message(line.id) if store.is_live(line.id) else None
             if fresh is None or not self._typed_by_others(fresh):
                 del self._waiting[line.id]  # deleted, flagged or it turned out to be yours
-                self._counts["gone"] += 1
+                self._left_out("gone", line.id, line.seen, line.text)
                 continue
             if fresh.text != line.text or fresh.player_id != line.player_id:
                 line.text, line.player_id, line.speaker = (
@@ -264,8 +266,8 @@ class LiveVoice:
                 line.settled = now
                 self._ready.append(line)
                 if len(self._ready) > MAX_QUEUE:  # the chat is faster than the voice
-                    self._ready.popleft()
-                    self._counts["skipped, chat too fast"] += 1
+                    old = self._ready.popleft()
+                    self._left_out("skipped, chat too fast", old.id, old.seen, old.text)
 
     def _awaits_translation(self, line: _Line, now: float) -> bool:
         """The line will most likely get a translation in a moment, and that is what is to be
@@ -322,10 +324,10 @@ class LiveVoice:
         while self._ready:
             line = self._ready.popleft()
             if self._now() - line.seen > MAX_AGE_S:
-                self._counts["too late"] += 1
+                self._left_out("too late", line.id, line.seen, line.text)
                 continue
             if not self._still_wanted(line, store):
-                self._counts["gone"] += 1
+                self._left_out("gone", line.id, line.seen, line.text)
                 continue
             plain = speakable(line.text)
             key = key_of(line.player_id, line.speaker)
@@ -339,10 +341,10 @@ class LiveVoice:
                 said, lang = line.translation, (line.translation_to or lang).lower()
             text = for_voice(said, lang)
             if not text:  # only a kaomoji, an icon, a link, shorthand nobody knows
-                self._counts["nothing to say"] += 1
+                self._left_out("nothing to say", line.id, line.seen, line.text)
                 continue
             if self._repeat(key, plain):
-                self._counts["repeat"] += 1
+                self._left_out("repeat", line.id, line.seen, line.text)
                 continue
             if config.read_aloud_names() and key != self._last_speaker and line.speaker:
                 text = SAYS.get(lang, "{name}: {text}").format(name=line.speaker, text=text)
@@ -355,6 +357,14 @@ class LiveVoice:
             self._last_speaker = key
             self._job, self._ends = (job, line, self._clock()), None
             return
+
+    def _left_out(self, why: str, message: int, seen: float, text: str, count=True) -> None:
+        """One line stays silent: counted for the match's summary, and said in the log with
+        what is needed to find it (#1022). Never its words: the log holds no chat."""
+        if count:
+            self._counts[why] += 1
+        log.info("voice: stored line %d (%d characters) is not spoken: %s, %.1f s after it "
+                 "was first seen", message, len(text), why, self._now() - seen)  # fmt: skip
 
     def _hush(self, why: str) -> None:
         """Silence at once; what waited is forgotten, not spoken later."""

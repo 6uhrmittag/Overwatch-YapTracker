@@ -508,3 +508,17 @@ def test_the_log_says_where_the_wait_before_a_line_went(rig, caplog):
         rig.voice.finish()
     said = next(r.getMessage() for r in caplog.records if "sounds" in r.getMessage())
     assert "stored after 1.8 s, changed 1 times, the last 0.2 s later" in said
+
+
+def test_the_log_says_why_a_line_was_not_spoken_and_never_its_words(rig, caplog):
+    """#1022: "woha" stayed silent in a match and the log couldn't say why."""
+    with caplog.at_level("INFO", logger="yaptracker.voice.live"):
+        rig.line(":3")  # nothing of it can be said
+        rig.line("secret words of a late line", ago=MAX_AGE_S + 5)
+        rig.line("my own line", who="Marv", role="me")  # not for the voice at all: no word
+        rig.wait(1)
+    said = [r.getMessage() for r in caplog.records if "is not spoken" in r.getMessage()]
+    assert len(said) == 2
+    assert any("(2 characters) is not spoken: nothing to say" in line for line in said)
+    assert any("(27 characters) is not spoken: read late, 15." in line for line in said)
+    assert "secret" not in caplog.text and "my own" not in caplog.text
