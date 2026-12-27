@@ -430,3 +430,25 @@ async def test_a_name_with_html_is_only_text(user: User):
     user.find(marker="nav-settings").click()
     await user.should_see("<b>Bold</b>")  # a label's text, as it was written
     await user.should_see("In use, by <i>x")
+
+
+def test_the_same_theme_twice_at_once_stays_one(monkeypatch):
+    """A double click on an import: both look for it before either has saved it."""
+    import threading
+    import time
+
+    real = themes.yours
+
+    def slow():
+        found = real()
+        time.sleep(0.2)
+        return found
+
+    monkeypatch.setattr(themes, "yours", slow)
+    theme = themes.check({**BASIC, "name": "Twice"})
+    both = [threading.Thread(target=themes.add, args=(theme,)) for _ in range(2)]
+    for thread in both:
+        thread.start()
+    for thread in both:
+        thread.join()
+    assert len(list(themes.folder().glob("*.json"))) == 1

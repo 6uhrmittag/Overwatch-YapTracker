@@ -781,10 +781,11 @@ def all_themes() -> list[Theme]:
 def add(theme: Theme, picture: bytes | None = None) -> Theme:
     """Saves an imported theme under a name of ours. The same one twice stays one."""
     image = theme_pictures.name_of(picture) if picture else ""
-    for known in yours():
-        if replace(known, id="", shown=None) == replace(theme, id="", image=image, shown=None):
-            return known
-    return save(replace(theme, id=""), picture)
+    with _lock:  # two imports at once (a double click) must not both find it missing
+        for known in yours():
+            if replace(known, id="", shown=None) == replace(theme, id="", image=image, shown=None):
+                return known
+        return save(replace(theme, id=""), picture)
 
 
 def save(theme: Theme, picture: bytes | None = None) -> Theme:
