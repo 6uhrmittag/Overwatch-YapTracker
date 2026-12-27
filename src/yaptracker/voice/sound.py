@@ -7,6 +7,7 @@ game or voice chat.
 import io
 import sys
 import threading
+import time
 import wave
 from typing import Protocol
 
@@ -18,7 +19,8 @@ class Player(Protocol):
 
 
 SND_ASYNC, SND_NODEFAULT, SND_MEMORY, SND_NOSTOP = 0x1, 0x2, 0x4, 0x10
-TAIL_S = 0.25  # the sound card is a little behind: the last word isn't cut
+LATE_S = 3.0  # Windows may start a sound this late; past it the sound counts as over
+LOOK_S = 0.05  # how often to ask Windows whether it still sounds
 
 
 def _length(sound: bytes) -> float:
@@ -26,21 +28,31 @@ def _length(sound: bytes) -> float:
         return file.getnframes() / file.getframerate()
 
 
+def _winmm():
+    import ctypes
+
+    call = ctypes.WinDLL("winmm", use_last_error=True).PlaySoundW
+    call.argtypes = (ctypes.c_void_p, ctypes.c_void_p, ctypes.c_uint32)
+    call.restype = ctypes.c_int
+    return call
+
+
 class WinSound:
     """PlaySound from memory, started without waiting (SND_ASYNC) and then waited for here.
     Not `winsound.PlaySound`: it plays from memory only while it blocks, and Windows then makes
     every stop from another thread wait until the sound is over (measured, #983: 5-7 s for a
     6 s sound). The async play stops at once; Windows reads the bytes while it plays, so they
-    are held here until it is over or stopped."""
+    are held here until it is over or stopped.
 
-    def __init__(self) -> None:
-        import ctypes
+    Over is when Windows says so, not when the sound's length has gone by (#1011): Windows
+    starts a sound late (0.13-0.67 s on Marv's PC with the game running, more when the PC is
+    busy), and ending it by the clock cut the last word. `call`: PlaySoundW, or a fake."""
 
-        self._play = ctypes.WinDLL("winmm", use_last_error=True).PlaySoundW
-        self._play.argtypes = (ctypes.c_void_p, ctypes.c_void_p, ctypes.c_uint32)
-        self._play.restype = ctypes.c_int
+    def __init__(self, call=None) -> None:
+        self._play = call or _winmm()
         self._cut = threading.Event()
         self._held: bytes | None = None
+        self._quiet = _silence(LOOK_S)  # held for good: Windows reads it while it "plays"
 
     def play(self, sound: bytes) -> None:
         self._cut.clear()
@@ -48,7 +60,10 @@ class WinSound:
         try:
             if not self._play(sound, None, SND_MEMORY | SND_ASYNC | SND_NODEFAULT):
                 raise OSError("Windows didn't play the sound (no sound output?)")
-            self._cut.wait(_length(sound) + TAIL_S)
+            self._cut.wait(_length(sound))
+            late = time.monotonic() + LATE_S
+            while not self._cut.is_set() and self.busy() and time.monotonic() < late:
+                self._cut.wait(LOOK_S)
         finally:
             self._play(None, None, 0)  # over or cut: Windows lets go of the bytes
             self._held = None
@@ -58,12 +73,12 @@ class WinSound:
         self._play(None, None, 0)
 
     def busy(self) -> bool:
-        """Something of ours still sounds (for the check on Windows, not for the app)."""
-        quiet = _silence(0.05)
-        played = self._play(quiet, None, SND_MEMORY | SND_ASYNC | SND_NODEFAULT | SND_NOSTOP)
-        if played:
-            self._play(None, None, 0)
-        return not played
+        """Something of ours still sounds: a moment of silence that must not stop a sound
+        (SND_NOSTOP) is refused while one plays. Accepted, it is what plays now; the caller
+        ends it."""
+        return not self._play(
+            self._quiet, None, SND_MEMORY | SND_ASYNC | SND_NODEFAULT | SND_NOSTOP
+        )
 
 
 def _silence(seconds: float, rate: int = 8000) -> bytes:
