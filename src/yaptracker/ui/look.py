@@ -8,8 +8,9 @@ from starlette.responses import Response
 from yaptracker import chat_colours, theme_pictures, themes
 
 
-def css(theme: themes.Theme) -> str:
+def css(theme: themes.Theme | None = None) -> str:
     """The theme's variables and the chat colours (#401), all in one <style>."""
+    theme = theme or themes.active()
     return themes.css(theme) + "\n" + chat_colours.css(theme)
 
 

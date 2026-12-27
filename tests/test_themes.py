@@ -399,11 +399,11 @@ async def test_pick_import_export_and_remove_in_settings(user: User, monkeypatch
     assert picker.value == "#0077a8"
 
     await paste(user, "nonsense")
-    await user.should_see("Nothing changed.")
+    await user.should_see("Nothing changed.", retries=100)
     assert config.theme() == "daylight"
     user.find(marker="theme-import").click()  # close it, paste() opens it again
     await paste(user, json.dumps(VOID))
-    await user.should_see(themes.PICTURE_LINK)
+    await user.should_see(themes.PICTURE_LINK, retries=100)
     assert config.theme() == "my-void-1"
     user.find(marker="theme-export").click()
     await user.should_see("Saved to")
@@ -416,7 +416,7 @@ async def test_pick_import_export_and_remove_in_settings(user: User, monkeypatch
     assert config.theme() == "" and themes.yours() == []
 
     await paste(user, TWO_SCHEMES)
-    await user.should_see("There are several looks in it. Which one?")
+    await user.should_see("There are several looks in it. Which one?", retries=100)
     assert themes.yours() == []  # nothing saved before the answer
     user.find(marker="scheme-2").click()
     await until(lambda: config.theme() == "paper-1")

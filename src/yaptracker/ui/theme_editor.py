@@ -20,9 +20,11 @@ from yaptracker.ui.exports import failed_because
 log = logging.getLogger(__name__)
 
 PICTURE_HINT = "A PNG, a JPEG or a WebP. YapTracker keeps its own copy on this PC."
-NOT_A_PICTURE = "This picture is too big, or it isn't a PNG, a JPEG or a WebP."
+NOT_A_PICTURE = "Pick a PNG, a JPEG or a WebP. 15 MB is the most."
 ONLY_GREYS = "There are only greys in this picture. The accent stays."
-MORE_SOLID = "Panels are more solid than you chose ({} % instead of {} %), so text stays readable."
+MORE_SOLID = (
+    "Panels are more solid than you chose, so text stays readable. It is {} % instead of {} %."
+)
 TONED_DOWN = "The picture is toned down, so text stays readable."
 CHOICES = {  # choice: what the editor calls it and its values
     "mode": ("Dark or light", {"dark": "Dark", "light": "Light"}),

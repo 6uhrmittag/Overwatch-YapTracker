@@ -189,6 +189,9 @@ def test_a_picture_is_behind_the_cards_and_nowhere_else(tmp_path):
         for name in ("p-0123456789abcdef.jpg", "..%5Cconfig.json", "x"):
             with pytest.raises(urllib.error.HTTPError):
                 urllib.request.urlopen(f"{url}theme-pictures/{name}")
+        # a slash isn't this address any more: the app's own page answers, as everywhere
+        page_itself = urllib.request.urlopen(f"{url}theme-pictures/..%2F..%2Fconfig.json").read()
+        assert page_itself.lstrip().lower().startswith(b"<!doctype html")
         await page.click(".yt-colour-pick .q-btn")  # the colour picker is a menu
         await page.until_js("!!document.querySelector('.q-menu')", 30)
         now = await page.js(SURFACES)

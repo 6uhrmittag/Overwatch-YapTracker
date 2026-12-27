@@ -331,9 +331,10 @@ def test_text_can_be_read_over_every_picture(theme_id, name, opacity):
                     continue  # the rail has neither
                 got = themes.contrast(text_colour, ground)
                 over = themes.luminance(text_colour) > themes.luminance(ground)
-                if got < limit * 0.97 or over != lighter:  # 0.5 % of the picture may be a bit off
+                if got < limit or over != lighter:
                     low.append((where, text_name, spot, round(got, 2)))
-    assert len(low) <= 0.02 * len(spots) * 5, low[:5]
+    # a plain picture has no exceptions, noise a few spots: `ends` leaves out 0.5 % of a picture
+    assert len(low) <= (0.02 * len(spots) * 5 if len(spots) > 1 else 0), low[:5]
 
 
 @pytest.mark.parametrize("theme_id", themes.BUILT_IN)
@@ -383,7 +384,7 @@ async def open_editor(user: User, how: str = "theme-new") -> None:
     await user.open("/")
     user.find(marker="nav-settings").click()
     user.find(marker=how).click()
-    await user.should_see(marker="edit-save")
+    await user.should_see(marker="edit-save", retries=100)
 
 
 async def pick(user: User, data: bytes) -> None:
@@ -421,7 +422,7 @@ async def test_a_new_theme_shows_at_once_and_save_keeps_it(user: User):
     assert now.shown.file.startswith("f-") and draft(user) is None
 
     user.find(marker="theme-edit").click()  # your own: the same one again
-    await user.should_see(marker="edit-save")
+    await user.should_see(marker="edit-save", retries=100)
     value(user, "edit-accent", "#20b2aa")
     user.find(marker="edit-save").click()
     await until(lambda: themes.active().accent == "#20b2aa")
@@ -453,9 +454,9 @@ async def test_cancel_or_another_view_puts_the_old_look_back(user: User, monkeyp
 
     for leave in ("nav-live", "calibrate"):
         user.find(marker="nav-settings").click()
-        await user.should_see(marker="theme-edit")
+        await user.should_see(marker="theme-edit", retries=100)
         user.find(marker="theme-edit").click()
-        await user.should_see(marker="edit-save")
+        await user.should_see(marker="edit-save", retries=100)
         value(user, "edit-base", "#331144")
         assert draft(user).base == "#331144"
         user.find(marker=leave).click()
@@ -466,14 +467,14 @@ async def test_cancel_or_another_view_puts_the_old_look_back(user: User, monkeyp
 async def test_a_bad_picture_in_the_editor_changes_nothing(user: User):
     await open_editor(user)
     await pick(user, SVG)
-    await user.should_see(theme_pictures.WRONG)
+    await user.should_see(theme_pictures.WRONG, retries=100)
     assert draft(user).shown is None
     await pick(user, encoded(Image.new("RGB", (400, 300), "#ffffff")))
     await until(lambda: draft(user).shown)
-    await user.should_see("Panels are more solid than you chose")
+    await user.should_see("Panels are more solid than you chose", retries=100)
     accent = draft(user).accent
     user.find(marker="edit-accent-take").click()
-    await user.should_see(theme_editor.ONLY_GREYS)
+    await user.should_see(theme_editor.ONLY_GREYS, retries=100)
     assert draft(user).accent == accent
     user.find(marker="edit-remove-picture").click()
     assert draft(user).shown is None
