@@ -178,7 +178,7 @@ class FakeEngine:
             os._exit(3)
         if text == "fail":
             raise ValueError("bad text")
-        seconds = 30.0 if text == "long" else 0.0 if text == "..." else 0.05
+        seconds = {"long": 30.0, "four seconds": 4.0, "...": 0.0}.get(text, 0.05)
         return np.full(int(seconds * self.rate), 0.5, np.float32)
 
 
@@ -233,14 +233,30 @@ def test_a_line_is_made_and_played_in_another_process(child, heard):
 def test_hush_cuts_the_line_at_once_and_forgets_the_ones_waiting(child, heard):
     long, next_one, third = say(child, "long"), say(child, "gg"), say(child, "gg")
     wait_for(lambda: "playing" in heard.kinds(long), "the long line sounds")
+    # Since #986 the second line is made meanwhile and waits finished, the third behind it.
+    # The moment only makes that state likely; the test holds in either order.
+    time.sleep(0.5)
     started = time.monotonic()
     child.hush()
     wait_for(lambda: "skipped" in heard.kinds(third), "the waiting lines are dropped")
+    wait_for(lambda: "done" in heard.kinds(long), "the cut line's end is told")
+    assert [e[0] for e in heard.events if e[0] == "playing"] == ["playing"]  # only the long one
     assert time.monotonic() - started < 20  # not the 30 s the line lasts
     assert ("done", long, False) in [e[:3] for e in heard.events]
     assert heard.kinds(next_one) == ["skipped"] and "playing" not in heard.kinds(third)
     after = say(child, "gg")  # and the voice goes on with what comes after
     wait_for(lambda: "done" in heard.kinds(after), "a line after the hush")
+
+
+def test_the_next_line_is_made_while_this_one_still_sounds(child, heard):
+    """#986: making a line takes about as long as a short line lasts."""
+    first, second = say(child, "four seconds"), say(child, "gg")
+    wait_for(lambda: "done" in heard.kinds(second), "both lines were spoken")
+    playing = {e[1]: e for e in heard.events if e[0] == "playing"}
+    assert playing[second][2] < 3.0  # s from asked to the start of making: not after the 4 s
+    kinds = [(e[0], e[1]) for e in heard.events if e[0] in ("playing", "done")]
+    assert kinds == [("playing", first), ("done", first), ("playing", second), ("done", second)]
+    assert heard.events[-1][3] > 0  # its memory, for the log
 
 
 def test_nothing_to_say_and_a_failed_line_are_skipped_not_fatal(child, heard):
@@ -369,13 +385,13 @@ def test_try_it_stops_what_sounds_and_uses_the_settings(service):
     config.save_read_aloud_speed(1.3)
     service.switch(True)
     child = FakeChild.made[0]
-    child.on_event("ready", 1.2, 1.0)
+    child.on_event("ready", 1.2, 300.0, 1.0)
     assert service.ready and service.try_it(3)
     assert child.hushed == 1 and child.said == [(TRY_IT, "en", 3, 1.3, 0.4, 8)]
     heard = []
     service.listeners.append(lambda *event: heard.append(event))
     child.on_event("playing", 1, 0.0, 0.9, 0.8, 3.1)
-    child.on_event("done", 1, True, 2.0)
+    child.on_event("done", 1, True, 310.0, 2.0)
     assert [e[0] for e in heard] == ["playing", "done"]
 
 
