@@ -124,11 +124,11 @@ def build(lab):
 CSS = """
 .yt-silly-bento-title { font-size: 15px; font-weight: 700; color: var(--yt-muted); }
 .yt-silly-bento-empty { font-size: 18px; font-weight: 700; padding: 6px 0 2px; }
-.yt-silly-bento-row { display: grid; grid-template-columns: 40px auto minmax(0, 1fr) auto; column-gap: 8px; align-items: center; margin-top: 5px; padding: 3px 10px 3px 6px; border-radius: 10px; background: var(--yt-panel-inset); border-left: 4px solid var(--yt-team); transition: opacity .6s; }
+.yt-silly-bento-row { display: grid; grid-template-columns: 40px auto minmax(0, 1fr) auto; column-gap: 8px; align-items: center; margin-top: 5px; padding: 3px 10px 3px 6px; border-radius: var(--yt-radius-row); background: var(--yt-panel-inset); border-left: 4px solid var(--yt-team); transition: opacity .6s; }
 .yt-silly-bento-row--old1 { opacity: .65; }
 .yt-silly-bento-row--old2 { opacity: .4; }
 .yt-silly-bento-snack { font-size: 34px; line-height: 38px; }
-.yt-silly-bento-hero { font: italic 800 24px/1.1 var(--yt-display); text-transform: uppercase; white-space: nowrap; }
+.yt-silly-bento-hero { font: var(--yt-display-style) 800 24px/1.1 var(--yt-display); text-transform: var(--yt-display-case); white-space: nowrap; }
 .yt-silly-bento-ping { font-size: 16px; font-weight: 700; line-height: 1.2; color: var(--yt-text-soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .yt-silly-bento-age { font-size: 15px; font-weight: 700; color: var(--yt-muted); white-space: nowrap; }
 @media (prefers-reduced-motion: reduce) { .yt-silly-bento-row { transition: none; } }

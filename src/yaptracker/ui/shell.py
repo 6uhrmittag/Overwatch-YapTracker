@@ -9,10 +9,11 @@ from pathlib import Path
 
 from nicegui import Client, app, ui
 
-from yaptracker import chat_colours, demo, runtime, themes
+from yaptracker import demo, runtime
 from yaptracker.silly import _lab
 from yaptracker.ui import (
     icons,
+    look,
     search,
     sessions,
     silly_lab,
@@ -160,11 +161,9 @@ def root() -> None:
     page = ui.context.client
     page.on_connect(lambda: _connected(page))
     ui.add_head_html(f'<link rel="stylesheet" href="{STATIC_URL}/theme.css">')
-    ui.add_css(chat_colours.css(chat_colours.current()))  # your chat colours (#401)
+    look.on_page()  # your theme (#981) and chat colours (#401)
     ui.add_head_html(f'<script defer src="{STATIC_URL}/follow.js"></script>')  # Live follows (#166)
     ui.add_head_html(f'<script defer src="{STATIC_URL}/copy.js"></script>')  # clean copies (#221)
-    ui.colors(primary=themes.colour("accent"), dark=themes.colour("ground"),
-              dark_page=themes.colour("night"))  # fmt: skip
     if runtime.data_too_new:
         _too_new(runtime.data_too_new)
         return

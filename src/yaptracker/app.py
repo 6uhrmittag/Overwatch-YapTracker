@@ -536,7 +536,7 @@ def _watch_window_start(smoke_test: bool) -> None:
 def native_window_args(background: bool) -> dict:
     """pywebview's window settings (they don't apply in --dev's browser)."""
     return {
-        # Paint the window in the night colour before the page loads - no white flash.
+        # Paint the window in the theme's night colour before the page loads - no flash (#981).
         "background_color": themes.colour("night"),
         # Started with Windows: sit in the taskbar and wait for Overwatch (#45).
         "minimized": background,
@@ -638,7 +638,7 @@ def run_options(dev: bool) -> dict:
         "title": TITLE,
         # .ico because the native window loads it with LoadImage; browsers take it too.
         "favicon": shell.STATIC_DIR / "yaptracker.ico",
-        "dark": themes.MODE == "dark",
+        "dark": themes.active().dark,
         "reload": False,
         "reconnect_timeout": RECONNECT_S,  # the page survives a stall (#562)
         "show_welcome_message": dev,

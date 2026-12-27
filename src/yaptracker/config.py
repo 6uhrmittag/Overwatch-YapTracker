@@ -410,6 +410,19 @@ def save_chat_colours(colours: dict[str, str], path: Path | None = None) -> None
     _save(path, data)
 
 
+def theme(path: Path | None = None) -> str:
+    """The id of the theme that is on (#981), e.g. "the-void"; "" is the default look."""
+    saved = _load(path or paths.config_file()).get("theme", "")
+    return saved if isinstance(saved, str) else ""
+
+
+def save_theme(theme_id: str, path: Path | None = None) -> None:
+    path = path or paths.config_file()
+    data = _load(path)
+    data["theme"] = theme_id
+    _save(path, data)
+
+
 def identity(path: Path | None = None) -> Identity:
     saved = _load(path or paths.config_file())
     return Identity(me=tuple(saved.get("my_names", [])), crew=tuple(saved.get("crew", [])))

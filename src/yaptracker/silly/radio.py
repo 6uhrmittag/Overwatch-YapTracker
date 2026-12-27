@@ -73,7 +73,7 @@ CSS = (
     """
 .yt-silly-radio { max-width: 376px; margin: 0 auto; }
 .yt-silly-radio svg { display: block; }
-.yt-silly-radio svg text { text-anchor: middle; font: italic 800 14px var(--yt-display); fill: #f2f4f8; }
+.yt-silly-radio svg text { text-anchor: middle; font: italic 800 14px "Barlow Condensed", sans-serif; fill: #f2f4f8; }
 .yt-silly-radio svg .yt-silly-radio-station { font-size: 25px; letter-spacing: .5px; fill: #8d7a58; }
 .yt-silly-radio-light { opacity: 0; transition: opacity .3s; }
 .yt-silly-radio--on .yt-silly-radio-light { opacity: .16; }

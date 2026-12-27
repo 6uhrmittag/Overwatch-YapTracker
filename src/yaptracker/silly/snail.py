@@ -60,7 +60,7 @@ def drawing(at: int, marks: tuple[tuple[int, str], ...]) -> str:
 
 CSS = """
 .yt-silly-snail-top { display: flex; align-items: baseline; gap: 8px; }
-.yt-silly-snail-time { font: italic 800 26px/1 var(--yt-display); }
+.yt-silly-snail-time { font: var(--yt-display-style) 800 26px/1 var(--yt-display); }
 .yt-silly-snail-what { font-size: 15px; line-height: 1.2; font-weight: 700;
   color: var(--yt-muted); }
 .yt-silly-snail-way { margin-top: 2px; }

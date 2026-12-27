@@ -259,8 +259,8 @@ CSS = """
 .yt-silly-slug-says { font-weight: 700; color: var(--yt-muted); }
 .yt-silly-slug-page { margin-top: 6px; font-size: 17px; line-height: 1.4; font-weight: 600;
   color: var(--yt-text); }
-.yt-silly-slug-end { margin-top: 2px; font: italic 800 25px/1.15 var(--yt-display);
-  color: var(--yt-accent); }
+.yt-silly-slug-end { margin-top: 2px; font: var(--yt-display-style) 800 25px/1.15 var(--yt-display);
+  color: var(--yt-accent-text); }
 .yt-silly-slug-nav { display: flex; align-items: center; gap: 4px; margin: 6px 0 0 -8px; }
 .yt-silly-slug-btn { height: 32px; padding: 0 8px; font-size: 15px; }
 .yt-silly-slug-book { display: flex; flex-direction: column; gap: 12px; max-width: 720px; }

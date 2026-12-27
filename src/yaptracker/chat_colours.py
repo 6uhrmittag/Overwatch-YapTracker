@@ -3,6 +3,9 @@
 Overwatch's own defaults, so YapTracker looks like the chat box people know, and changeable in
 Settings, because players pick their own chat colours in Overwatch. System lines stay grey by
 default (Marv: Overwatch's yellow is too bright here); "Chat" is a line no channel was found for.
+
+Two answers since themes (#981): `window` is what the window shows (yours, else the theme's),
+`current` is what yap snaps, clips and YAPPED show (yours, else Overwatch's), under any theme.
 """
 
 import re
@@ -17,8 +20,7 @@ DEFAULTS = {
     "chat": "#9aa3b5",
 }
 NAMES = {"team": "Team", "match": "Match", "group": "Group", "system": "System", "chat": "Chat"}
-PANEL = themes.colour("panel")  # the card the lines sit on
-READABLE = 3.0  # WCAG contrast for bold text: below it, a colour is hard to read on the panel
+READABLE = themes.READABLE  # WCAG contrast for bold text: below it, a colour is hard to read
 _HEX = re.compile(r"^#[0-9a-f]{6}$")
 
 
@@ -26,46 +28,46 @@ def valid(colour: object) -> bool:
     return isinstance(colour, str) and bool(_HEX.match(colour.lower()))
 
 
-def current() -> dict[str, str]:
-    """Every channel's colour: the saved one, else the default."""
+def picked() -> dict[str, str]:
+    """The colours you picked yourself. Saved ones equal to the default don't count: one change
+    used to save all five (#981)."""
     saved = config.chat_colours()
-    return {k: saved[k].lower() if valid(saved.get(k)) else v for k, v in DEFAULTS.items()}
+    return {k: saved[k].lower() for k, v in DEFAULTS.items()
+            if valid(saved.get(k)) and saved[k].lower() != v}  # fmt: skip
+
+
+def current() -> dict[str, str]:
+    """Every channel's colour in snaps, clips and YAPPED: yours, else Overwatch's default."""
+    return {**DEFAULTS, **picked()}
+
+
+def window() -> dict[str, str]:
+    """Every channel's colour in the window: yours, else the theme's, else the default."""
+    theme = themes.active()
+    return {k: themes.chat_colour(theme, k, v) for k, v in DEFAULTS.items()} | picked()
 
 
 def save(channel: str, colour: str) -> dict[str, str]:
-    config.save_chat_colours({**current(), channel: colour.lower()})
-    return current()
+    """Returns the window's colours."""
+    mine = {**picked(), channel: colour.lower()}
+    config.save_chat_colours({k: v for k, v in mine.items() if v != DEFAULTS[k]})
+    return window()
 
 
 def reset() -> dict[str, str]:
     config.save_chat_colours({})
-    return current()
-
-
-def _luminance(colour: str) -> float:
-    def linear(c: float) -> float:
-        return c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
-
-    r, g, b = (linear(int(colour[i : i + 2], 16) / 255) for i in (1, 3, 5))
-    return 0.2126 * r + 0.7152 * g + 0.0722 * b
-
-
-def contrast(a: str, b: str = PANEL) -> float:
-    """WCAG contrast ratio, 1 (none) to 21 (black on white)."""
-    la, lb = sorted((_luminance(a), _luminance(b)), reverse=True)
-    return (la + 0.05) / (lb + 0.05)
+    return window()
 
 
 def readable(colour: str) -> bool:
-    return contrast(colour) >= READABLE
+    """Readable on the active theme's cards, where the lines sit."""
+    return themes.contrast(colour, themes.colour("panel")) >= READABLE
 
 
-def css(colours: dict[str, str]) -> str:
-    """The colours as theme variables; `html:root` wins over theme.css whatever loads first."""
-    return "html:root {" + "".join(f" --yt-{k}: {v};" for k, v in colours.items()) + " }"
-
-
-def js(colours: dict[str, str]) -> str:
-    """The same, for a page that's already open: no restart needed."""
-    sets = "".join(f"s.setProperty('--yt-{k}', '{v}');" for k, v in colours.items() if valid(v))
-    return f"(() => {{ const s = document.documentElement.style; {sets} }})()"
+def css() -> str:
+    """The colours as variables; `html:root` wins over theme.css whatever loads first. YAPPED
+    (.yt-pinned) gets its own, without the theme's."""
+    return "\n".join(
+        f"{where} {{" + "".join(f" --yt-{k}: {v};" for k, v in colours.items()) + " }"
+        for where, colours in (("html:root", window()), (".yt-pinned", current()))
+    )

@@ -138,7 +138,7 @@ CSS = """
 .yt-silly-bouquet { display: flex; align-items: center; gap: 12px; min-height: 48px; }
 .yt-silly-bouquet-flower { flex: none; line-height: 0; opacity: .5; }
 .yt-silly-bouquet-side { flex: 1; min-width: 0; }
-.yt-silly-bouquet-names { font-size: 20px; line-height: 1.25; font-weight: 800; color: var(--yt-accent); }
+.yt-silly-bouquet-names { font-size: 20px; line-height: 1.25; font-weight: 800; color: var(--yt-accent-text); }
 .yt-silly-bouquet-line { font-size: 17px; font-weight: 700; color: var(--yt-muted); }
 .yt-silly-bouquet--over .yt-silly-bouquet-line { font-size: 20px; line-height: 1.25; color: var(--yt-text); }
 .yt-silly-bouquet--over .yt-silly-bouquet-flower { opacity: 1; animation: yt-silly-bouquet-up .5s ease-out; }

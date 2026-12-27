@@ -58,6 +58,7 @@ from yaptracker.ui.reading import reading_card
 from yaptracker.ui.setup import setup_wizard, startup_card
 from yaptracker.ui.silly_lab import LabArea, experimental_card
 from yaptracker.ui.snap_dialog import snap_dialog
+from yaptracker.ui.theme_card import theme_card
 from yaptracker.ui.translate_card import translate_card
 from yaptracker.ui.updates import update_banner, update_section
 from yaptracker.ui.voice_card import read_aloud_card
@@ -971,7 +972,8 @@ def settings() -> None:  # noqa: C901 - a page builder: its handlers need the pa
             crew_card()
             translate_card()  # DeepL, opt-in (#468)
             read_aloud_card()  # a local voice for the chat, opt-in (#982)
-            chat_colours_card()
+            theme_card(lambda: chat_again())  # (#981)
+            chat_again = chat_colours_card()
             startup_card()
             hotkeys_card()
             experimental_card()  # the Silly Lab (#902)

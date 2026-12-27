@@ -87,8 +87,9 @@ CSS = """
 .yt-silly-phrasebook-row:nth-child(2) .yt-silly-phrasebook-say { font-size: 27px;
   line-height: 1.2; }
 .yt-silly-phrasebook-top { display: flex; align-items: baseline; gap: 8px; margin-bottom: 4px; }
-.yt-silly-phrasebook-name { font: italic 800 24px/1.1 var(--yt-display); text-transform: uppercase;
-  color: var(--yt-accent); }
+.yt-silly-phrasebook-name { font: var(--yt-display-style) 800 24px/1.1 var(--yt-display);
+  text-transform: var(--yt-display-case);
+  color: var(--yt-accent-text); }
 .yt-silly-phrasebook-who { min-width: 0; font-weight: 700; color: var(--yt-muted);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .yt-silly-phrasebook-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 10px;
