@@ -16,8 +16,15 @@ ABOUT = (
 )
 PRIVATE = "It runs on your PC. No chat text is sent anywhere. Only you hear it."
 SWITCH_HINT = (
-    "A voice on your PC for the chat. For now you can try the voices here. Reading the chat "
-    "in Live comes next."
+    "A voice on your PC reads new chat lines from others. Not your own lines, no callouts. "
+    "Mute is in Live."
+)
+WHOSE = {"everybody": "Everybody", "known": "People I know and my crew"}
+WHOSE_HINT = "People I know: yappers with a sticker (not Nope) or notes."
+NAMES_HINT = "Says the name first whenever somebody else starts talking."
+TRANSLATION_HINT = (
+    "A line with a translation is read in your language. I wait 3 s for it at most. "
+    "Needs Translate chat."
 )
 SPEEDS = {0.9: "slow", 1.0: "calm", 1.1: "normal", 1.2: "fast", 1.3: "very fast"}
 NOT_ON = "Switch on Read chat aloud and download the voice first"
@@ -102,6 +109,16 @@ def read_aloud_card() -> None:  # noqa: C901 - a card builder: its handlers need
                 speed = ui.slider(min=0, max=len(steps) - 1, step=1,
                                   value=steps.index(config.read_aloud_speed()))  # fmt: skip
                 speed.classes("yt-grow").props("markers snap").mark("voice-speed")
+            with ui.element("div").classes("yt-row yt-filters"):
+                ui.label("Read lines from").classes("yt-setting-name")
+                whose = ui.element("div").classes("yt-seg").mark("voice-whose")
+            ui.label(WHOSE_HINT).classes("yt-hint")
+            switch("Say who is talking", config.read_aloud_names(),
+                   lambda on: (config.save_read_aloud_names(on), saved()),
+                   hint=NAMES_HINT).mark("voice-names-switch")  # fmt: skip
+            switch("Read the translation", config.read_aloud_translation(),
+                   lambda on: (config.save_read_aloud_translation(on), saved()),
+                   hint=TRANSLATION_HINT).mark("voice-translation-switch")  # fmt: skip
             with ui.element("div").classes("yt-row yt-filters yt-hidden") as have_row:
                 size = ui.label().classes("yt-meta").mark("voice-size")
                 ui.element("div").classes("yt-grow")
@@ -123,6 +140,24 @@ def read_aloud_card() -> None:  # noqa: C901 - a card builder: its handlers need
             on = index in chosen
             tick.classes(add="is-active" if on else "", remove="" if on else "is-active")
             tick.props(f'aria-pressed="{str(on).lower()}"')
+
+    def show_whose() -> None:
+        whose.clear()
+        chosen = config.read_aloud_whose()
+        with whose:
+            for key, name in WHOSE.items():
+                item = ui.element("button").classes("yt-seg-item").props('type="button"')
+                item.mark(f"voice-whose-{key}")
+                if key == chosen:
+                    item.classes(add="is-active").props('aria-pressed="true"')
+                with item:
+                    ui.label(name)
+                item.on("click", lambda key=key: choose_whose(key))
+
+    def choose_whose(key: str) -> None:
+        config.save_read_aloud_whose(key)
+        saved()
+        show_whose()
 
     def show_sliders() -> None:
         loud.set_text(f"Volume: {int(volume.value)} %")
@@ -205,6 +240,7 @@ def read_aloud_card() -> None:  # noqa: C901 - a card builder: its handlers need
     volume.on("change", save_volume)
     speed.on("change", save_speed)
     show_ticks()
+    show_whose()
     show_sliders()
     refresh()
     ui.timer(0.5, refresh)

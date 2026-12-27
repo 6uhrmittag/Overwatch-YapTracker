@@ -293,6 +293,7 @@ HOTKEYS = {
     "new_match": "",  # manual override only; matches split themselves (#21)
     "lookup": "",  # "Who's that?": YapTracker to the front, search focused (#27)
     "save": "",  # optional: keep the last 20 s of chat as a debug sample (#110)
+    "mute": "",  # Read chat aloud: the voice quiet, or speaking again (#982)
 }
 
 
@@ -657,6 +658,52 @@ def save_read_aloud(on: bool, path: Path | None = None) -> None:
     data = _load(path)
     data["read_aloud"] = bool(on)
     _save(path, data)
+
+
+def read_aloud_whose(path: Path | None = None) -> str:
+    """Whose lines are read: "everybody", or "known": people with a sticker or notes, and the
+    crew."""
+    saved = _load(path or paths.config_file()).get("read_aloud_whose")
+    return saved if saved in ("everybody", "known") else "everybody"
+
+
+def save_read_aloud_whose(whose: str, path: Path | None = None) -> None:
+    path = path or paths.config_file()
+    data = _load(path)
+    data["read_aloud_whose"] = whose
+    _save(path, data)
+
+
+def read_aloud_names(path: Path | None = None) -> bool:
+    """Say who is talking when the speaker changes: off unless switched on."""
+    return _load(path or paths.config_file()).get("read_aloud_names") is True
+
+
+def save_read_aloud_names(on: bool, path: Path | None = None) -> None:
+    path = path or paths.config_file()
+    data = _load(path)
+    data["read_aloud_names"] = bool(on)
+    _save(path, data)
+
+
+def read_aloud_translation(path: Path | None = None) -> bool:
+    """Read the translation instead of the line when it has one: off unless switched on."""
+    return _load(path or paths.config_file()).get("read_aloud_translation") is True
+
+
+def save_read_aloud_translation(on: bool, path: Path | None = None) -> None:
+    path = path or paths.config_file()
+    data = _load(path)
+    data["read_aloud_translation"] = bool(on)
+    _save(path, data)
+
+
+def read_aloud_steps(path: Path | None = None) -> int:
+    """How many rounds the voice takes to make a line (#986): 8. No switch in Settings;
+    "read_aloud_steps": 6 or 4 in config.json makes a line with less CPU, to compare. 4 lost a
+    word in the first test."""
+    saved = _load(path or paths.config_file()).get("read_aloud_steps")
+    return saved if saved in (4, 6, 8) and type(saved) is int else 8
 
 
 def read_aloud_voices(path: Path | None = None) -> tuple[int, ...]:

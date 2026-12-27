@@ -12,7 +12,8 @@ from yaptracker.ui.hotkeys import clash, combo_from
 
 
 def test_none_set_by_default_and_a_set_one_persists():
-    assert config.hotkeys() == {"pause": "", "new_match": "", "lookup": "", "save": ""}  # (#328)
+    unbound = {"pause": "", "new_match": "", "lookup": "", "save": "", "mute": ""}
+    assert config.hotkeys() == unbound  # (#328; mute: Read chat aloud, #984)
     config.save_hotkey("pause", "Ctrl+Shift+F8")
     assert config.hotkeys()["pause"] == "Ctrl+Shift+F8"
     assert config.hotkeys()["lookup"] == ""
@@ -22,7 +23,8 @@ def test_a_combo_saved_before_the_update_still_works():
     """Only changed combos were ever saved: Void's Dvorak one stays, the rest is unbound."""
     paths.config_file().parent.mkdir(parents=True, exist_ok=True)
     paths.config_file().write_text(json.dumps({"hotkeys": {"pause": "Ctrl+Alt+N"}}))
-    assert config.hotkeys() == {"pause": "Ctrl+Alt+N", "new_match": "", "lookup": "", "save": ""}
+    assert config.hotkeys() == {"pause": "Ctrl+Alt+N", "new_match": "", "lookup": "", "save": "",
+                                "mute": ""}  # fmt: skip
     assert runtime.keycap("pause") == "Ctrl Alt N" and runtime.keycap("lookup") == ""
 
 
