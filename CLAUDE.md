@@ -97,8 +97,11 @@ Comments from the planning chat end with _(planning chat)_.
    Don't hand the merge back to Marv and don't wait for his review: he reviews the
    pre-release. Never force-push, and never `git reset --hard` (or otherwise throw away work)
    without asking Marv first.
-6. **Don't idle while CI runs; up to two lanes.** While a PR waits for CI (~2-3 min), start the
-   next issue on a fresh branch from `main`. You may run **two issues at once**, each in its own
+6. **Don't idle while CI runs; up to two lanes.** While a PR waits for CI (about 3.5 min; about 7 when it touches the installer, measured 2026-12-27, #1008), start the
+   next issue on a fresh branch from `main`. Wait with **one** `gh pr checks <PR> --watch` (or
+   `gh run watch`) in the background, never a `sleep` loop (#1008). A PR builds and tests the
+   setup.exe only when it touches the installer, the updater, the build or the CI files (the
+   `changes` job in `ci.yml`); `main` always does. You may run **two issues at once**, each in its own
    worktree, if they touch different files (check with `git diff --name-only`); never two PRs
    touching the same file at once (#592). Each lane merges as soon as its own CI is green.
    Before merging, check whether `main` moved under the PR into its own files (#494):
@@ -107,6 +110,8 @@ Comments from the planning chat end with _(planning chat)_.
    the result; a red `main` stops the pre-release). Shared files (or `main` moved under the
    second lane): merge `origin/main` into the branch (never rebase), push, and wait for its CI
    to go green again.
+   Once a lane's PR is merged, remove its worktree (`git worktree remove <path>`; never `--force`
+   over uncommitted changes) (#1008).
 7. **Effort:** routine steps (changelog, checklists, closing comments) need no deep thinking;
    keep reasoning short there and save it for the code (#592).
 
@@ -432,6 +437,14 @@ adapters differ — that's why capture uses WGC. Don't suggest disabling the iGP
 - No heavy I/O straight on `/mnt/c` (e.g. backing up the live DB, bulk copies of debug frames):
   copy the files into the WSL filesystem first and work on the copy (a live-DB backup over
   `/mnt/c` failed with an I/O error).
+- Disk (#1008): the WSL disk is a file on C: that grows by itself, so the real limit is the free
+  space on C: (`df -h /mnt/c`), not `df /`. Look there before anything over about 5 GB and leave
+  at least 100 GB free; otherwise ask Marv. Deleting files in WSL doesn't give the space back to
+  Windows. Never resize or compact the WSL disk.
+- An agent's worktree gets only `.env` and `fixtures/private/ocr-seq/` (`.worktreeinclude`; the
+  real-names test needs them), not all of `fixtures/private/` (about 21 GB). A tool that needs
+  the other private samples reads them from the main checkout, like `private()` in
+  `tools/ocr_train/common.py`.
 - Snap Chromium can't write to `/tmp`: point browser screenshots/tests at a folder under `$HOME`
   or the session scratchpad.
 
@@ -455,6 +468,10 @@ development without the game running.
   committing after an agent ran.
 - Push only on pytest's own exit code (`pytest -q ... && git push`), never behind a pipe such as
   `| tail`, which hides a failure.
+- Test runs (#1008). While working: only the tests of the touched code, with `-n 4` unless it's a
+  single quick test. **One** full run (`pytest -n auto`) before the push, not after every fix;
+  after a failure, only the failed tests again (`--lf`). One pytest run at a time across lanes
+  and agents: they share the PC's cores, and Marv's game.
 - No new Python packages without Marv's OK (app size, supply chain): look for a way without one,
   else ask him in one batched question.
 
