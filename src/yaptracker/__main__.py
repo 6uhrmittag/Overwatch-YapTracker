@@ -40,7 +40,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--no-css",
         action="store_true",
-        help="switch 'My own CSS' off, for a window you can't use any more; close YapTracker first",
+        help="switch 'My own CSS' off, for a window you can't use any more",
     )
     return parser
 
@@ -86,16 +86,14 @@ def main(argv: list[str] | None = None) -> None:
             # Asked first (#878): it may have no window, or a hung one that the bringing to
             # the front then waits for.
             asked = single_instance.ask_for_window()
+            if args.no_css:  # first, so the window that comes to the front can be used
+                single_instance.ask_for_window(single_instance.NO_CSS)
             front = single_instance.bring_running_to_front()
             logging.getLogger(__name__).info(
                 "second start: YapTracker already runs; its window %s, %s",
                 "came to the front" if front else "wasn't found",
                 "asked it for its window" if asked else "it doesn't listen (an older version)",
             )
-            if args.no_css:
-                logging.getLogger(__name__).warning(
-                    "--no-css did nothing: close YapTracker first, then start it with --no-css"
-                )
             return
     # Imported here so `--version` stays instant and works without the UI stack.
     from yaptracker import app

@@ -26,6 +26,7 @@ from yaptracker import (
 from yaptracker.capture_wiring import capture_region, start_watcher  # noqa: F401 (#311)
 from yaptracker.cpu_parts import CPU
 from yaptracker.ui import shell
+from yaptracker.ui.own_css import started_with_no_css
 
 TITLE = "YapTracker"
 WINDOW_SIZE = (1280, 800)
@@ -540,6 +541,7 @@ def _watch_window_start(smoke_test: bool) -> None:
 
         stop = threading.Event()
         single_instance.when_asked(window_start.again, stop)
+        single_instance.when_asked(started_with_no_css, stop, single_instance.NO_CSS)  # (#981)
         app.on_shutdown(stop.set)
 
 
@@ -664,7 +666,7 @@ def run(
     no_css: bool = False,
 ) -> None:
     if no_css:
-        own_css.off("YapTracker was started with --no-css, so your own CSS is off.")
+        own_css.off(own_css.NO_CSS)
     shell.register_static_files()
     demo.ENABLED = dev
     system_info.log_at_start()  # to compare numbers between PCs (#214)

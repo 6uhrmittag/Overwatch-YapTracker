@@ -20,13 +20,18 @@ from yaptracker.ui.page_policy import POLICY
 pytestmark = pytest.mark.skipif(BROWSER is None, reason="no Chromium/Chrome installed")
 FAST = """
 from yaptracker import own_css
+from yaptracker.ui import own_css as page_side
 own_css.KEEP_S = {keep}
+page_side.WAITS_S = (0.5,)
 """
 VIOLATIONS = """window.__blocked = [];
 addEventListener('securitypolicyviolation', e => __blocked.push(e.blockedURI), true);"""
 ACCENT = "getComputedStyle(document.documentElement).getPropertyValue('--yt-accent').trim()"
 ASKED = "!document.querySelector('.yt-keep').classList.contains('yt-hidden')"
 LOADED = "document.querySelectorAll('.yt-own-css').length"
+ADD_LINE = """(() => { const line = document.createElement('div');
+  line.className = 'yt-line'; line.innerText = 'hello from the payload';
+  document.querySelector('.yt-lines-inner').append(line) })()"""
 
 
 class Window:
@@ -220,6 +225,10 @@ def test_css_that_hides_a_part_is_switched_off_and_harmless_css_stays(tmp_path):
         await asyncio.sleep(4)
         assert window.saved()["on"] is True and window.saved()["css"] == kept
         await to(page, "Live", ".yt-strip")
+        # no line in the chat yet, so nobody knows if one could be seen
+        await asyncio.sleep(4)
+        assert window.saved()["css"] == kept
+        await page.js(ADD_LINE)
         await until(lambda: window.saved().get("css") != kept, 30)
         assert window.saved()["on"] is True
         for part, css in HIDES.items():
@@ -263,6 +272,7 @@ config.save_own_css({"on": True, "version": "0.0.1", "css": own_css.css().versio
         while time.time() < until_then:
             assert window.saved()["on"] is True and window.saved()["version"] == "0.0.1"
             await asyncio.sleep(0.2)
+        await page.js(ADD_LINE)
         await page.click(".got-it")
         await until(lambda: window.saved()["version"] == own_css.__version__, 30)
         assert window.saved()["on"] is True
@@ -283,5 +293,87 @@ def test_after_an_update_that_hides_a_part_it_is_off(tmp_path):
         await until(lambda: window.saved()["on"] is False, 40)
         assert "the chat" in window.saved()["why"]
         await page.until_js(f"{LOADED} === 0", 30)
+
+    window.run(steps)
+
+
+SETTLED = {
+    "the menu": ".yt-rail-item { transform: scale(0); }",  # it has a transition
+    "the chat": "* { animation: none !important; } .yt-card--chat { opacity: 0; }",  # it pops in
+}
+
+
+@pytest.mark.parametrize("part", SETTLED)
+def test_a_transition_or_the_pop_in_never_hides_what_the_css_did(tmp_path, part):
+    window = Window(tmp_path)
+    window.write("html:root { --yt-accent: #123456; }")
+
+    async def steps(page: Page) -> None:
+        await window.switch_on(page)
+        await window.keep(page)
+        await window.open(page)
+        await page.js(ADD_LINE)
+        window.write(SETTLED[part])
+        await until(lambda: not window.saved()["on"], 40)
+        assert window.saved()["why"] == f"Your own CSS hid {part}, so I switched it off."
+
+    window.run(steps)
+
+
+def test_css_that_hides_only_the_lines_is_found_once_there_is_one(tmp_path):
+    window = Window(tmp_path)
+    window.write("html:root { --yt-accent: #123456; }")
+
+    async def steps(page: Page) -> None:
+        await window.switch_on(page)
+        await window.keep(page)
+        await to(page, "Live", ".yt-strip")
+        window.write("html:root { --yt-accent: #654321; } .yt-line { display: none }")
+        await page.until_js(f"{ACCENT} === '#654321'", 30)
+        await asyncio.sleep(4)
+        assert window.saved()["on"] is True
+        await page.js(ADD_LINE)
+        await until(lambda: not window.saved()["on"], 40)
+        assert "the chat" in window.saved()["why"]
+
+    window.run(steps)
+
+
+def test_looking_leaves_the_page_and_its_animations_as_they_were(tmp_path):
+    """Something covers all of it, so it is looked at with and without the CSS, again and again.
+    Not while the window is hidden."""
+    window = Window(tmp_path)
+    window.write("html:root { --yt-accent: #123456; }"
+                 " .yt-logo { animation: turn 3s linear infinite }"
+                 " @keyframes turn { to { transform: rotate(360deg) } }")  # fmt: skip
+
+    async def steps(page: Page) -> None:
+        await window.switch_on(page)
+        await window.keep(page)
+        await to(page, "Live", ".yt-strip")
+        await page.js("""(() => { const e = document.createElement('div'); e.id = 'cover';
+            e.style = 'position:fixed;inset:0;z-index:9999'; document.body.append(e);
+            window.__pops = 0;
+            document.addEventListener('animationstart',
+                e => { if (e.animationName === 'yt-pop') __pops++ }, true);
+            const set = Object.getOwnPropertyDescriptor(StyleSheet.prototype, 'disabled').set;
+            window.__looks = 0;
+            Object.defineProperty(StyleSheet.prototype, 'disabled', {configurable: true,
+                set(v) { if (v) __looks++; set.call(this, v) }}); })()""")
+        window.write(window.css.read_text(encoding="utf-8") + " /* again */")
+        await page.until_js("window.__looks >= 3", 60)
+        assert await page.js("window.__pops") == 0
+        assert await page.js("document.querySelector('.yt-logo').getAnimations()"
+                             ".some(a => a.playState === 'running')")  # fmt: skip
+        hide = ("Object.defineProperty(document, 'hidden', {configurable: true, get: () => %s});"
+                " document.dispatchEvent(new Event('visibilitychange')); __looks")  # fmt: skip
+        await page.js(hide % "true")
+        await asyncio.sleep(3)  # one that was on its way ends
+        before = await page.js("window.__looks")
+        await asyncio.sleep(4)
+        assert await page.js("window.__looks") == before
+        await page.js(hide % "false")
+        await page.until_js(f"window.__looks > {before}", 30)
+        assert window.saved()["on"] is True
 
     window.run(steps)

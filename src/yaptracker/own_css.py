@@ -37,6 +37,7 @@ html:root {
 """
 TOO_BIG = "custom.css is too big, so it isn't loaded. 256 KB is the most."
 NOT_TEXT = "custom.css can't be read, so it isn't loaded. Save it as UTF-8 text."
+NO_CSS = "YapTracker was started with --no-css, so your own CSS is off."
 MISSING = "There is no custom.css, so nothing is loaded."
 
 
@@ -130,11 +131,13 @@ def try_it() -> object:
     return _trial
 
 
-def keep() -> None:
+def keep(shown: str) -> None:
+    """`shown`: the version of the file you said it to."""
     global _trial
     if _trial is not None:
         _trial = None
-        fine()
+        config.save_own_css({"on": True})
+        fine(shown)
         log.info("own css: kept")
 
 
@@ -167,6 +170,8 @@ def unchecked() -> str:
     return "" if all(saved.get(k) == v for k, v in now.items()) else now["css"]
 
 
-def fine() -> None:
-    """You kept it, or all is still visible with it: not looked at again until something changes."""
-    config.save_own_css({"on": True, **_pair()})
+def fine(version: str) -> None:
+    """You kept this version of the file, or all is still visible with it: not looked at again
+    until something changes. Saved over since: the new one is still to be looked at."""
+    if version == css().version:
+        config.save_own_css({"on": True, **_pair()})

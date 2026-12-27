@@ -5,22 +5,27 @@ switch's state: yaptracker/own_css.py. That nothing loads from the internet: pag
 import asyncio
 import json
 import logging
+import time
 from collections.abc import Callable
 
-from nicegui import Client, app, background_tasks, ui
+from nicegui import Client, app, background_tasks, core, ui
 from starlette.responses import Response
 
-from yaptracker import logs, own_css
+from yaptracker import config, logs, own_css, runtime
 from yaptracker.ui.components import button, set_switch, switch
 
 log = logging.getLogger(__name__)
 
 URL = "/own.css"
-CHECK_S = 10.0  # no answer from the open page for this long: something is wrong with it
+CHECK_S = 10.0  # the page has this long to answer the check
+# So many in a row without an answer, from a page that is shown and not in a match: something is
+# wrong with it. One alone says nothing: the app can wait long for a core (#562).
+MISSES = 4
+WAITS_S = (5.0, 15.0, 60.0)  # before the next look, when not all could be seen yet; then the last
 HINT = "Loads custom.css after your theme. Experimental, only for your own PC."
 HINT_2 = "Class names can change with any update. Nothing from the internet loads."
 HINT_3 = "Can't use the window? Empty custom.css, or start YapTracker with --no-css."
-PARTS = {  # what has to stay visible: any one element of each selector
+PARTS = {  # what has to stay visible: any one element of every selector
     "menu": ('.yt-rail [aria-label="Live"]', '.yt-rail [aria-label="Settings"]'),
     "status": (".yt-header .yt-pill", ".yt-header .yt-pill > :last-child"),
     "chat": (".yt-card--chat .yt-feed", ".yt-card--chat .yt-lines", ".yt-card--chat .yt-line"),
@@ -36,16 +41,20 @@ _SWAP = """(() => {
   link.onload = link.onerror = clear;
   (old.at(-1) || document.getElementById('yt-theme')).after(link);
 })()"""
+# Tells Python when the page is hidden or shown again: a hidden one may never answer.
+_WATCH = """(() => { const tell = () => emitEvent('yt-shown', !document.hidden);
+  if (!window.ytShown) document.addEventListener('visibilitychange', tell);
+  window.ytShown = true; tell(); })()"""
 # What can't be seen now is looked at again without the CSS, in one go, so it never flashes. Only
-# what it hides itself counts, not an open dialog, a tiny window or a chat you scrolled away.
+# what it hides itself counts, not an open dialog, a tiny window or a chat you scrolled away. The
+# CSS going off starts transitions and the cards' pop-in: they are put at their end, or a hidden
+# chat would look hidden without the CSS, too. Hidden counts only twice in a row, as something
+# may just be coming in. "seen": every place of the part is there and can be seen.
 _LOOK = """(async () => {
-  const later = {later: true}, wait = ms => new Promise(done => setTimeout(done, ms));
+  const nothing = {seen: [], hidden: []}, wait = ms => new Promise(done => setTimeout(done, ms));
+  const small = () => document.hidden || innerWidth < 300 || innerHeight < 200;
   const mine = () => { const all = document.querySelectorAll('.yt-own-css');
     return all.length === 1 && all[0].href.includes(VERSION) && all[0].sheet; };
-  for (let n = 0; n < 20 && !mine(); n++) await wait(100);
-  await wait(700);
-  const sheet = mine();
-  if (!sheet || document.hidden || innerWidth < 300 || innerHeight < 200) return later;
   const seen = e => {
     const r = e.getBoundingClientRect(), x = r.x + r.width / 2, y = r.y + r.height / 2;
     if (r.width < 8 || r.height < 8 || getComputedStyle(e).visibility !== 'visible') return false;
@@ -53,18 +62,35 @@ _LOOK = """(async () => {
     for (let up = e; up; up = up.parentElement) opacity *= getComputedStyle(up).opacity;
     return opacity > 0.1 && e.contains(document.elementFromPoint(x, y));
   };
-  const found = Object.entries(PARTS).map(([name, places]) =>
-    [name, places.map(place => [...document.querySelectorAll(place)].reverse())])
-    .filter(([, places]) => places[0].length);
-  const look = () => found.map(([, places]) => places.map(all => all.some(seen)));
-  const now = look();
-  if (now.flat().every(Boolean)) return {seen: found.map(([name]) => name), hidden: []};
-  let without;
-  sheet.disabled = true;
-  try { without = look(); } finally { sheet.disabled = false; }
-  const hidden = found.filter((_, i) => now[i].some((ok, k) => !ok && without[i][k]));
-  if (!hidden.length && !without[0].every(Boolean)) return later;
-  return {seen: found.map(([name]) => name), hidden: hidden.map(([name]) => name)};
+  const parts = Object.entries(PARTS);
+  const look = () => parts.map(([, places]) =>
+    places.map(place => [...document.querySelectorAll(place)].reverse().some(seen)));
+  const names = which => parts.filter((_, i) => which(i)).map(([name]) => name);
+  const without = sheet => {
+    const before = new Set(document.getAnimations());
+    const end = off => { for (const each of document.getAnimations()) if (!before.has(each)) {
+      try { each.finish(); } catch { if (off) each.cancel(); } } };  // no end: it runs for ever
+    sheet.disabled = true;
+    try { end(true); return look(); } finally { sheet.disabled = false; end(false); }
+  };
+  const once = () => {
+    const sheet = mine();
+    if (!sheet || small()) return nothing;
+    const now = look(), all = i => now[i].every(Boolean);
+    if (parts.every((_, i) => all(i))) return {seen: names(all), hidden: []};
+    const plain = without(sheet);
+    return {seen: names(all), hidden: names(i => now[i].some((ok, k) => !ok && plain[i][k]))};
+  };
+  try {
+    if (small()) return nothing;
+    for (let n = 0; n < 20 && !mine(); n++) await wait(100);
+    await wait(700);
+    const first = once();
+    if (!first.hidden.length) return first;
+    await wait(1500);
+    const second = once();
+    return {seen: second.seen, hidden: second.hidden.filter(name => first.hidden.includes(name))};
+  } catch (error) { console.warn('own css check: ' + error); return nothing; }
 })()"""
 
 
@@ -95,6 +121,10 @@ class PageCss:
         self._bar: ui.element | None = None
         self._draw: Callable[[], bool] | None = None  # Settings' row, while it is open
         self._version, self._left, self._busy = "", set(PARTS), False
+        self._looked_on: str | None = None  # the view the waits below are for
+        self._looks = self._misses = 0
+        self._next = 0.0
+        self._watched, self._shown = False, True
         self._client.yt_own_css = self
 
     def question(self) -> None:
@@ -106,8 +136,9 @@ class PageCss:
                 ui.label(f"No answer in {own_css.KEEP_S:g} seconds switches it off.").classes(
                     "yt-hint"
                 )
-            button("Keep", _keep, "primary").mark("own-css-keep")
+            button("Keep", lambda: _keep(self._href), "primary").mark("own-css-keep")
             button("Switch it off", switch_off).mark("own-css-off")
+        ui.on("yt-shown", lambda e: self._now_shown(e.args is not False))
         self.sync()
 
     def on_change(self, draw: Callable[[], bool]) -> None:
@@ -130,37 +161,66 @@ class PageCss:
             return
         self.sync()
         version = own_css.unchecked()
-        if not version:
+        if not version or self._busy or not self._client.has_socket_connection:
             return
+        if not self._watched:
+            self._watched = True
+            self._client.run_javascript(_WATCH)
         if version != self._version:
             self._version, self._left = version, set(PARTS)
-        # the status and the chat are on Live: looked at once it opens
-        if not self._busy and ("menu" in self._left or self._view() == "live"):
+            self._again()
+        view = self._view()
+        if view != self._looked_on:
+            self._looked_on = view
+            self._again()
+        # The status and the chat are on Live, but not while the first setup is in its place.
+        on_live = view == "live" and config.setup_state() is not None
+        now = self._left if on_live else self._left & {"menu"}
+        # Never next to a match: it lays the page out twice more. After the match is soon enough.
+        if now and self._shown and not _in_match() and time.monotonic() >= self._next:
             self._busy = True
-            background_tasks.create(self._look(version), name="own css check")
+            places = {part: PARTS[part] for part in PARTS if part in now}
+            background_tasks.create(self._look(version, places), name="own css check")
 
-    async def _look(self, version: str) -> None:
+    def _again(self) -> None:
+        """Something is new: look at once, and the waits start over."""
+        self._looks, self._next = 0, 0.0
+
+    def _now_shown(self, shown: bool) -> None:
+        if shown and not self._shown:
+            self._again()
+        self._shown, self._misses = shown, 0
+
+    async def _look(self, version: str, places: dict) -> None:
         try:
             answer = await self._client.run_javascript(
-                _LOOK.replace("VERSION", json.dumps(version)).replace("PARTS", json.dumps(PARTS)),
+                _LOOK.replace("VERSION", json.dumps(version)).replace("PARTS", json.dumps(places)),
                 timeout=CHECK_S,
             )
+            self._misses = 0
         except TimeoutError:
-            answer = {"hidden": None} if self._client.has_socket_connection else None
+            answer = None
+            blame = self._shown and self._client.has_socket_connection and not _in_match()
+            self._misses = self._misses + 1 if blame else 0
         finally:
             self._busy = False
-        # None: the page is gone. Another version by now: that one gets its own look.
-        if not isinstance(answer, dict) or answer.get("later") or own_css.unchecked() != version:
+            self._next = time.monotonic() + WAITS_S[min(self._looks, len(WAITS_S) - 1)]
+            self._looks += 1
+        if own_css.unchecked() != version:  # another file by now: that one gets its own look
             return
-        if answer["hidden"] is None:
+        if self._misses >= MISSES:
             switch_off("I couldn't check your own CSS, so I switched it off.")
-        elif answer["hidden"]:
+        elif isinstance(answer, dict) and answer["hidden"]:
             what = " and ".join(f"the {part}" for part in answer["hidden"])
             switch_off(f"Your own CSS hid {what}, so I switched it off.")
-        else:
+        elif isinstance(answer, dict):
             self._left -= set(answer["seen"])
             if not self._left:
-                own_css.fine()
+                own_css.fine(version)
+
+
+def _in_match() -> bool:
+    return runtime.matches is not None and runtime.matches.running
 
 
 def _everywhere() -> None:
@@ -187,8 +247,9 @@ def _switched_on() -> None:
     _everywhere()
 
 
-def _keep() -> None:
-    own_css.keep()
+def _keep(href: str) -> None:
+    """`href`: what the page with the question shows, so what you said Keep to."""
+    own_css.keep(href.partition("?v=")[2])
     _everywhere()
 
 
@@ -196,6 +257,14 @@ def switch_off(why: str = "") -> None:
     if own_css.is_on():
         own_css.off(why)
         _everywhere()
+
+
+def started_with_no_css() -> None:
+    """A second start with --no-css, told to this one that runs. Comes on its own thread."""
+    if core.loop is not None and core.loop.is_running():
+        core.loop.call_soon_threadsafe(switch_off, own_css.NO_CSS)
+    elif own_css.is_on():
+        own_css.off(own_css.NO_CSS)
 
 
 def own_css_row() -> None:

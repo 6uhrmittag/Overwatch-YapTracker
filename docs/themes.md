@@ -92,12 +92,13 @@ the text of a `theme.json` alone.
 ### When you can't see something any more
 
 - After an update and after every change of the file, YapTracker checks that the menu, the status and
-  the chat can still be seen. If your CSS hides one, it goes off and Settings says so. The status and
-  the chat are checked while Live is open.
-- It can't catch everything, for example text in the colour of its background. **Empty `custom.css` and
-  save it**: the look goes at once.
-- Or close YapTracker and start it with `--no-css`. Your own CSS is then off until you switch it on:
-  `%LOCALAPPDATA%\YapTracker\app\YapTracker.exe --no-css`
+  the chat can still be seen. If your CSS hides one, it goes off and Settings says so.
+- It checks the status and the chat while Live is open, and the chat once it has a line. It never
+  checks during a match, but after it.
+- It can't catch everything, for example text in the colour of its background, or a cover that lets
+  clicks through. **Empty `custom.css` and save it**: the look goes at once.
+- Or start YapTracker with `--no-css`, also while it runs. Your own CSS is then off until you switch
+  it on: `%LOCALAPPDATA%\YapTracker\app\YapTracker.exe --no-css`
 
 ## Variables that stay
 

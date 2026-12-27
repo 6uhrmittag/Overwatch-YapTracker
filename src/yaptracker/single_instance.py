@@ -10,6 +10,7 @@ from ctypes import wintypes
 log = logging.getLogger(__name__)
 MUTEX = "Local\\YapTracker"
 SHOW = "Local\\YapTracker.show"  # a second start sets it: "show your window" (#878)
+NO_CSS = "Local\\YapTracker.no-css"  # ...and this one with --no-css: "My own CSS off" (#981)
 _EVENT_MODIFY_STATE = 0x0002
 _ERROR_ALREADY_EXISTS = 183
 _SW_RESTORE = 9
@@ -29,7 +30,8 @@ def acquire(name: str = MUTEX) -> bool:
 
 def ask_for_window(name: str = SHOW) -> bool:
     """A second start tells the running YapTracker, which may have no window to bring to the
-    front (#878). False if nobody listens (an older version runs)."""
+    front (#878), or something else by its `name`. False if nobody listens (an older version
+    runs)."""
     kernel32 = ctypes.windll.kernel32
     kernel32.OpenEventW.restype = wintypes.HANDLE
     handle = kernel32.OpenEventW(_EVENT_MODIFY_STATE, False, name)
