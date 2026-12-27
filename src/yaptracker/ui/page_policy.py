@@ -24,7 +24,8 @@ POLICY = "; ".join(
 
 
 class PagePolicy:
-    """The header on every answer: whichever page it is, it has the policy."""
+    """The header on every answer. Only NiceGUI's own error page (500) is made outside of this,
+    and your CSS is never on that one."""
 
     def __init__(self, app) -> None:
         self.app = app
