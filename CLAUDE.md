@@ -97,8 +97,9 @@ Comments from the planning chat end with _(planning chat)_.
    Don't hand the merge back to Marv and don't wait for his review: he reviews the
    pre-release. Never force-push, and never `git reset --hard` (or otherwise throw away work)
    without asking Marv first.
-6. **Don't idle while CI runs; up to two lanes.** While a PR waits for CI (about 3.5 min; about 7 when it touches the installer, measured 2026-12-27, #1008), start the
-   next issue on a fresh branch from `main`. Wait with **one** `gh pr checks <PR> --watch` (or
+6. **Don't idle while CI runs; up to two lanes.** While a PR waits for CI (about 3.5 min, about 7
+   when it touches the installer; measured 2026-12-27, #1008), start the next issue on a fresh
+   branch from `main`. Wait with **one** `gh pr checks <PR> --watch` (or
    `gh run watch`) in the background, never a `sleep` loop (#1008). A PR builds and tests the
    setup.exe only when it touches the installer, the updater, the build or the CI files (the
    `changes` job in `ci.yml`); `main` always does. You may run **two issues at once**, each in its own
@@ -444,7 +445,8 @@ adapters differ — that's why capture uses WGC. Don't suggest disabling the iGP
 - An agent's worktree gets only `.env` and `fixtures/private/ocr-seq/` (`.worktreeinclude`; the
   real-names test needs them), not all of `fixtures/private/` (about 21 GB). A tool that needs
   the other private samples reads them from the main checkout, like `private()` in
-  `tools/ocr_train/common.py`.
+  `tools/ocr_train/common.py`. Five older ones don't yet (`umlaut_check`, `fps_check`,
+  `cpu_replay`, `signals_cost`, `extract_frames`): run those from the main checkout (#1013).
 - Snap Chromium can't write to `/tmp`: point browser screenshots/tests at a folder under `$HOME`
   or the session scratchpad.
 

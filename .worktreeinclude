@@ -3,6 +3,7 @@
 # Never commit them.
 # Only what the real-names test reads (tests/test_no_real_names.py), not all of fixtures/private/:
 # that is about 21 GB for every worktree (#1008). Tools that need the other private samples read
-# them from the main checkout, like private() in tools/ocr_train/common.py.
+# them from the main checkout, like private() in tools/ocr_train/common.py; five older ones
+# don't yet and are run from the main checkout (#1013).
 fixtures/private/ocr-seq/
 .env
