@@ -4,6 +4,11 @@ What changed in YapTracker, newest first, in plain words. Every merge is a pre-r
 
 ## v1.4: on the way to v1.4.0
 
+### 2026-12-27 · Themes: make your own, with a picture (#981)
+- Settings → Theme → New theme: pick a base colour, an accent, light or dark and the shapes. The whole window changes while you try, Save keeps it, Cancel puts the old look back.
+- Put your own picture behind it, with blur, brightness, contrast, saturation and see-through panels. It can give you the accent colour, too.
+- Text stays readable on every picture, and themes you export take their picture along.
+
 ### 2026-12-27 · Tests: a made-up name that is nobody's (#1002)
 - Behind the scenes: a test name that had become a real player's name is replaced.
 
