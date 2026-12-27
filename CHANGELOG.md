@@ -4,6 +4,9 @@ What changed in YapTracker, newest first, in plain words. Every merge is a pre-r
 
 ## v1.4: on the way to v1.4.0
 
+### 2026-12-27 · Read chat aloud: the buttons stand beside their voice (#996)
+- In Settings → Read chat aloud, "Try it" and "Use it" stand right next to the voice they belong to.
+
 ### 2026-12-27 · Read chat aloud, step 4: measured (#986)
 - Lines in a row are read with a shorter gap: the voice gets the next line ready while one still sounds.
 - Behind the scenes: the log says what the voice costs (CPU per line, memory), and `tools/voice_cost.py` measures it.
