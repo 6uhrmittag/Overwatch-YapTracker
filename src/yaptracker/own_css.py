@@ -136,8 +136,8 @@ def keep(shown: str) -> None:
     global _trial
     if _trial is not None:
         _trial = None
-        config.save_own_css({"on": True})
-        fine(shown)
+        # written once: saved over since, and the new one is still to be looked at
+        config.save_own_css({"on": True, **(_pair() if shown == css().version else {})})
         log.info("own css: kept")
 
 

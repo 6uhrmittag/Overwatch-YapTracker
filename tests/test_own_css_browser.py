@@ -355,14 +355,21 @@ def test_looking_leaves_the_page_and_its_animations_as_they_were(tmp_path):
         await to(page, "Live", ".yt-strip")
         await page.js("""(() => { const e = document.createElement('div'); e.id = 'cover';
             e.style = 'position:fixed;inset:0;z-index:9999'; document.body.append(e);
+            // a pop-in that a look started and left running; the page's own don't count
             window.__pops = 0;
-            const there = new WeakSet(document.querySelectorAll('*'));  // a new card may pop in
-            document.addEventListener('animationstart',
-                e => { if (e.animationName === 'yt-pop' && there.has(e.target)) __pops++ }, true);
+            const pops = () => document.getAnimations().filter(
+                a => a.animationName === 'yt-pop' && a.playState === 'running');
             const set = Object.getOwnPropertyDescriptor(StyleSheet.prototype, 'disabled').set;
             window.__looks = 0;
             Object.defineProperty(StyleSheet.prototype, 'disabled', {configurable: true,
-                set(v) { if (v) __looks++; set.call(this, v) }}); })()""")
+                set(v) {
+                    if (!v) return set.call(this, v);
+                    __looks++;
+                    const before = new Set(pops());
+                    set.call(this, v);
+                    Promise.resolve().then(
+                        () => { __pops += pops().filter(a => !before.has(a)).length });
+                }}); })()""")
         window.write(window.css.read_text(encoding="utf-8") + " /* again */")
         await page.until_js("window.__looks >= 3", 60)
         assert await page.js("window.__pops") == 0
