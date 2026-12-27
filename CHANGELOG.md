@@ -4,6 +4,12 @@ What changed in YapTracker, newest first, in plain words. Every merge is a pre-r
 
 ## v1.4: on the way to v1.4.0
 
+### 2026-12-27 · Read chat aloud: "UwU" and "u2" are spoken (#1018)
+- Read chat aloud: "UwU" and "OwO" are now spoken, and "u2" is read as "you too".
+
+### 2026-12-27 · Read chat aloud: the end of a sentence is no longer cut off (#1017)
+- Read chat aloud: a sentence is played to its end. Before, the last word was often cut off, because Windows starts a sound a little late.
+
 ### 2026-12-27 · Star map opens as a big sky (#1015)
 - Silly Lab, Star map: click the sky in its tile and it opens big.
 - In the big sky, every map you played is a button: click one and its stars join into its picture.
