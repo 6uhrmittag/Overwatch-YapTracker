@@ -9,7 +9,7 @@ from pathlib import Path
 
 from nicegui import Client, app, ui
 
-from yaptracker import chat_colours, demo, runtime
+from yaptracker import chat_colours, demo, runtime, themes
 from yaptracker.silly import _lab
 from yaptracker.ui import (
     icons,
@@ -163,7 +163,8 @@ def root() -> None:
     ui.add_css(chat_colours.css(chat_colours.current()))  # your chat colours (#401)
     ui.add_head_html(f'<script defer src="{STATIC_URL}/follow.js"></script>')  # Live follows (#166)
     ui.add_head_html(f'<script defer src="{STATIC_URL}/copy.js"></script>')  # clean copies (#221)
-    ui.colors(primary="#ff9c2a", dark="#12151c", dark_page="#0d1016")
+    ui.colors(primary=themes.colour("accent"), dark=themes.colour("ground"),
+              dark_page=themes.colour("night"))  # fmt: skip
     if runtime.data_too_new:
         _too_new(runtime.data_too_new)
         return

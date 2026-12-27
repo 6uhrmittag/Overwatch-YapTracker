@@ -51,7 +51,7 @@ EN = {
     "tbh": "to be honest", "ngl": "not gonna lie", "nvm": "never mind", "ppl": "people",
     "rn": "right now", "btw": "by the way", "gj": "good job", "nt": "nice try",
     "ns": "nice shot", "mb": "my bad", "sry": "sorry", "srry": "sorry", "gn": "good night",
-    "gm": "good morning", "wb": "welcome back", "jk": "just kidding", "irl": "in real life",
+    "wb": "welcome back", "jk": "just kidding", "irl": "in real life",
     "atm": "at the moment", "dw": "don't worry", "fr": "for real", "tho": "though",
     "w8": "wait", "gr8": "great", "m8": "mate", "l8r": "later", "b4": "before",
     "omw": "on my way", "lmk": "let me know", "gtg": "got to go", "g2g": "got to go",
@@ -64,7 +64,7 @@ EN = {
 _EVERYWHERE = "gg ggs ggwp wp gl hf glhf ty tysm thx np pls plz omg idk brb gj nt ns mb sry gz"
 EVERYWHERE = frozenset(_EVERYWHERE.split())
 DE = {
-    "kp": "kein Problem", "ka": "keine Ahnung", "kb": "kein Bock", "kd": "kein Ding",
+    "kp": "kein Problem", "ka": "keine Ahnung", "kb": "kein Bock",
     "wg": "wie geht's", "vllt": "vielleicht", "vlt": "vielleicht", "evtl": "eventuell",
     "hdl": "hab dich lieb", "hdgdl": "hab dich ganz doll lieb", "bb": "bis bald",
     "bd": "bis dann", "lg": "liebe Grüße", "mfg": "mit freundlichen Grüßen",
@@ -81,6 +81,7 @@ DE = {
 # Said letter by letter, in every language.
 _LETTERS = (
     "ff ez dps hp cd op mvp potg afk pc fps ms qp ow dva hps kda xp gpu cpu pvp pve "
+    "dc vc lfg sr mmr tv km kd gm "
     "wtf wth stfu gtfo ffs fml smh tf idgaf"
 )
 LETTERS = frozenset(_LETTERS.split())
@@ -153,6 +154,8 @@ def for_voice(text: str, lang: str = "en") -> str:
         grew = " " in spoken and " " not in token and not spoken.isupper()
         if grew and phrase and said and said[-1][-1].isalnum():
             said[-1] += ","
+        if not spoken.strip():  # a word that was left out
+            continue
         phrase = grew
         said.append(spoken)
     line = " ".join(part for part in said if any(_plain(ch) for ch in part))

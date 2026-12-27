@@ -93,3 +93,16 @@ def test_a_line_with_nothing_left_is_empty():
         "xD",
     ):
         assert for_voice(line, "en") == ""
+
+
+def test_a_word_left_out_before_a_sentence_sign_is_no_crash():
+    """The review of #985: "dc ..." raised an IndexError."""
+    for line in ("xq ...", "xq ?", "kp .", "xq !!!"):
+        assert for_voice(line, "en") == ""
+    assert for_voice("hmm xq ? ok", "en") == "hmm? ok"
+
+
+def test_shorthand_with_two_meanings_is_not_guessed():
+    assert for_voice("im gm", "en") == "im G M"  # Grandmaster here, not "good morning"
+    assert for_voice("meine kd ist gut", "de") == "meine K D ist gut"
+    assert for_voice("our tank dc", "en") == "our tank D C"

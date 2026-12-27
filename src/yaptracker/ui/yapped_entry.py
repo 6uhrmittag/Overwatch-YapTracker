@@ -100,7 +100,9 @@ def banner() -> Callable[[], None]:
     hides it until the app is opened again."""
     client = ui.context.client  # "Later" holds for this window, whichever view is open
     seen = None if demo.ENABLED else config.yapped_seen()
-    with ui.element("div").classes("yt-banner yt-yapped-ready yt-hidden").mark("yapped") as box:
+    # pinned: YAPPED's own look under every theme (#981)
+    look = "yt-banner yt-yapped-ready yt-pinned yt-hidden"
+    with ui.element("div").classes(look).mark("yapped") as box:
         with ui.element("div").classes("yt-grow"):
             text = ui.label().classes("yt-yapped-ready-title").mark("yapped-ready-title")
             ui.label("Your whole year in yaps, as a loud little show.").classes("yt-hint")
