@@ -37,6 +37,11 @@ def build_parser() -> argparse.ArgumentParser:
         choices=["on", "off"],
         help="answer to the setup's first-install question 'Start with Windows?'",
     )
+    parser.add_argument(
+        "--no-css",
+        action="store_true",
+        help="switch 'My own CSS' off, for a window you can't use any more; close YapTracker first",
+    )
     return parser
 
 
@@ -87,6 +92,10 @@ def main(argv: list[str] | None = None) -> None:
                 "came to the front" if front else "wasn't found",
                 "asked it for its window" if asked else "it doesn't listen (an older version)",
             )
+            if args.no_css:
+                logging.getLogger(__name__).warning(
+                    "--no-css did nothing: close YapTracker first, then start it with --no-css"
+                )
             return
     # Imported here so `--version` stays instant and works without the UI stack.
     from yaptracker import app
@@ -96,6 +105,7 @@ def main(argv: list[str] | None = None) -> None:
         smoke_test=args.smoke_test,
         background=args.background,
         autostart=None if args.autostart is None else args.autostart == "on",
+        no_css=args.no_css,
     )
 
 

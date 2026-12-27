@@ -140,6 +140,13 @@ and the rail are see-through; dialogs, menus, tooltips and the Saved bar stay so
 window never use `--yt-panel*` or `--yt-night` as ink or to cover something up. The page colour covers a
 picture as much as text needs to be readable, and the editor says so.
 
+**My own CSS** (Settings → Experimental, #981, `own_css.py`): `data/themes/custom.css` after the theme,
+never part of one. The `--yt-*` variables are a promise to its users: an old one keeps its name, a new
+one goes into [`themes.md`](themes.md), too. The check that nothing is hidden looks for the rail's Live
+and Settings, Live's status and the chat (`PARTS` in `ui/own_css.py`): change them together.
+The whole window only loads from YapTracker itself (`ui/page_policy.py`), so never link a font, a picture
+or a script from outside.
+
 **Chat channels** (defaults; **configurable** in Settings → Chat colours, #401): Team `#00c1ff` ·
 Match `#fd8d00` · Group `#7ce38b` · System `#8a93a6` grey (italic; Marv: yellow is too bright as a
 default) · unrecognised "Chat" `muted` grey. Channel colour goes on the channel label and the speaker

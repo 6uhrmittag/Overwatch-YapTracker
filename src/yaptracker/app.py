@@ -12,7 +12,17 @@ from nicegui import app, ui
 from nicegui.run import io_bound
 
 from yaptracker import autostart as start_with_windows
-from yaptracker import config, cpu_parts, demo, paths, priority, runtime, system_info, themes
+from yaptracker import (
+    config,
+    cpu_parts,
+    demo,
+    own_css,
+    paths,
+    priority,
+    runtime,
+    system_info,
+    themes,
+)
 from yaptracker.capture_wiring import capture_region, start_watcher  # noqa: F401 (#311)
 from yaptracker.cpu_parts import CPU
 from yaptracker.ui import shell
@@ -651,7 +661,10 @@ def run(
     smoke_test: bool = False,
     background: bool = False,
     autostart: bool | None = None,
+    no_css: bool = False,
 ) -> None:
+    if no_css:
+        own_css.off("YapTracker was started with --no-css, so your own CSS is off.")
     shell.register_static_files()
     demo.ENABLED = dev
     system_info.log_at_start()  # to compare numbers between PCs (#214)

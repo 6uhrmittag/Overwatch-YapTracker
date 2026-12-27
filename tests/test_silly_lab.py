@@ -185,12 +185,14 @@ async def test_clicks_get_their_event_and_an_async_crash_counts(rig, monkeypatch
         assert config.silly_crashed() == {"clicks"}
 
 
-async def test_no_features_no_card(rig, monkeypatch):
+async def test_no_features_no_lab_in_the_card(rig, monkeypatch):
     install(monkeypatch)
     async with rig.live() as user:
         user.find(marker="nav-settings").click()
         await user.should_see("Hotkeys")
-        await user.should_not_see("Experimental")
+        await user.should_see(marker="own-css-switch")  # not one of the lab's (#981)
+        for lab in ("silly-all-off", "silly-surprise", "silly-evening"):
+            await user.should_not_see(marker=lab)
 
 
 async def test_all_off_and_surprise_me(rig, monkeypatch):

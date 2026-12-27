@@ -14,6 +14,8 @@ from yaptracker.silly import _lab
 from yaptracker.ui import (
     icons,
     look,
+    own_css,
+    page_policy,
     search,
     sessions,
     silly_lab,
@@ -52,6 +54,8 @@ VIEWS = [
 def register_static_files() -> None:
     app.add_static_files(STATIC_URL, STATIC_DIR)
     look.serve_pictures()  # a theme's (#981)
+    own_css.serve()
+    page_policy.install()  # nothing from the internet (#981)
 
 
 def _rail_button(view: View, on_click: Callable[[str], None]) -> ui.element:
@@ -173,6 +177,7 @@ def root() -> None:
     client = ui.context.client  # not from the caller: a closed dialog has no context left
 
     current = {"view": None}
+    own = own_css.PageCss(lambda: current["view"])  # after the theme (#981)
 
     def show(key: str, **kwargs) -> None:
         view = lab_tabs.views.get(key) or _view(key)
@@ -219,6 +224,7 @@ def root() -> None:
                     buttons[view.key] = _rail_button(view, rail)
         content = ui.element("main").classes("yt-main")
     ui.context.client.yt_undo = UndoBar()  # Saved + Undo after quick verdicts and notes (#220)
+    own.question()
 
     show(VIEWS[0].key)
     if demo.ENABLED and "yapped" in page.request.query_params:  # --dev: localhost:8080/?yapped
@@ -238,6 +244,7 @@ def root() -> None:
     def every_second() -> None:
         update_title()
         lab_tabs.follow(current["view"], lambda: show(VIEWS[0].key))
+        own.tick()
 
     ui.timer(1.0, every_second)
 
