@@ -485,3 +485,26 @@ def test_a_repeated_reading_and_a_piece_are_said_once(rig):
     rig.line("can we group up before the next fight")  # later: they said it again
     rig.wait(2.5)
     assert len(rig.voice.said) == 3
+
+
+def test_a_line_the_voice_dropped_as_too_late_is_counted_so(rig):
+    rig.line("the PC had no core for this one")
+    rig.wait(2.5)
+    rig.voice.tell("skipped", 1, "too late")
+    rig.line("I like apples", who="Lena")
+    rig.wait(2.5)
+    assert rig.texts()[-1] == "I like apples"  # the voice goes on
+    assert rig.live._counts["too late"] == 1 and rig.live._counts["cut"] == 0
+
+
+def test_the_log_says_where_the_wait_before_a_line_went(rig, caplog):
+    """#1000: stored late by the reader, or still changing? Needed to tune the 2 s."""
+    line = rig.line("can we group", ago=1.5)  # on screen 1.5 s before the reader stored it
+    rig.wait(1)
+    rig.store.update_message(line, text="can we group up", speaker_raw="Ana", channel="match",
+                             player_id=rig.players["Ana"])  # fmt: skip
+    rig.wait(2.5)
+    with caplog.at_level("INFO", logger="yaptracker.voice.live"):
+        rig.voice.finish()
+    said = next(r.getMessage() for r in caplog.records if "sounds" in r.getMessage())
+    assert "stored after 1.8 s, changed 1 times, the last 1.0 s later" in said

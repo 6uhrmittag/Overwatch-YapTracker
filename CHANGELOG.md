@@ -4,6 +4,21 @@ What changed in YapTracker, newest first, in plain words. Every merge is a pre-r
 
 ## v1.4: on the way to v1.4.0
 
+### 2026-12-27 · Tests: a made-up name that is nobody's (#1002)
+- Behind the scenes: a test name that had become a real player's name is replaced.
+
+### 2026-12-27 · Read chat aloud: the log says where the wait goes (#1000)
+- Behind the scenes: the log of a spoken line says how long the reader took to store it and how often it changed, to tune the wait before it is read.
+
+### 2026-12-27 · Read chat aloud: lines are read in time during a match (#998)
+- In a match the voice read lines up to 46 s late, because it waited for a free core. It now gets the second of CPU a line needs right away.
+- A line that still can't be made in time is left out, not read late.
+
+### 2026-12-27 · Themes: pick a look, import and export (#981)
+- Settings has a Theme card: YapTracker, The Void (by @VoidCrowned) and Daylight, a light one. One click changes the look at once.
+- Bring in a theme: a `.yaptheme` file, a Spicetify `color.ini`, or the text from The Void's settings. Export yours to share it.
+- Your own chat colours stay when you change the theme. Yap snaps, clips and YAPPED look the same as before.
+
 ### 2026-12-27 · Read chat aloud: the buttons stand beside their voice (#996)
 - In Settings → Read chat aloud, "Try it" and "Use it" stand right next to the voice they belong to.
 
