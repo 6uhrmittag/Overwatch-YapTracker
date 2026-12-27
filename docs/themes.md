@@ -95,8 +95,10 @@ the text of a `theme.json` alone.
   the chat can still be seen. If your CSS hides one, it goes off and Settings says so.
 - It checks the status and the chat while Live is open, and the chat once it has a line. It never
   checks during a match, but after it.
-- It can't catch everything, for example text in the colour of its background, or a cover that lets
-  clicks through. **Empty `custom.css` and save it**: the look goes at once.
+- An open dialog has to be seen, too. A see-through layer over the window and `pointer-events: none`
+  are fine.
+- It can't catch everything, for example text in the colour of its background.
+  **Empty `custom.css` and save it**: the look goes at once.
 - Or start YapTracker with `--no-css`, also while it runs. Your own CSS is then off until you switch
   it on: `%LOCALAPPDATA%\YapTracker\app\YapTracker.exe --no-css`
 

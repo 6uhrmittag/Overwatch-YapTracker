@@ -375,3 +375,48 @@ def test_looking_leaves_the_page_and_its_animations_as_they_were(tmp_path):
         assert window.saved()["on"] is True
 
     window.run(steps)
+
+
+def test_a_see_through_layer_and_no_clicks_hide_nothing(tmp_path):
+    """Nothing is hidden by a faint layer over the page or by `pointer-events: none`."""
+    window = Window(tmp_path)
+    window.write("html:root { --yt-accent: #123456; }")
+
+    async def steps(page: Page) -> None:
+        await window.switch_on(page)
+        await window.keep(page)
+        kept = window.saved()["css"]
+        await to(page, "Live", ".yt-strip")
+        await page.js(ADD_LINE)
+        window.write("html:root { --yt-accent: #654321; }"
+                     " .yt-card--chat, .yt-line, .yt-header, .yt-rail { pointer-events: none }"
+                     " .yt-app::after { content: ''; position: fixed; inset: 0; z-index: 99;"
+                     " background: linear-gradient(rgba(255, 0, 0, .1), rgba(0, 0, 255, .1)) }"
+                     " .yt-main::after { content: ''; position: fixed; inset: 0; z-index: 99;"
+                     " background: rgba(0, 0, 0, .15) }")  # fmt: skip
+        await page.until_js(f"{ACCENT} === '#654321'", 30)
+        # all of it was seen: the new file is saved as fine
+        await until(lambda: window.saved().get("css") not in (None, kept), 40)
+        assert window.saved()["on"] is True
+
+    window.run(steps)
+
+
+def test_css_that_hides_an_open_dialog_is_switched_off(tmp_path):
+    """What's new opens right after an update, over everything: the parts below can't be looked
+    at, but the dialog itself has to be seen."""
+    window = Window(tmp_path)
+    window.write("html:root { --yt-accent: #123456; }")
+
+    async def steps(page: Page) -> None:
+        await window.switch_on(page)
+        await window.keep(page)
+        await to(page, "Live", ".yt-strip")
+        await page.js("""(() => { const e = document.createElement('div'); e.className = 'q-dialog';
+            e.innerHTML = '<div class="q-card" style="position:fixed;inset:0;z-index:9999;' +
+                'background:#222">What is new</div>'; document.body.append(e); })()""")
+        window.write("html:root { --yt-accent: #654321; } body > * { opacity: 0 }")
+        await until(lambda: not window.saved()["on"], 40)
+        assert window.saved()["why"] == "Your own CSS hid the dialog, so I switched it off."
+
+    window.run(steps)

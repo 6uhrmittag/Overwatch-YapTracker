@@ -55,14 +55,42 @@ _LOOK = """(async () => {
   const small = () => document.hidden || innerWidth < 300 || innerHeight < 200;
   const mine = () => { const all = document.querySelectorAll('.yt-own-css');
     return all.length === 1 && all[0].href.includes(VERSION) && all[0].sheet; };
+  const faint = e => { let opacity = 1;
+    for (let up = e; up; up = up.parentElement) opacity *= getComputedStyle(up).opacity;
+    return opacity; };
+  const alpha = colour => { const n = colour.match(/[\\d.]+/g) || [];
+    return colour === 'transparent' ? 0 : n.length > 3 ? +n[3] : 1; };
+  const solid = (style, layer) => style.display !== 'none' && style.visibility === 'visible' &&
+    (!layer || (style.content !== 'none' && /absolute|fixed/.test(style.position))) &&
+    +style.opacity > 0.5 && (alpha(style.backgroundColor) > 0.5 ||
+      style.backgroundImage.includes('url(') || (style.backgroundImage.includes('gradient') &&
+        !/rgba\\(|transparent/.test(style.backgroundImage)));
   const seen = e => {
     const r = e.getBoundingClientRect(), x = r.x + r.width / 2, y = r.y + r.height / 2;
     if (r.width < 8 || r.height < 8 || getComputedStyle(e).visibility !== 'visible') return false;
-    let opacity = 1;
-    for (let up = e; up; up = up.parentElement) opacity *= getComputedStyle(up).opacity;
-    return opacity > 0.1 && e.contains(document.elementFromPoint(x, y));
+    if (faint(e) <= 0.1) return false;
+    // what lies over it only hides it if it is solid: a see-through layer or
+    // `pointer-events: none` is no reason to switch anything off
+    const was = [e.style.getPropertyValue('pointer-events'),
+                 e.style.getPropertyPriority('pointer-events')];
+    e.style.setProperty('pointer-events', 'auto', 'important');
+    try {
+      const top = document.elementFromPoint(x, y);
+      if (!top) return false;
+      if (e.contains(top)) return true;
+      if (top.contains(e)) return !['::before', '::after'].some(
+        part => solid(getComputedStyle(top, part), true));
+      for (const over of document.elementsFromPoint(x, y)) {
+        if (e.contains(over)) return true;
+        if (!over.contains(e) && faint(over) > 0.5 &&
+            (/^(IMG|VIDEO|CANVAS)$/.test(over.tagName) || solid(getComputedStyle(over)))) break;
+      }
+      return false;
+    } finally { e.style.setProperty('pointer-events', ...was); }
   };
   const parts = Object.entries(PARTS);
+  // an open dialog has to be seen, too: What's new opens right after an update
+  if (document.querySelector('.q-dialog .q-card')) parts.push(['dialog', ['.q-dialog .q-card']]);
   const look = () => parts.map(([, places]) =>
     places.map(place => [...document.querySelectorAll(place)].reverse().some(seen)));
   const names = which => parts.filter((_, i) => which(i)).map(([name]) => name);
