@@ -7,7 +7,7 @@ or dead voice can't touch capture, reading or storing. What is spoken:
   your own lines and flagged lines never. A line that is read late (the after-match tidy-up, a
   re-read) is stored with the time it was on screen, so it is too old on arrival and stays
   silent; an AI correction changes a line that is there and makes no new one.
-- a line waits until it has stopped changing for SETTLE_S (the reader still completes it),
+- a line waits until it has stopped changing for SETTLE_S (a moment: see there),
   and is read from the store once more when its turn comes: flagged or deleted meanwhile, it
   stays silent. The same words by the same speaker within REPEAT_S are said once.
 - the words are made for a voice first (voice/words.py): shorthand spelled out, no emoji, no
@@ -39,7 +39,14 @@ from yaptracker.voice.words import for_voice
 log = logging.getLogger(__name__)
 
 POLL_S = 0.25
-SETTLE_S = 2.0  # unchanged this long: the reader is done with the line
+# A line goes to the voice with its first reading: this wait only lets a write that follows at
+# once still count, the next reading comes a second or more later. On purpose (#1009): every
+# second here is a second the line is heard later. Replay of three recordings of one evening
+# (best reading, 79 typed lines): 8 changed after the first reading, 2 of them so that one
+# would hear it (one misread word each, put right by the next reading). The 2 s this was until
+# then caught such a change only when the reader was faster than every 2 s. The line is read
+# from the store once more when its turn comes.
+SETTLE_S = 0.5
 MAX_QUEUE = 3
 MAX_AGE_S = 10.0  # from first seen on screen to its turn
 HAND_OVER_S = 2.5  # before a line's end the next one goes to the voice: about one making time
