@@ -152,6 +152,8 @@ body::after {{ content: "</style><script>window.__out = 1</script>"; }}""")
                 await page.until_js(f"__blocked.some(u => u.includes('{what}'))", 30)
             await window.keep(page)
             await page.call("Page.navigate", url="about:blank")
+            # a newer Chrome answers before it is there, and drops a navigation that comes too soon
+            await page.until_js("location.href === 'about:blank'", 30)
             await window.open(page)  # and as a part of the page from the start
             await page.until_js("__blocked.some(u => u.includes('picture.png'))", 30)
             assert await page.js("window.__out") is None
