@@ -179,7 +179,7 @@ class FakeEngine:
         if text == "fail":
             raise ValueError("bad text")
         if text == "slow":
-            time.sleep(3.0)  # the PC has no core for it
+            time.sleep(6.0)  # the PC has no core for it: time goes by, no work is done
         seconds = {"long": 30.0, "four seconds": 4.0, "...": 0.0}.get(text, 0.05)
         return np.full(int(seconds * self.rate), 0.5, np.float32)
 
@@ -264,12 +264,12 @@ def test_the_next_line_is_made_while_this_one_still_sounds(child, heard):
 def test_a_line_that_took_too_long_to_make_is_dropped(tmp_path, heard):
     """#998: beside a match a line took 40 s to make and was read half a minute late."""
     child = VoiceChild(tmp_path / "voice", heard, heard.gone.append, make_engine, make_player,
-                       late_s=1.5)  # fmt: skip
+                       late_s=3.0)  # fmt: skip
     child.start()
     try:
         slow = say(child, "slow")
         wait_for(lambda: "skipped" in heard.kinds(slow), "the slow line is dropped")
-        fine = say(child, "gg")  # asked now: the time a line waits behind another counts too
+        fine = say(child, "gg")
         wait_for(lambda: "done" in heard.kinds(fine), "the line after it")
         assert [e[2] for e in heard.events if e[:2] == ("skipped", slow)] == ["too late"]
         assert "playing" not in heard.kinds(slow)

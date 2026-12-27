@@ -4,9 +4,9 @@ captures, reads and stores chat. It also plays the sound, so stopping it is one 
 
 One thread of work, at normal priority (#998): it does nothing between lines, and a line is a
 second of one core. Below normal, that second took up to 40 s to get beside a match on an
-8-core PC at 100 %, and the line was read half a minute late. A line that still takes longer
-than LATE_S to make is dropped. The process is started only while "Read chat aloud"
-is on, and it ends when the parent says so or goes (its pipe closes, also when the parent is
+8-core PC at 100 %, and the line was read half a minute late. A line that still waits longer
+than LATE_S for a core while it is made is dropped. The process is started only while "Read
+chat aloud" is on, and it ends when the parent says so or goes (its pipe closes, also when the parent is
 killed). Two one-way pipes: lines to say go down one, what happened to them comes up the other.
 
 Down: ("say", id, text, lang, voice, speed, volume, steps) | ("hush",) | None (end).
@@ -33,7 +33,7 @@ from yaptracker import priority
 
 log = logging.getLogger(__name__)
 
-LATE_S = 8.0  # from asked to made: longer, and the line is dropped, not read half a minute late
+LATE_S = 8.0  # a line that waited this long for a core while it was made is dropped
 # Set while the child starts: in the exe it is the exe started again, and logs.setup() must
 # tell it from the window's process (which owns window.log).
 CHILD_ENV = "YAPTRACKER_VOICE_CHILD"
@@ -162,11 +162,16 @@ class _Server:
             if not sound:
                 self._send("skipped", job, "nothing to say")
                 continue
-            if time.monotonic() - asked > self._late_s:  # the PC had no core for it (#998)
+            if round_ != self._round:
+                self._send("skipped", job, "hushed")
+                continue
+            took, worked = time.monotonic() - wall, time.thread_time() - cpu
+            # Only the time it waited for a core counts (#998): a long line on a slow PC takes
+            # long to make and is still wanted; one that stood in line for 8 s is not.
+            if took - worked > self._late_s:
                 self._send("skipped", job, "too late")
                 continue
-            made = (wall - asked, time.monotonic() - wall, time.thread_time() - cpu,
-                    len(audio) / engine.rate)  # fmt: skip
+            made = (wall - asked, took, worked, len(audio) / engine.rate)
             self._sounds.put((round_, job, sound, made))  # waits while one is waiting already
 
     def _play(self) -> None:
