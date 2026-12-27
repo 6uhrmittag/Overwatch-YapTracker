@@ -590,9 +590,9 @@ html, body { background: var(--yt-night); }
   .yt-banner--calm { background: var(--yt-panel-raised); border-color: var(--yt-line-strong); }
   /* Update now's download (#773): the payload bar, in the banner, About and What's new alike. */
   .yt-update-now { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; }
-  .yt-voices { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 6px 28px; }  /* Read chat aloud (#982) */
-  .yt-voice-row { display: flex; align-items: center; gap: 10px; }
-  .yt-voice-row .yt-switch-label { flex: 1; }
+  .yt-voices { display: grid; grid-template-columns: repeat(auto-fill, 232px); gap: 6px 36px; }  /* Read chat aloud (#982) */
+  .yt-voice-row { display: flex; align-items: center; gap: 6px; }
+  .yt-voice-row .yt-switch-label { flex: none; width: 68px; }  /* the buttons right beside the name (#996) */
   .yt-voice-tick { flex: none; padding: 0 14px; border: 2px solid var(--yt-line); }
   .yt-voice-tick.is-active { border-color: var(--yt-accent); }
   .yt-update-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; }
