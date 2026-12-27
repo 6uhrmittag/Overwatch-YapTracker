@@ -16,7 +16,7 @@ import pytest
 
 from yaptracker import config
 from yaptracker.update_download import CDN
-from yaptracker.voice import model
+from yaptracker.voice import model, sound
 from yaptracker.voice.child import VoiceChild
 from yaptracker.voice.engine import LOUDEST, wav
 from yaptracker.voice.model import FILES, NAME, URL, VoiceModel
@@ -459,3 +459,55 @@ def test_the_settings_keep_to_what_makes_sense():
     config.save_read_aloud_volume(250)
     config.save_read_aloud_speed(7.0)
     assert config.read_aloud_volume() == 100 and config.read_aloud_speed() == 1.1
+
+
+class LateWindows:
+    """PlaySoundW as Windows behaves: a sound starts `late` seconds after it was asked for,
+    and a sound that must not stop another (SND_NOSTOP) is refused while one plays."""
+
+    def __init__(self, late: float) -> None:
+        self.late, self.until, self.cut_at, self.look = late, 0.0, None, False
+
+    def __call__(self, data, module, flags) -> int:
+        now = time.monotonic()
+        if data is None:
+            if now < self.until and self.cut_at is None and not self.look:
+                self.cut_at = self.until - now  # how much of the sound was cut off
+            self.until = 0.0
+            return 1
+        if flags & sound.SND_NOSTOP and now < self.until:
+            return 0
+        self.look = bool(flags & sound.SND_NOSTOP)  # the look's own silence, not a line
+        self.until = now + (0.0 if self.look else self.late) + sound._length(data)
+        return 1
+
+
+def test_a_sound_windows_starts_late_still_plays_to_its_end():
+    """#1017: ended by the clock, the last half second of a sentence was cut."""
+    windows = LateWindows(late=0.6)
+    out = sound.WinSound(call=windows)
+    started = time.monotonic()
+    out.play(sound._silence(0.3, 8000))
+    assert windows.cut_at is None  # only the look's own silence was ended
+    assert time.monotonic() - started >= 0.85
+
+
+def test_a_late_sound_is_still_cut_at_once():
+    windows = LateWindows(late=0.6)
+    out = sound.WinSound(call=windows)
+    thread = threading.Thread(target=out.play, args=(sound._silence(5.0, 8000),))
+    thread.start()
+    time.sleep(0.2)
+    cut = time.monotonic()
+    out.stop()
+    thread.join(10)
+    assert not thread.is_alive() and time.monotonic() - cut < 2.0
+    assert windows.cut_at is not None and windows.cut_at > 4.0
+
+
+def test_a_sound_that_never_ends_for_windows_is_given_up(monkeypatch):
+    monkeypatch.setattr(sound, "LATE_S", 0.3)
+    windows = LateWindows(late=60.0)
+    started = time.monotonic()
+    sound.WinSound(call=windows).play(sound._silence(0.1, 8000))
+    assert time.monotonic() - started < 5.0
