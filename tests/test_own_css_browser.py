@@ -356,8 +356,9 @@ def test_looking_leaves_the_page_and_its_animations_as_they_were(tmp_path):
         await page.js("""(() => { const e = document.createElement('div'); e.id = 'cover';
             e.style = 'position:fixed;inset:0;z-index:9999'; document.body.append(e);
             window.__pops = 0;
+            const there = new WeakSet(document.querySelectorAll('*'));  // a new card may pop in
             document.addEventListener('animationstart',
-                e => { if (e.animationName === 'yt-pop') __pops++ }, true);
+                e => { if (e.animationName === 'yt-pop' && there.has(e.target)) __pops++ }, true);
             const set = Object.getOwnPropertyDescriptor(StyleSheet.prototype, 'disabled').set;
             window.__looks = 0;
             Object.defineProperty(StyleSheet.prototype, 'disabled', {configurable: true,
