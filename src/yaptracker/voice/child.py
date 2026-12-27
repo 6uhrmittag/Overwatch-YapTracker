@@ -6,8 +6,9 @@ One thread of work, at normal priority (#998): it does nothing between lines, an
 second of one core. Below normal, that second took up to 40 s to get beside a match on an
 8-core PC at 100 %, and the line was read half a minute late. A line that still waits longer
 than LATE_S for a core while it is made is dropped. The process is started only while "Read
-chat aloud" is on, and it ends when the parent says so or goes (its pipe closes, also when the parent is
-killed). Two one-way pipes: lines to say go down one, what happened to them comes up the other.
+chat aloud" is on, and it ends when the parent says so or goes (its pipe closes, also when
+the parent is killed). Two one-way pipes: lines to say go down one, what happened to them
+comes up the other.
 
 Down: ("say", id, text, lang, voice, speed, volume, steps) | ("hush",) | None (end).
 Up:   ("ready", load_s, mb, cpu) | ("broken", reason) once, after the model loaded (or not)
