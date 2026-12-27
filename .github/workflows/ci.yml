@@ -41,17 +41,21 @@ jobs:
   changes:
     # A docs-only PR (only *.md, docs/, issue templates) skips the Windows jobs, and the Linux
     # job runs just the tests that read docs (#493). Pushes to main and promote builds never skip.
+    # installer (#1008): building setup.exe, its install test and Update now's flow take about
+    # 3 of a PR's minutes, and most PRs touch nothing they rely on. They run on a PR that does,
+    # on a PR whose files can't be read, and always on main and in a promote build.
     name: What changed
     runs-on: ubuntu-latest
     outputs:
       code: ${{ steps.files.outputs.code }}
+      installer: ${{ steps.files.outputs.installer }}
     steps:
       - id: files
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           if [ "${{ github.event_name }}" != pull_request ] || [ -n "${{ inputs.version }}" ]; then
-            echo "code=true" >> "$GITHUB_OUTPUT"; exit 0
+            echo "code=true" >> "$GITHUB_OUTPUT"; echo "installer=true" >> "$GITHUB_OUTPUT"; exit 0
           fi
           # renames count with their old name too: code moved into docs/ is still a code change
           files=$(gh api "repos/$GITHUB_REPOSITORY/pulls/${{ github.event.number }}/files" --paginate \
@@ -61,13 +65,24 @@ jobs:
           if [ -z "$files" ] || [ -n "$code" ]; then echo "code=true" >> "$GITHUB_OUTPUT"; else
             echo "code=false" >> "$GITHUB_OUTPUT"; echo "Only docs changed: $(tr '\n' ' ' <<< "$files")"
           fi
+          # What the setup.exe steps run that the steps of every PR don't: the installer script
+          # and the build (packaging/, pins, pyproject.toml), these workflows, the two tools the
+          # steps call, Update now (check, download, its page), and how the app starts, quits and
+          # finds its folders (the setup closes, starts and updates an installed YapTracker).
+          installer=$(grep -E '^(packaging/|\.github/workflows/|pyproject\.toml$|tools/(smoke-test\.ps1|update_flow_check\.py)$|src/yaptracker/(updates|update_download|ui/updates|__main__|app|single_instance|autostart|paths|window_start|_version)\.py$)' <<< "$files" || true)
+          if [ -z "$files" ] || [ -n "$installer" ]; then echo "installer=true" >> "$GITHUB_OUTPUT"; else
+            echo "installer=false" >> "$GITHUB_OUTPUT"; echo "Nothing the setup.exe relies on changed: its three steps are skipped"
+          fi
 
-  test:
-    name: Lint & tests
+  lint:
+    # ruff and mypy once, next to the two test halves (#1008); on a docs-only PR just the tests
+    # that read docs.
+    name: Lint & types
     needs: changes
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - &checkout
+        uses: actions/checkout@v7
         with:
           ref: ${{ inputs.ref }}  # empty outside the promote workflow: the usual commit
       - &python
@@ -78,19 +93,21 @@ jobs:
       # The whole virtualenv is cached (#493): restoring it beats installing from the pip cache.
       # Keyed on the job (two Windows images), the exact Python and the pins; the install step
       # below adds anything pyproject.toml asks for that the cached one doesn't have yet.
+      # Lint shares the tests' one: the same install.
       - &venv-cache
         name: Cached virtualenv
         uses: actions/cache@v6
         with:
           path: .venv
-          key: venv-${{ github.job }}-${{ runner.os }}-py${{ steps.py.outputs.python-version }}-${{ hashFiles('packaging/constraints.txt') }}
+          key: venv-${{ github.job == 'lint' && 'test' || github.job }}-${{ runner.os }}-py${{ steps.py.outputs.python-version }}-${{ hashFiles('packaging/constraints.txt') }}
       - &venv
         name: Use the virtualenv (made on a cache miss)
         shell: bash
         run: |
           [ -d .venv ] || python -m venv .venv
           python -c "import os; d = os.path.abspath('.venv/Scripts' if os.name == 'nt' else '.venv/bin'); open(os.environ['GITHUB_PATH'], 'a').write(d + '\n')"
-      - name: Install (exact versions, #309)
+      - &install-dev
+        name: Install (exact versions, #309)
         # pytest-xdist by name too: a promote build checks out an older commit whose dev extras lack it
         run: python -m pip install -e .[dev] pytest-xdist -c packaging/constraints.txt
       - name: Lint
@@ -100,15 +117,70 @@ jobs:
         # not in a promote build: the tested commit may predate mypy, and its code is checked
         if: needs.changes.outputs.code == 'true' && inputs.version == ''
         run: mypy
-      - name: Tests in parallel, failing under 80 % coverage (#310, #493)
-        if: needs.changes.outputs.code == 'true'
-        run: pytest -n auto --cov=yaptracker --cov-report=term --cov-fail-under=80
-      - name: Coverage per file in the job summary
-        if: always() && needs.changes.outputs.code == 'true'
-        run: coverage report --format=markdown >> "$GITHUB_STEP_SUMMARY"
       - name: Docs only - just the tests that read docs (no real names, export schema)
         if: needs.changes.outputs.code != 'true'
         run: pytest -n auto tests/test_no_real_names.py tests/test_example_export.py tests/test_export_all.py tests/test_export_markdown.py tests/test_changelog.py
+
+  test:
+    # Two halves side by side (#1008): the test files in sorted order, every second one. No list
+    # kept by hand, so a new file is in one of them by itself. Coverage is counted over both, in
+    # the job below.
+    name: Tests, half ${{ matrix.half }} of 2
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false  # a red half still shows what the other one says
+      matrix:
+        half: [1, 2]
+    steps:
+      - *checkout
+      - *python
+      - *venv-cache
+      - *venv
+      - *install-dev
+      - name: This half's test files
+        # every file pytest would collect by its name, from this checkout (a promote build's
+        # commit has its own)
+        run: |
+          find tests -name 'test_*.py' -o -name '*_test.py' | LC_ALL=C sort > all.txt
+          awk -v half=${{ matrix.half }} 'NR % 2 == half % 2' all.txt > half.txt
+          echo "$(wc -l < half.txt) of $(wc -l < all.txt) test files:"
+          cat half.txt
+          [ -s half.txt ]
+      - name: Tests in parallel (#310, #493)
+        run: xargs -a half.txt pytest -n auto --cov=yaptracker --cov-report=
+      - name: Keep this half's coverage data
+        run: mv .coverage .coverage.${{ matrix.half }}
+      - uses: actions/upload-artifact@v7
+        with:
+          name: coverage-${{ matrix.half }}
+          path: .coverage.${{ matrix.half }}
+          include-hidden-files: true  # a dot file: left out otherwise
+          if-no-files-found: error
+          retention-days: 1
+
+  coverage:
+    name: Coverage (80 %, both halves together)
+    needs: [changes, test]
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - *checkout  # the report reads the source files
+      - *python
+      - run: python -m pip install coverage -c packaging/constraints.txt
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: coverage-*
+          merge-multiple: true
+      - name: Both halves there
+        run: ls -la .coverage.1 .coverage.2
+      - run: coverage combine .coverage.1 .coverage.2
+      - name: Failing under 80 % coverage (#310)
+        run: coverage report --fail-under=80
+      - name: Coverage per file in the job summary
+        if: always()
+        run: coverage report --format=markdown >> "$GITHUB_STEP_SUMMARY"
 
   older-windows:
     # Server 2022 is build 20348: no capture-rate setting, like Windows 10 (#216). The capture
@@ -295,7 +367,11 @@ jobs:
       - name: Setup.exe (Inno Setup, #44)
         id: setup
         # A promote build of a commit from before #44 has no installer script: then just the zip.
-        if: hashFiles('packaging/yaptracker.iss') != ''
+        # On a PR only when it touches what the setup relies on (the changes job, #1008); anything
+        # but a clear "false" runs it, and so does every build that isn't a plain PR's.
+        if: >-
+          hashFiles('packaging/yaptracker.iss') != '' &&
+          (github.event_name != 'pull_request' || inputs.version != '' || needs.changes.outputs.installer != 'false')
         run: |
           $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
           if (-not (Test-Path $iscc)) {
@@ -308,6 +384,7 @@ jobs:
           if (-not (Test-Path "dist/$file")) { throw "dist/$file missing" }
           "file=$file" >> $env:GITHUB_OUTPUT
       - name: Setup.exe installs, starts, updates and uninstalls; the data stays (#44)
+        id: install
         if: steps.setup.outcome == 'success'
         timeout-minutes: 8
         run: |
@@ -487,6 +564,7 @@ jobs:
         # tools/update_flow_check.py: the app's own downloader (4 parts, one stall, a reconnect)
         # fetches this build's setup.exe from a local server, then starts it the way Update now
         # does (silent, /RELAUNCH /UPDATE, detached) over an install that says it's older.
+        id: flow
         if: steps.setup.outcome == 'success' && hashFiles('tools/update_flow_check.py') != ''
         timeout-minutes: 8
         env:
@@ -523,6 +601,19 @@ jobs:
           } finally {
             Get-Process YapTracker -ErrorAction SilentlyContinue | Stop-Process -Force
             Remove-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name YapTracker -ErrorAction SilentlyContinue
+          }
+      - name: No pre-release or stable release without a tested setup.exe (#1008)
+        # Only a plain PR may skip the three steps above. On main and in a promote build (its dry
+        # run is a pull_request too) a commit with the installer script must have run them.
+        if: (github.event_name != 'pull_request' || inputs.version != '') && hashFiles('packaging/yaptracker.iss') != ''
+        env:
+          BUILT: ${{ steps.setup.outcome }}
+          INSTALLED: ${{ steps.install.outcome }}
+          UPDATED: ${{ hashFiles('tools/update_flow_check.py') != '' && steps.flow.outcome || 'success' }}
+        run: |
+          "setup.exe built: $env:BUILT, install test: $env:INSTALLED, Update now's flow: $env:UPDATED"
+          if ($env:BUILT -ne 'success' -or $env:INSTALLED -ne 'success' -or $env:UPDATED -ne 'success') {
+            throw 'a setup.exe step did not run, but this build can become a release'
           }
       - name: What weighs most in the app (top 15 into the summary, #773)
         # The download is as big as this: look here before and after a change to the packages.
@@ -569,7 +660,7 @@ jobs:
   release:
     name: Pre-release
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: [test, windows-tests, build]
+    needs: [lint, test, coverage, windows-tests, build]
     runs-on: ubuntu-latest
     permissions:
       contents: write
