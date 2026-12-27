@@ -122,10 +122,11 @@ def _hex(rgb: np.ndarray) -> str:
 
 def ends(finished: Image.Image) -> tuple[str, str]:
     """Its bright parts and its dark parts, one colour each: what text over it has to stand. Only
-    0.5 % of the picture may be brighter (or darker) than this, a spot of about 130 pixels in a
-    2560 window. Per channel, so no mix with a panel comes out brighter either."""
+    0.1 % of the picture may be brighter (or darker) than this, a spot of about 60 pixels in a
+    2560 window: less than a short word. Per channel, so no mix with a panel comes out brighter
+    either."""
     small = np.asarray(finished.resize(CELLS, Image.Resampling.BOX)).reshape(-1, 3)
-    dark, bright = np.percentile(small, (0.5, 99.5), axis=0)
+    dark, bright = np.percentile(small, (0.1, 99.9), axis=0)
     return _hex(bright), _hex(dark)
 
 

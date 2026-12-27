@@ -333,7 +333,7 @@ def test_text_can_be_read_over_every_picture(theme_id, name, opacity):
                 over = themes.luminance(text_colour) > themes.luminance(ground)
                 if got < limit or over != lighter:
                     low.append((where, text_name, spot, round(got, 2)))
-    # a plain picture has no exceptions, noise a few spots: `ends` leaves out 0.5 % of a picture
+    # a plain picture has no exceptions, noise a few spots: `ends` leaves out 0.1 % of a picture
     assert len(low) <= (0.02 * len(spots) * 5 if len(spots) > 1 else 0), low[:5]
 
 
