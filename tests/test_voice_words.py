@@ -28,7 +28,11 @@ CASES = [
     ("u r so good", "en", "you are so good"),
     ("brb 2 min", "en", "be right back 2 min"),
     ("thx :D", "de", "danke"),
-    ("uwu owo ^^", "en", ""),
+    ("^^ :3 xD", "en", ""),
+    ("uwu owo ^^", "en", "oo-woo oh-woh"),  # #1018: Marv wants to hear these
+    ("UwU", "de", "oo-woo"),
+    ("ty u2 <3", "en", "thank you, you too"),
+    ("gg u2", "de", "good game, you too"),
     ("smh", "en", "S M H"),
     ("hmm ok", "en", "hmm ok"),
     ("...", "en", ""),

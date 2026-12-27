@@ -8,7 +8,8 @@ of the line can be said (then it is skipped). What it does:
 - words that are said as letters stay letters: "ff" -> "F F", "dps" -> "D P S".
 - a short word without a vowel that isn't known ("kp" in an English line, "smh") is left out:
   better a word missing than a guess.
-- kaomoji, emoticons, emoji, icon tags, the icon mark and links are not spoken.
+- kaomoji, emoticons, emoji, icon tags, the icon mark and links are not spoken; "UwU" and
+  "OwO" are (#1018).
 - "sooooo" -> "soo", "!!!!!" -> "!", "hahahaha" -> "haha".
 - swearing is read as typed.
 """
@@ -26,7 +27,7 @@ _LINK = re.compile(
 # other word that has nothing to say.
 _EMOTICON = re.compile(
     r"(?<![\w])(?:[:;=][-'^o]?[DPpOo03sSxXcC]|[xX][dD]+|[:;=]-?[()\[\]/\\|*]|<3+|</3|"
-    r"[oO][._][oO]|0_0|[tT][._][tT]|[uUoO][wW][uUoO]|\^[._-]?\^|>[._]<|[-;][._][-;]|:'?[()])(?![\w])"
+    r"[oO][._][oO]|0_0|[tT][._][tT]|\^[._-]?\^|>[._]<|[-;][._][-;]|:'?[()])(?![\w])"
 )
 _SAME_SIGN = re.compile(r"([!?.,~*_-])\1+")
 _MIXED_SIGNS = re.compile(r"(?:[!?]){3,}")
@@ -59,9 +60,14 @@ EN = {
     "gz": "congrats", "grats": "congrats", "dmg": "damage", "supp": "support",
     "supps": "supports", "kk": "okay", "vs": "versus", "lvl": "level", "rly": "really",
     "thnx": "thanks", "tmr": "tomorrow", "tmrw": "tomorrow", "msg": "message",
+    "u2": "you too",
+    # Marv wants to hear these (#1018), though they began as faces: said as they are read out
+    "uwu": "oo-woo", "owo": "oh-woh",
 }  # fmt: skip
 # The English ones every chat uses, whatever its language; the rest only in an English line.
-_EVERYWHERE = "gg ggs ggwp wp gl hf glhf ty tysm thx np pls plz omg idk brb gj nt ns mb sry gz"
+_EVERYWHERE = (
+    "gg ggs ggwp wp gl hf glhf ty tysm thx np pls plz omg idk brb gj nt ns mb sry gz uwu owo u2"
+)
 EVERYWHERE = frozenset(_EVERYWHERE.split())
 DE = {
     "kp": "kein Problem", "ka": "keine Ahnung", "kb": "kein Bock",
