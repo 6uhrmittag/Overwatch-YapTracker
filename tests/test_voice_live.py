@@ -228,7 +228,7 @@ def test_the_name_is_said_when_the_speaker_changes_and_the_language_is_kept(rig)
         ("push now", "en"),
         ("Lena sagt: das ist nicht gut", "de"),
         ("lol", "de"),  # unsure: her last line's language
-        ("Ana says: gg", "en"),
+        ("Ana says: good game", "en"),
     ]
     assert rig.voice.said[0][2] == rig.voice.said[1][2] != rig.voice.said[2][2]  # two voices
 
@@ -253,6 +253,82 @@ def test_everybody_keeps_a_voice_and_a_match_shares_none_while_one_is_free():
     assert alone.voice(5, (2,)) == 2  # its voice was unticked: one of those left
     assert key_of(None, "Ana ") == key_of(None, "ana") != key_of(None, "Lena")
     assert key_of(7, "Ana") == 7
+
+
+def test_the_words_are_made_for_a_voice_and_an_empty_line_is_skipped(rig):
+    rig.line("gg wp ty \u25c7 :)")
+    rig.line("(\u256f\u00b0\u25a1\u00b0)\u256f")  # only a kaomoji: nothing to say
+    rig.wait(2.5)
+    assert rig.texts() == ["good game, well played, thank you"]
+    assert rig.live._counts["nothing to say"] == 0  # its turn comes after the first line
+    rig.voice.finish()
+    rig.wait(0.25)
+    assert rig.texts() == ["good game, well played, thank you"]
+    assert rig.live._counts["nothing to say"] == 1
+
+
+def test_the_translation_is_read_when_there_is_one_and_never_waited_for_long(rig):
+    config.save_read_aloud_translation(True)
+    config.save_translate_chat(True)
+    config.save_translate_auto(True)
+    done = rig.line("hola amigos como estan todos")
+    rig.store.set_translation(done, "hello friends how is everybody", "ES", "EN")
+    rig.wait(2.5)
+    assert rig.voice.said[-1][:2] == ("hello friends how is everybody", "en")
+    rig.voice.finish()
+    rig.line("vamos equipo por favor todos juntos")  # one is on its way, but never comes
+    rig.wait(2.5)
+    assert len(rig.voice.said) == 1  # waited for
+    rig.wait(0.75)
+    assert rig.voice.said[-1][:2] == ("vamos equipo por favor todos juntos", "es")  # 3 s: as typed
+    rig.voice.finish()
+    rig.line("push the cart now please team")  # a language you read: no wait at all
+    rig.wait(2.25)
+    assert rig.texts()[-1] == "push the cart now please team"
+
+
+def test_the_translation_is_ignored_while_the_option_is_off(rig):
+    line = rig.line("hola amigos como estan todos")
+    rig.store.set_translation(line, "hello friends how is everybody", "ES", "EN")
+    rig.wait(2.5)
+    assert rig.voice.said[-1][:2] == ("hola amigos como estan todos", "es")
+
+
+def test_a_voice_picked_on_the_profile_wins(rig):
+    rig.line("first line by ana")
+    rig.wait(2.5)
+    own = rig.voice.said[-1][2]
+    rig.voice.finish()
+    picked = 2 if own != 2 else 4  # not ticked at first: picked is picked
+    rig.store.set_voice(rig.players["Ana"], picked)
+    rig.line("second line by ana")
+    rig.wait(2.5)
+    assert rig.voice.said[-1][2] == picked
+    rig.voice.finish()
+    rig.store.set_voice(rig.players["Ana"], None)
+    rig.line("third line by ana")
+    rig.wait(2.5)
+    assert rig.voice.said[-1][2] in config.read_aloud_voices()
+
+
+def test_a_picked_voice_is_kept_in_the_database_and_follows_a_merge(tmp_path):
+    store = Store.open(tmp_path / "yaptracker.db", tmp_path / "backups")
+    try:
+        ana, noodle, lena = (store.add_player(name, 1.0) for name in ("Ana", "Noodle", "Lena"))
+        assert store.voice_of(ana) is None and store.voice_of(999) is None
+        store.set_voice(noodle, 7)
+        store.set_voice(lena, 2)
+        store.merge_players(noodle, ana)  # the one that goes had a voice, the one that stays none
+        assert store.voice_of(ana) == 7
+        store.merge_players(ana, lena)  # both had one: the one that stays keeps its own
+        assert store.voice_of(lena) == 2
+        store.set_voice(lena, None)
+        assert store.voice_of(lena) is None
+        quiet = store.add_player("Quiet", 1.0)  # no sticker, no notes, no line: but a voice
+        store.set_voice(quiet, 4)
+        assert store.drop_player_if_unused(quiet) is False and store.voice_of(quiet) == 4
+    finally:
+        store.close()
 
 
 # Found by the review of #984 ----------------------------------------------------------------

@@ -10,6 +10,10 @@ or dead voice can't touch capture, reading or storing. What is spoken:
 - a line waits until it has stopped changing for SETTLE_S (the reader still completes it),
   and is read from the store once more when its turn comes: flagged or deleted meanwhile, it
   stays silent. The same words by the same speaker within REPEAT_S are said once.
+- the words are made for a voice first (voice/words.py): shorthand spelled out, no emoji, no
+  links. With "Read the translation" on, a line's translation is spoken instead when it has
+  one; a line that is about to be translated is waited for, TRANSLATION_S at most, and no
+  translation is ever asked for here.
 - at most MAX_QUEUE lines wait for the voice; one that is older than MAX_AGE_S when its turn
   comes is dropped. A line that is late is worse than a line that is missing.
 - Pause and Mute cut the sound at once and forget what was waiting.
@@ -29,6 +33,7 @@ from rapidfuzz import fuzz
 
 from yaptracker import config, glyphs, languages
 from yaptracker.voice.cast import Cast, key_of
+from yaptracker.voice.words import for_voice
 
 log = logging.getLogger(__name__)
 
@@ -36,6 +41,7 @@ POLL_S = 0.25
 SETTLE_S = 2.0  # unchanged this long: the reader is done with the line
 MAX_QUEUE = 3
 MAX_AGE_S = 10.0  # from first seen on screen to its turn
+TRANSLATION_S = 3.0  # how long a line waits for its translation, from when it was stored
 BATCH = 50
 REMEMBER = 5000  # message ids kept: none is taken twice
 LOST_S = 45.0  # no word from the voice about a line for this long: it is given up
@@ -56,7 +62,10 @@ class _Line:
     match_id: int | None
     player_id: int | None
     speaker: str | None
+    arrived: float = 0.0  # when we first saw it in the store (monotonic)
     settled: float = 0.0
+    translation: str | None = None
+    translation_to: str | None = None
 
 
 def language(text: str) -> str | None:
@@ -187,7 +196,7 @@ class LiveVoice:
             else:
                 self._waiting[message.id] = _Line(
                     message.id, message.ts, message.text, self._clock(), message.match_id,
-                    message.player_id, message.speaker_raw,
+                    message.player_id, message.speaker_raw, arrived=self._clock(),
                 )  # fmt: skip
 
     def _look_back(self, store) -> None:
@@ -233,13 +242,25 @@ class LiveVoice:
                     fresh.text, fresh.player_id, fresh.speaker_raw,
                 )  # fmt: skip
                 line.changed = now
-            if now - line.changed >= self._settle_s:
+            line.translation, line.translation_to = fresh.translation, fresh.translation_to
+            if now - line.changed >= self._settle_s and not self._awaits_translation(line, now):
                 del self._waiting[line.id]
                 line.settled = now
                 self._ready.append(line)
                 if len(self._ready) > MAX_QUEUE:  # the chat is faster than the voice
                     self._ready.popleft()
                     self._counts["skipped, chat too fast"] += 1
+
+    def _awaits_translation(self, line: _Line, now: float) -> bool:
+        """The line will most likely get a translation in a moment, and that is what is to be
+        read: worth TRANSLATION_S, not more. Nothing is asked for here: only lines the app
+        translates by itself anyway."""
+        if line.translation or now - line.arrived >= TRANSLATION_S:
+            return False
+        if not (config.read_aloud_translation() and config.translate_chat()
+                and config.translate_auto()):  # fmt: skip
+            return False
+        return languages.skip(line.text, config.read_languages()) is None
 
     def _still_wanted(self, line: _Line, store) -> bool:
         """Its turn has come, seconds after it settled: flagged, deleted or changed meanwhile?
@@ -248,6 +269,7 @@ class LiveVoice:
         if fresh is None or not self._typed_by_others(fresh) or not self._whose(fresh, store):
             return False
         line.text, line.player_id, line.speaker = fresh.text, fresh.player_id, fresh.speaker_raw
+        line.translation, line.translation_to = fresh.translation, fresh.translation_to
         return True
 
     def _repeat(self, key: int, text: str) -> bool:
@@ -280,22 +302,27 @@ class LiveVoice:
             if not self._still_wanted(line, store):
                 self._counts["gone"] += 1
                 continue
-            text = speakable(line.text)
-            if not any(ch.isalnum() for ch in text):  # only an emoji or an icon
-                self._counts["nothing to say"] += 1
-                continue
+            plain = speakable(line.text)
             key = key_of(line.player_id, line.speaker)
-            if self._repeat(key, text):
-                self._counts["repeat"] += 1
-                continue
-            lang = language(text) or self._languages.get(key) or "en"
+            lang = language(plain) or self._languages.get(key) or "en"
             self._languages[key] = lang
             self._languages.move_to_end(key)
             if len(self._languages) > REMEMBER:
                 self._languages.popitem(last=False)
+            said = line.text
+            if config.read_aloud_translation() and line.translation:
+                said, lang = line.translation, (line.translation_to or lang).lower()
+            text = for_voice(said, lang)
+            if not text:  # only a kaomoji, an icon, a link, shorthand nobody knows
+                self._counts["nothing to say"] += 1
+                continue
+            if self._repeat(key, plain):
+                self._counts["repeat"] += 1
+                continue
             if config.read_aloud_names() and key != self._last_speaker and line.speaker:
                 text = SAYS.get(lang, "{name}: {text}").format(name=line.speaker, text=text)
-            voice = self._cast.voice(key, config.read_aloud_voices())
+            picked = store.voice_of(line.player_id) if line.player_id is not None else None
+            voice = self._cast.voice(key, config.read_aloud_voices(), picked)  # on the profile
             job = self._service.say(text, lang, voice)
             if job is None:  # the voice just went away
                 self._counts["no voice"] += 1

@@ -22,6 +22,10 @@ SWITCH_HINT = (
 WHOSE = {"everybody": "Everybody", "known": "People I know and my crew"}
 WHOSE_HINT = "People I know: yappers with a sticker (not Nope) or notes."
 NAMES_HINT = "Says the name first whenever somebody else starts talking."
+TRANSLATION_HINT = (
+    "A line with a translation is read in your language. I wait 3 s for it at most. "
+    "Needs Translate chat."
+)
 SPEEDS = {0.9: "slow", 1.0: "calm", 1.1: "normal", 1.2: "fast", 1.3: "very fast"}
 NOT_ON = "Switch on Read chat aloud and download the voice first"
 LAST_ONE = "One voice has to stay ticked."
@@ -112,6 +116,9 @@ def read_aloud_card() -> None:  # noqa: C901 - a card builder: its handlers need
             switch("Say who is talking", config.read_aloud_names(),
                    lambda on: (config.save_read_aloud_names(on), saved()),
                    hint=NAMES_HINT).mark("voice-names-switch")  # fmt: skip
+            switch("Read the translation", config.read_aloud_translation(),
+                   lambda on: (config.save_read_aloud_translation(on), saved()),
+                   hint=TRANSLATION_HINT).mark("voice-translation-switch")  # fmt: skip
             with ui.element("div").classes("yt-row yt-filters yt-hidden") as have_row:
                 size = ui.label().classes("yt-meta").mark("voice-size")
                 ui.element("div").classes("yt-grow")

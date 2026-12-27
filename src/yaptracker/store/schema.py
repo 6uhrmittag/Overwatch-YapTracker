@@ -192,4 +192,10 @@ V12 = """
 ALTER TABLE chat_messages ADD COLUMN translation_note TEXT;
 """
 
-MIGRATIONS = [V1, V2, V3, V4, V5, V6, V7, V8, V9, V10, V11, V12]
+# Read chat aloud (#982): the voice (0-9) you picked for a yapper on their profile; NULL: one
+# of the ticked voices by itself, from their id.
+V13 = """
+ALTER TABLE players ADD COLUMN voice INTEGER CHECK (voice BETWEEN 0 AND 9);
+"""
+
+MIGRATIONS = [V1, V2, V3, V4, V5, V6, V7, V8, V9, V10, V11, V12, V13]

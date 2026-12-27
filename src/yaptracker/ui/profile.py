@@ -6,7 +6,7 @@ from collections.abc import Callable
 
 from nicegui import ui
 
-from yaptracker import days, hero_switches, runtime
+from yaptracker import config, days, hero_switches, runtime
 from yaptracker.glyphs import shown
 from yaptracker.ui import backlog, icons
 from yaptracker.ui.components import (
@@ -114,6 +114,8 @@ def profile(player_id: int, on_back: Callable[[], None]) -> None:
             ui.label("Saves by itself. Shows up on their card when they're back.").classes(
                 "yt-hint"
             )
+            if config.read_aloud():  # their voice for Read chat aloud (#982)
+                voice_row(store, player_id)
             ui.label("Matches together").classes("yt-h2")
             _together(player_id, hero_switches.played(switches))
         with ui.element("aside").classes("yt-card yt-profile-yaps"):
@@ -160,6 +162,53 @@ def profile(player_id: int, on_back: Callable[[], None]) -> None:
 
     notes.on_value_change(save_notes)
     render_verdicts(player.verdict)
+
+
+def voice_row(store, player_id: int) -> None:
+    """Which voice reads this yapper (#982): it picks itself, or the one you choose here."""
+    from yaptracker.voice.engine import VOICES
+
+    with ui.element("div").classes("yt-row"):
+        ui.label("Voice").classes("yt-h2")
+        saved = ui.element("span").classes("yt-hidden")
+        with saved:
+            saved_chip()
+    with ui.element("div").classes("yt-row yt-filters"):
+        choices = ui.element("div").classes("yt-seg yt-seg--wrap").mark("player-voice")
+        try_it = button("Try it", lambda: listen(), "quiet").mark("player-voice-try")
+    ui.label(
+        "For Read chat aloud. Picks itself: one of your ticked voices, always the same one."
+    ).classes("yt-hint")
+
+    def listen() -> None:
+        voice = store.voice_of(player_id)
+        if runtime.read_aloud is not None and voice is not None:
+            runtime.read_aloud.try_it(voice)
+
+    def choose(voice: int | None) -> None:
+        store.set_voice(player_id, voice)
+        saved.classes(remove="yt-hidden")
+        show()
+
+    def show() -> None:
+        choices.clear()
+        chosen = store.voice_of(player_id)
+        running = runtime.read_aloud is not None and runtime.read_aloud.running
+        if chosen is None or not running:
+            try_it.props('disabled title="Pick a voice first, with Read chat aloud on"')
+        else:
+            try_it.props(remove="disabled title")
+        with choices:
+            for voice in (None, *range(VOICES)):
+                item = ui.element("button").classes("yt-seg-item").props('type="button"')
+                item.mark("player-voice-auto" if voice is None else f"player-voice-{voice + 1}")
+                if voice == chosen:
+                    item.classes(add="is-active").props('aria-pressed="true"')
+                with item:
+                    ui.label("Picks itself" if voice is None else str(voice + 1))
+                item.on("click", lambda voice=voice: choose(voice))
+
+    show()
 
 
 def _merge_dialog(player_id: int, name: str) -> None:

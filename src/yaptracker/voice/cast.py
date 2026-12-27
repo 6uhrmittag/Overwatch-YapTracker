@@ -27,7 +27,12 @@ class Cast:
     def __init__(self) -> None:
         self._given: dict[int, int] = {}
 
-    def voice(self, key: int, ticked: tuple[int, ...]) -> int:
+    def voice(self, key: int, ticked: tuple[int, ...], picked: int | None = None) -> int:
+        """`picked`: the voice chosen for this yapper on their profile. It always wins, ticked
+        or not, and the others in the match keep away from it while they can."""
+        if picked is not None:
+            self._given[key] = picked
+            return picked
         given = self._given.get(key)
         if given in ticked:
             return given
