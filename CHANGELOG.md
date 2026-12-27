@@ -4,6 +4,10 @@ What changed in YapTracker, newest first, in plain words. Every merge is a pre-r
 
 ## v1.4: on the way to v1.4.0
 
+### 2026-12-27 · Read chat aloud, step 4: measured (#986)
+- Lines in a row are read with a shorter gap: the voice gets the next line ready while one still sounds.
+- Behind the scenes: the log says what the voice costs (CPU per line, memory), and `tools/voice_cost.py` measures it.
+
 ### 2026-12-27 · Read chat aloud, step 3: sounds like people (#985)
 - The voice reads chat the way you would say it: "gg wp ty" becomes "good game, well played, thank you", German shorthand like "kp" or "vllt" too. Emoji, kaomoji, icons and links are left out.
 - New option **Read the translation**: a line with a translation is read in your language.
