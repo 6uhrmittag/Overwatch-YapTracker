@@ -4,6 +4,9 @@ What changed in YapTracker, newest first, in plain words. Every merge is a pre-r
 
 ## v1.4: on the way to v1.4.0
 
+### 2026-12-27 · Read chat aloud: the log says why a line was not spoken (#1022)
+- Behind the scenes: when Read chat aloud leaves a chat line out, the log now says why (without the line's words).
+
 ### 2026-12-27 · Read chat aloud: "UwU" and "u2" are spoken (#1018)
 - Read chat aloud: "UwU" and "OwO" are now spoken, and "u2" is read as "you too".
 
