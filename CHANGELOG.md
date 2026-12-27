@@ -4,6 +4,10 @@ What changed in YapTracker, newest first, in plain words. Every merge is a pre-r
 
 ## v1.4: on the way to v1.4.0
 
+### 2026-12-27 · Star map opens as a big sky (#1015)
+- Silly Lab, Star map: click the sky in its tile and it opens big.
+- In the big sky, every map you played is a button: click one and its stars join into its picture.
+
 ### 2026-12-27 · Themes: your own CSS (#981)
 - Settings → Experimental → My own CSS: loads your own `custom.css` after the theme, and again when you save it. Off by default, only for your own PC.
 - It asks "Keep this look?". No answer in 15 seconds switches it off, also when your CSS hides the question.
