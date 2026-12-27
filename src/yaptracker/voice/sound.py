@@ -21,6 +21,7 @@ class Player(Protocol):
 SND_ASYNC, SND_NODEFAULT, SND_MEMORY, SND_NOSTOP = 0x1, 0x2, 0x4, 0x10
 LATE_S = 3.0  # Windows may start a sound this late; past it the sound counts as over
 LOOK_S = 0.05  # how often to ask Windows whether it still sounds
+TAIL_S = 0.1
 
 
 def _length(sound: bytes) -> float:
@@ -62,8 +63,12 @@ class WinSound:
                 raise OSError("Windows didn't play the sound (no sound output?)")
             self._cut.wait(_length(sound))
             late = time.monotonic() + LATE_S
+            # Windows refuses the look from the moment the sound was asked for, also before
+            # its first sample (measured: looked at every 20 ms from the call on, never
+            # accepted before the end), so a short line that starts late is waited for too.
             while not self._cut.is_set() and self.busy() and time.monotonic() < late:
                 self._cut.wait(LOOK_S)
+            self._cut.wait(TAIL_S)  # the sound card may still hold the last bit
         finally:
             self._play(None, None, 0)  # over or cut: Windows lets go of the bytes
             self._held = None
