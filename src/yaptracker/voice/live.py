@@ -158,6 +158,7 @@ class LiveVoice:
             self._was_paused = paused
             if self._service.generation != self._generation:  # its process was started anew
                 self._generation, self._job = self._service.generation, None
+                self._sounding = None  # the new process counts its lines from 1 again
             self._take_new(store, quiet=paused or self.muted)
             self._settle(store)
             self._next(store)

@@ -233,9 +233,14 @@ def test_a_line_is_made_and_played_in_another_process(child, heard):
 def test_hush_cuts_the_line_at_once_and_forgets_the_ones_waiting(child, heard):
     long, next_one, third = say(child, "long"), say(child, "gg"), say(child, "gg")
     wait_for(lambda: "playing" in heard.kinds(long), "the long line sounds")
+    # Since #986 the second line is made meanwhile and waits finished, the third behind it.
+    # The moment only makes that state likely; the test holds in either order.
+    time.sleep(0.5)
     started = time.monotonic()
     child.hush()
     wait_for(lambda: "skipped" in heard.kinds(third), "the waiting lines are dropped")
+    wait_for(lambda: "done" in heard.kinds(long), "the cut line's end is told")
+    assert [e[0] for e in heard.events if e[0] == "playing"] == ["playing"]  # only the long one
     assert time.monotonic() - started < 20  # not the 30 s the line lasts
     assert ("done", long, False) in [e[:3] for e in heard.events]
     assert heard.kinds(next_one) == ["skipped"] and "playing" not in heard.kinds(third)
