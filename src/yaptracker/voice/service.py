@@ -12,7 +12,7 @@ from pathlib import Path
 
 from yaptracker import config
 from yaptracker.voice.child import VoiceChild
-from yaptracker.voice.engine import STEPS, VOICES
+from yaptracker.voice.engine import VOICES
 from yaptracker.voice.model import VoiceModel
 
 log = logging.getLogger(__name__)
@@ -41,6 +41,7 @@ class ReadAloud:
         self._restarted = False
         self._past_cpu_s = 0.0
         self._said: dict[int, tuple[str, int, int]] = {}  # id -> (lang, voice, chars), for the log
+        self._peak_mb = 0.0
         self.generation = 0  # goes up when a process ends: its line numbers mean nothing now
         self.ready = False  # the model is loaded in the process: a line sounds within a second
         self.problem: str | None = None  # shown in Settings until the switch is flipped again
@@ -78,7 +79,7 @@ class ReadAloud:
         if child is None:
             return None
         job = child.say(text, lang.lower(), voice % VOICES, config.read_aloud_speed(),
-                        config.read_aloud_volume() / 100, STEPS)  # fmt: skip
+                        config.read_aloud_volume() / 100, config.read_aloud_steps())  # fmt: skip
         if job is not None:
             self._said[job] = (lang.lower(), voice, len(text))
         return job
@@ -133,7 +134,9 @@ class ReadAloud:
         if child is not None:
             self._past_cpu_s += child.cpu_s
             child.stop()
-            log.info("voice: its process is ended")
+            log.info("voice: its process is ended (%.0f MB at most, %.1f s CPU in all)",
+                     self._peak_mb, self.cpu_s)  # fmt: skip
+            self._peak_mb = 0.0
 
     def _give_up(self, why: str) -> None:
         self.problem = why
@@ -158,7 +161,8 @@ class ReadAloud:
             return
         if kind == "ready":
             self.ready = True
-            log.info("voice: ready, the model loaded in %.1f s", details[0])
+            self._peak_mb = max(self._peak_mb, details[1])
+            log.info("voice: ready, the model loaded in %.1f s, %.0f MB", details[0], details[1])
         elif kind == "broken":
             log.warning("voice: the model can't be loaded (%s): Read chat aloud goes off",
                         details[0])  # fmt: skip
@@ -177,6 +181,7 @@ class ReadAloud:
                 log.warning("voice: line %d not spoken (%s)", details[0], details[1])
             self._said.pop(details[0], None)
         elif kind == "done":
+            self._peak_mb = max(self._peak_mb, details[2])
             self._said.pop(details[0], None)
         for listener in list(self.listeners):
             listener(kind, *details)

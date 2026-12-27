@@ -33,7 +33,7 @@ class FakeVoice:
         """The line the voice has now sounds and ends."""
         job = len(self.said)
         self.tell("playing", job, 0.0, 0.9, 0.8, 2.0)
-        self.tell("done", job, True, 1.0)
+        self.tell("done", job, True, 300.0, 1.0)
 
 
 class Rig:
@@ -163,7 +163,7 @@ def test_mute_and_pause_cut_the_sound_and_forget_what_waited(rig):
     assert rig.texts() == ["first line here"] and rig.voice.hushed == 0
     assert rig.live.mute() is True
     assert rig.voice.hushed == 1 and not rig.live._ready
-    rig.voice.tell("done", 1, False, 1.0)  # the cut line's end
+    rig.voice.tell("done", 1, False, 300.0, 1.0)  # the cut line's end
     rig.line("typed while muted")
     rig.wait(5)
     assert rig.texts() == ["first line here"]
@@ -329,6 +329,47 @@ def test_a_picked_voice_is_kept_in_the_database_and_follows_a_merge(tmp_path):
         assert store.drop_player_if_unused(quiet) is False and store.voice_of(quiet) == 4
     finally:
         store.close()
+
+
+def test_the_next_line_goes_to_the_voice_shortly_before_this_one_ends(rig):
+    """#986: it is made meanwhile, but not sooner: until then it can still be flagged, get too
+    old or be put right (the review's finding)."""
+    rig.line("a long line that sounds for six seconds")
+    rig.wait(2.5)
+    rig.voice.tell("playing", 1, 0.0, 1.8, 1.8, 6.0)
+    flagged = rig.line("I like apples", who="Lena")
+    rig.line("I like bananas", who="Lena")
+    rig.wait(2.5)
+    assert len(rig.voice.said) == 1  # both settled, 3.5 s of sound left: not yet
+    rig.store.set_flag(flagged, "manual")
+    rig.wait(1.25)  # 2.25 s left
+    assert rig.texts() == ["a long line that sounds for six seconds", "I like bananas"]
+    rig.wait(5)
+    assert len(rig.voice.said) == 2  # one at a time: bananas hasn't begun to sound
+    rig.voice.tell("done", 1, True, 300.0, 1.0)
+
+
+def test_a_line_whose_sound_failed_is_not_counted_as_spoken(rig):
+    rig.line("the sound device goes away")
+    rig.wait(2.5)
+    rig.voice.tell("playing", 1, 0.0, 1.8, 1.8, 1.0)
+    rig.line("I like apples", who="Lena")
+    rig.wait(2.5)  # the next line is with the voice by now
+    rig.voice.tell("skipped", 1, "no sound: OSError: gone")
+    assert rig.live._counts["spoken"] == 0 and rig.live._counts["cut"] == 1
+
+
+def test_the_hidden_steps_setting_takes_only_what_was_measured():
+    import json
+
+    from yaptracker import paths
+
+    assert config.read_aloud_steps() == 8
+    for saved, steps in ((6, 6), (4, 4), (5, 8), ("6", 8), (True, 8)):
+        paths.config_file().parent.mkdir(parents=True, exist_ok=True)
+        paths.config_file().write_text(json.dumps({"read_aloud_steps": saved}))
+        config.forget()
+        assert config.read_aloud_steps() == steps
 
 
 # Found by the review of #984 ----------------------------------------------------------------

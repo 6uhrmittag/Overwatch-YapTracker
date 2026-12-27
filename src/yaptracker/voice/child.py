@@ -7,10 +7,10 @@ is on, and it ends when the parent says so or goes (its pipe closes, also when t
 killed). Two one-way pipes: lines to say go down one, what happened to them comes up the other.
 
 Down: ("say", id, text, lang, voice, speed, volume, steps) | ("hush",) | None (end).
-Up:   ("ready", load_s, cpu) | ("broken", reason) once, after the model loaded (or didn't)
+Up:   ("ready", load_s, mb, cpu) | ("broken", reason) once, after the model loaded (or not)
       ("playing", id, wait_s, make_s, cpu_s, sound_s)   the line starts to sound now
-      ("done", id, whole, cpu)                    it ended; whole=False: cut by a hush
-`cpu`: the process's CPU seconds so far, for the app's "whole app" numbers.
+      ("done", id, whole, mb, cpu)                it ended; whole=False: cut by a hush
+`cpu`: the process's CPU seconds so far, for the app's "whole app" numbers; `mb`: its memory.
       ("skipped", id, why)                        never sounded: hushed first, or nothing to say
 """
 
@@ -19,6 +19,7 @@ import logging
 import multiprocessing
 import os
 import queue
+import sys
 import threading
 import time
 from collections.abc import Callable
@@ -45,27 +46,62 @@ def real_player():
     return sound.player()
 
 
+def memory_mb() -> float:
+    """This process's memory right now (Windows: its working set), for the log (#986)."""
+    try:
+        if sys.platform == "win32":
+            import ctypes
+            from ctypes import wintypes
+
+            class Counters(ctypes.Structure):
+                _fields_ = [("cb", wintypes.DWORD), ("faults", wintypes.DWORD)] + [
+                    (name, ctypes.c_size_t) for name in (
+                        "peak", "now", "paged_peak", "paged", "nonpaged_peak", "nonpaged",
+                        "pagefile", "pagefile_peak")]  # fmt: skip
+
+            counters = Counters()
+            counters.cb = ctypes.sizeof(counters)
+            kernel32 = ctypes.WinDLL("kernel32")
+            kernel32.GetCurrentProcess.restype = wintypes.HANDLE
+            psapi = ctypes.WinDLL("psapi")
+            psapi.GetProcessMemoryInfo.argtypes = (wintypes.HANDLE, ctypes.c_void_p,
+                                                   wintypes.DWORD)  # fmt: skip
+            psapi.GetProcessMemoryInfo(kernel32.GetCurrentProcess(), ctypes.byref(counters),
+                                       counters.cb)  # fmt: skip
+            return counters.now / 1e6
+        with open("/proc/self/statm", encoding="ascii") as file:
+            return int(file.read().split()[1]) * os.sysconf("SC_PAGE_SIZE") / 1e6
+    except Exception:  # a number for the log, never in the voice's way
+        return 0.0
+
+
 class _Server:
-    """The child's side. The main thread only reads the pipe, so a hush is heard at once; one
-    worker makes the sound and plays it, a line at a time."""
+    """The child's side. The main thread only reads the pipe, so a hush is heard at once. One
+    thread makes the sound of a line, another plays it: the next line is made while this one
+    still sounds (#986: making takes about as long as a short line lasts, and lines in a burst
+    waited behind both). Never more than one finished line waits to be played."""
 
     def __init__(self, down, up, folder: Path, make_engine, make_player) -> None:
         self._down, self._up, self._folder = down, up, folder
         self._make_engine, self._player = make_engine, make_player()
         self._jobs: queue.Queue = queue.Queue()
+        self._sounds: queue.Queue = queue.Queue(maxsize=1)
         self._lock = threading.Lock()
+        self._sending = threading.Lock()  # two threads answer over one pipe
         self._round = 0  # goes up with every hush: lines of an older round stay silent
         self._sounding: int | None = None  # the round of the line that plays right now
 
     def _send(self, *message) -> bool:
         try:
-            self._up.send(message)
+            with self._sending:
+                self._up.send(message)
             return True
         except (BrokenPipeError, OSError, ValueError):
             return False
 
     def serve(self) -> None:
-        threading.Thread(target=self._work, name="voice", daemon=True).start()
+        threading.Thread(target=self._make, name="voice", daemon=True).start()
+        threading.Thread(target=self._play, name="voice sound", daemon=True).start()
         while True:
             try:
                 request = self._down.recv()
@@ -92,7 +128,7 @@ class _Server:
                 self._player.stop()
             time.sleep(0.02)
 
-    def _work(self) -> None:
+    def _make(self) -> None:
         from yaptracker.voice.engine import wav
 
         started = time.monotonic()
@@ -102,13 +138,13 @@ class _Server:
         except Exception as error:  # a model file is missing or broken: said in Settings
             self._send("broken", f"{type(error).__name__}: {error}")
             return
-        self._send("ready", time.monotonic() - started, time.process_time())
+        self._send("ready", time.monotonic() - started, memory_mb(), time.process_time())
         while True:
             round_, asked, job, text, lang, voice, speed, volume, steps = self._jobs.get()
             if round_ != self._round:
                 self._send("skipped", job, "hushed")
                 continue
-            wall, cpu = time.monotonic(), time.process_time()
+            wall, cpu = time.monotonic(), time.thread_time()
             try:
                 audio = engine.say(text, lang, voice, speed, steps)
                 sound = wav(audio, engine.rate, volume) if len(audio) else b""
@@ -118,6 +154,13 @@ class _Server:
             if not sound:
                 self._send("skipped", job, "nothing to say")
                 continue
+            made = (wall - asked, time.monotonic() - wall, time.thread_time() - cpu,
+                    len(audio) / engine.rate)  # fmt: skip
+            self._sounds.put((round_, job, sound, made))  # waits while one is waiting already
+
+    def _play(self) -> None:
+        while True:
+            round_, job, sound, made = self._sounds.get()
             with self._lock:
                 wanted = round_ == self._round
                 if wanted:
@@ -125,15 +168,13 @@ class _Server:
             if not wanted:
                 self._send("skipped", job, "hushed")
                 continue
-            now = time.monotonic()
-            self._send("playing", job, wall - asked, now - wall, time.process_time() - cpu,
-                       len(audio) / engine.rate)  # fmt: skip
+            self._send("playing", job, *made)
             try:
                 self._player.play(sound)
             except Exception as error:  # no sound device: the line is lost, the voice lives
                 self._send("skipped", job, f"no sound: {type(error).__name__}: {error}")
             else:
-                self._send("done", job, round_ == self._round, time.process_time())
+                self._send("done", job, round_ == self._round, memory_mb(), time.process_time())
             finally:
                 with self._lock:
                     self._sounding = None
