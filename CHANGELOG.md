@@ -4,6 +4,11 @@ What changed in YapTracker, newest first, in plain words. Every merge is a pre-r
 
 ## v1.4: on the way to v1.4.0
 
+### 2026-12-27 · Themes: pick a look, import and export (#981)
+- Settings has a Theme card: YapTracker, The Void (by @VoidCrowned) and Daylight, a light one. One click changes the look at once.
+- Bring in a theme: a `.yaptheme` file, a Spicetify `color.ini`, or the text from The Void's settings. Export yours to share it.
+- Your own chat colours stay when you change the theme. Yap snaps, clips and YAPPED look the same as before.
+
 ### 2026-12-27 · Read chat aloud: the buttons stand beside their voice (#996)
 - In Settings → Read chat aloud, "Try it" and "Use it" stand right next to the voice they belong to.
 
