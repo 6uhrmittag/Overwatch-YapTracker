@@ -85,8 +85,8 @@ def rig(tmp_path):
 
 def test_a_new_typed_line_is_spoken_once_it_stopped_changing(rig):
     rig.line("hello there team")
-    rig.wait(1.75)
-    assert rig.voice.said == []  # still within the 2 s
+    rig.wait(0.25)
+    assert rig.voice.said == []  # the short wait (SETTLE_S)
     rig.wait(0.5)
     assert rig.texts() == ["hello there team"]
     rig.voice.finish()
@@ -96,11 +96,11 @@ def test_a_new_typed_line_is_spoken_once_it_stopped_changing(rig):
 
 def test_a_line_the_reader_still_completes_waits_for_its_last_reading(rig):
     message = rig.line("hello th")
-    rig.wait(1.5)
+    rig.wait(0.25)
     rig.store.update_message(message, channel="match", text="hello there", speaker_raw="Ana",
                              player_id=rig.players["Ana"])  # fmt: skip
-    rig.wait(1.75)
-    assert rig.voice.said == []  # the 2 s start again with the change
+    rig.wait(0.25)
+    assert rig.voice.said == []  # the wait starts again with the change
     rig.wait(0.5)
     assert rig.texts() == ["hello there"]
 
@@ -113,7 +113,7 @@ def test_what_is_never_spoken(rig):
     flagged_later = rig.line("spicy in a second")
     deleted = rig.line("gone in a second")
     rig.line("from the after-match tidy-up", ago=MAX_AGE_S + 60)  # read late, old time
-    rig.wait(1)
+    rig.wait(0.25)
     rig.store.set_flag(flagged_later, "manual")
     rig.store.delete_message(deleted, rig.t)
     rig.wait(10)
@@ -498,13 +498,13 @@ def test_a_line_the_voice_dropped_as_too_late_is_counted_so(rig):
 
 
 def test_the_log_says_where_the_wait_before_a_line_went(rig, caplog):
-    """#1000: stored late by the reader, or still changing? Needed to tune the 2 s."""
+    """#1000: stored late by the reader, or still changing? Needed to tune the wait."""
     line = rig.line("can we group", ago=1.5)  # on screen 1.5 s before the reader stored it
-    rig.wait(1)
+    rig.wait(0.25)
     rig.store.update_message(line, text="can we group up", speaker_raw="Ana", channel="match",
                              player_id=rig.players["Ana"])  # fmt: skip
     rig.wait(2.5)
     with caplog.at_level("INFO", logger="yaptracker.voice.live"):
         rig.voice.finish()
     said = next(r.getMessage() for r in caplog.records if "sounds" in r.getMessage())
-    assert "stored after 1.8 s, changed 1 times, the last 1.0 s later" in said
+    assert "stored after 1.8 s, changed 1 times, the last 0.2 s later" in said
