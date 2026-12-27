@@ -423,6 +423,19 @@ def save_theme(theme_id: str, path: Path | None = None) -> None:
     _save(path, data)
 
 
+def own_css(path: Path | None = None) -> dict:
+    """The switch "My own CSS" (#981), see own_css.py: on, kept with what, why it went off."""
+    saved = _load(path or paths.config_file()).get("own_css", {})
+    return saved if isinstance(saved, dict) else {}
+
+
+def save_own_css(state: dict, path: Path | None = None) -> None:
+    path = path or paths.config_file()
+    data = _load(path)
+    data["own_css"] = state
+    _save(path, data)
+
+
 def identity(path: Path | None = None) -> Identity:
     saved = _load(path or paths.config_file())
     return Identity(me=tuple(saved.get("my_names", [])), crew=tuple(saved.get("crew", [])))

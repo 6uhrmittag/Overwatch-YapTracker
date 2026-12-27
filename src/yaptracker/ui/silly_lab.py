@@ -10,6 +10,7 @@ from nicegui import ui
 
 from yaptracker import config, days
 from yaptracker.silly import Feature, Tick, _ai, _lab, features
+from yaptracker.ui import own_css
 from yaptracker.ui.components import button, switch
 
 log = logging.getLogger(__name__)
@@ -155,25 +156,32 @@ def page(feature: Feature) -> None:
 
 
 def experimental_card() -> None:
-    """Settings → Experimental: one switch per feature, each with its own hint. No features in
-    this build: no card."""
-    if not features():
-        return
+    """Settings → Experimental: one switch per feature, each with its own hint, and "My own CSS"
+    (#981), which is no feature of the lab."""
     with ui.element("section").classes("yt-card").mark("experimental"):
         with ui.element("div").classes("yt-card-head"):
             ui.label("Experimental").classes("yt-h2")
             ui.element("div").classes("yt-grow")
-            button("All off", lambda: change(_lab.all_off), "quiet").mark("silly-all-off")
-            button("Surprise me", lambda: change(surprise)).mark("silly-surprise")
+            if features():
+                button("All off", lambda: change(all_off), "quiet").mark("silly-all-off")
+                button("Surprise me", lambda: change(surprise)).mark("silly-surprise")
         with ui.element("div").classes("yt-card-body"):
-            ui.label(
-                "Small silly things for the right side of Live. They are all off at first. "
-                "Surprise me switches on 3 of them."
-            ).classes("yt-hint")
+            if features():
+                ui.label(
+                    "Small silly things for the right side of Live. They are all off at first. "
+                    "Surprise me switches on 3 of them."
+                ).classes("yt-hint")
             evening = ui.element("div")
             rows = ui.element("div").classes("yt-lab-switches")
+            own_css.own_css_row()
+
+    def all_off() -> None:
+        _lab.all_off()
+        own_css.switch_off()  # it's one of the switches here
 
     def draw() -> None:
+        if not features():  # none in this build
+            return
         evening.clear()
         with evening:
             switch("Surprise me every evening", config.silly_evening()[0], _lab.switch_evening,

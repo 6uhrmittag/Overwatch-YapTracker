@@ -543,6 +543,9 @@ html, body { background: var(--yt-night); }
   .yt-theory-name { font-size: 16px; font-weight: 800; color: var(--yt-text); }
   .yt-undo { position: fixed; left: 0; right: 0; margin: 0 auto; width: fit-content; bottom: 24px; z-index: 6000; display: flex; align-items: center; gap: 12px; padding: 8px 10px 8px 14px; border-radius: var(--yt-radius-tile); background: var(--yt-panel-raised); border: 1px solid var(--yt-line-strong); box-shadow: 0 6px 0 var(--yt-shadow-soft); animation: yt-pop .3s ease-out; }
   .yt-undo-text { font-weight: 700; }
+  .yt-keep { position: fixed; left: 0; right: 0; margin: 0 auto; width: fit-content; max-width: calc(100vw - 48px); box-sizing: border-box; top: 24px; z-index: 6000; display: flex; align-items: center; gap: 14px; padding: 12px 14px 14px 18px; border-radius: var(--yt-radius-tile); background: var(--yt-panel-raised); border: 1px solid var(--yt-line-strong); box-shadow: 0 6px 0 var(--yt-shadow-soft); animation: yt-pop .3s ease-out; }
+  .yt-own-css-more { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+  .yt-own-css-more:empty { display: none; }
   /* The Antidote (#747): "Anyway…" after a Nope opens one remembered line in the Saved bar */
   .yt-undo.is-open { flex-wrap: wrap; width: min(560px, calc(100vw - 48px)); box-sizing: border-box; padding: 10px 12px 12px 16px; }
   .yt-undo.is-open .yt-undo-text { flex: 1; min-width: 0; }

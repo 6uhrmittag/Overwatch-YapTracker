@@ -37,6 +37,11 @@ def build_parser() -> argparse.ArgumentParser:
         choices=["on", "off"],
         help="answer to the setup's first-install question 'Start with Windows?'",
     )
+    parser.add_argument(
+        "--no-css",
+        action="store_true",
+        help="switch 'My own CSS' off, for a window you can't use any more",
+    )
     return parser
 
 
@@ -81,6 +86,8 @@ def main(argv: list[str] | None = None) -> None:
             # Asked first (#878): it may have no window, or a hung one that the bringing to
             # the front then waits for.
             asked = single_instance.ask_for_window()
+            if args.no_css:  # first, so the window that comes to the front can be used
+                single_instance.ask_for_window(single_instance.NO_CSS)
             front = single_instance.bring_running_to_front()
             logging.getLogger(__name__).info(
                 "second start: YapTracker already runs; its window %s, %s",
@@ -96,6 +103,7 @@ def main(argv: list[str] | None = None) -> None:
         smoke_test=args.smoke_test,
         background=args.background,
         autostart=None if args.autostart is None else args.autostart == "on",
+        no_css=args.no_css,
     )
 
 
