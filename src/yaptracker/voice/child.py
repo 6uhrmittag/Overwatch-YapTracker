@@ -2,16 +2,21 @@
 of speech takes about a second of one core, and that must never sit in the process that
 captures, reads and stores chat. It also plays the sound, so stopping it is one message away.
 
-Below normal priority, one thread of work. The process is started only while "Read chat aloud"
-is on, and it ends when the parent says so or goes (its pipe closes, also when the parent is
-killed). Two one-way pipes: lines to say go down one, what happened to them comes up the other.
+One thread of work, at normal priority (#998): it does nothing between lines, and a line is a
+second of one core. Below normal, that second took up to 40 s to get beside a match on an
+8-core PC at 100 %, and the line was read half a minute late. A line that still waits longer
+than LATE_S for a core while it is made is dropped. The process is started only while "Read
+chat aloud" is on, and it ends when the parent says so or goes (its pipe closes, also when
+the parent is killed). Two one-way pipes: lines to say go down one, what happened to them
+comes up the other.
 
 Down: ("say", id, text, lang, voice, speed, volume, steps) | ("hush",) | None (end).
 Up:   ("ready", load_s, mb, cpu) | ("broken", reason) once, after the model loaded (or not)
       ("playing", id, wait_s, make_s, cpu_s, sound_s)   the line starts to sound now
       ("done", id, whole, mb, cpu)                it ended; whole=False: cut by a hush
 `cpu`: the process's CPU seconds so far, for the app's "whole app" numbers; `mb`: its memory.
-      ("skipped", id, why)                        never sounded: hushed first, or nothing to say
+      ("skipped", id, why)                        never sounded: hushed first, nothing to say,
+                                                  or "too late" (making it took too long)
 """
 
 import contextlib
@@ -28,6 +33,8 @@ from pathlib import Path
 from yaptracker import priority
 
 log = logging.getLogger(__name__)
+
+LATE_S = 8.0  # a line that waited this long for a core while it was made is dropped
 # Set while the child starts: in the exe it is the exe started again, and logs.setup() must
 # tell it from the window's process (which owns window.log).
 CHILD_ENV = "YAPTRACKER_VOICE_CHILD"
@@ -81,8 +88,10 @@ class _Server:
     still sounds (#986: making takes about as long as a short line lasts, and lines in a burst
     waited behind both). Never more than one finished line waits to be played."""
 
-    def __init__(self, down, up, folder: Path, make_engine, make_player) -> None:
+    def __init__(self, down, up, folder: Path, make_engine, make_player,
+                 late_s: float = 0.0) -> None:  # fmt: skip
         self._down, self._up, self._folder = down, up, folder
+        self._late_s = late_s or LATE_S
         self._make_engine, self._player = make_engine, make_player()
         self._jobs: queue.Queue = queue.Queue()
         self._sounds: queue.Queue = queue.Queue(maxsize=1)
@@ -154,8 +163,16 @@ class _Server:
             if not sound:
                 self._send("skipped", job, "nothing to say")
                 continue
-            made = (wall - asked, time.monotonic() - wall, time.thread_time() - cpu,
-                    len(audio) / engine.rate)  # fmt: skip
+            if round_ != self._round:
+                self._send("skipped", job, "hushed")
+                continue
+            took, worked = time.monotonic() - wall, time.thread_time() - cpu
+            # Only the time it waited for a core counts (#998): a long line on a slow PC takes
+            # long to make and is still wanted; one that stood in line for 8 s is not.
+            if took - worked > self._late_s:
+                self._send("skipped", job, "too late")
+                continue
+            made = (wall - asked, took, worked, len(audio) / engine.rate)
             self._sounds.put((round_, job, sound, made))  # waits while one is waiting already
 
     def _play(self) -> None:
@@ -180,12 +197,11 @@ class _Server:
                     self._sounding = None
 
 
-def _main(down, up, folder, make_engine, make_player) -> None:
+def _main(down, up, folder, make_engine, make_player, late_s: float = 0.0) -> None:
     """The child's whole life."""
-    priority.lower_process(efficiency=False)  # below normal; no efficiency mode: a line that
-    # waits 10 s for a core is a line nobody wants any more (ocr/child.py saw 10-35 s with it)
+    priority.brakes(False)  # normal priority, efficiency mode off by name (#998)
     try:
-        _Server(down, up, Path(folder), make_engine, make_player).serve()
+        _Server(down, up, Path(folder), make_engine, make_player, late_s).serve()
     finally:
         os._exit(0)  # not through the worker's teardown: it may be in the middle of a line
 
@@ -202,8 +218,10 @@ class VoiceChild:
         on_gone: Callable[[str], None] = lambda why: None,
         make_engine: Callable = real_engine,
         make_player: Callable = real_player,
+        late_s: float = 0.0,
     ) -> None:
         self._folder, self._make_engine, self._make_player = folder, make_engine, make_player
+        self._late_s = late_s
         self.on_event, self.on_gone = on_event, on_gone
         self._lock = threading.Lock()
         self._process: multiprocessing.process.BaseProcess | None = None
@@ -221,7 +239,7 @@ class VoiceChild:
         process = context.Process(
             target=_main, name="voice child", daemon=True,
             args=(down_theirs, up_theirs, str(self._folder), self._make_engine,
-                  self._make_player),
+                  self._make_player, self._late_s),
         )  # fmt: skip
         os.environ[CHILD_ENV] = "1"
         try:

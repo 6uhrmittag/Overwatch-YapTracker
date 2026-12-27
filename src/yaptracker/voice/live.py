@@ -380,7 +380,8 @@ class LiveVoice:
                 self._job = None
             elif kind == "skipped":
                 self._job = None
-                self._counts["nothing to say" if details[1] == "nothing to say" else "cut"] += 1
+                why = details[1] if details[1] in ("nothing to say", "too late") else "cut"
+                self._counts[why] += 1
 
     # Per match -----------------------------------------------------------------------------
 

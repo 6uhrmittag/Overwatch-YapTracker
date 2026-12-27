@@ -485,3 +485,13 @@ def test_a_repeated_reading_and_a_piece_are_said_once(rig):
     rig.line("can we group up before the next fight")  # later: they said it again
     rig.wait(2.5)
     assert len(rig.voice.said) == 3
+
+
+def test_a_line_the_voice_dropped_as_too_late_is_counted_so(rig):
+    rig.line("the PC had no core for this one")
+    rig.wait(2.5)
+    rig.voice.tell("skipped", 1, "too late")
+    rig.line("I like apples", who="Lena")
+    rig.wait(2.5)
+    assert rig.texts()[-1] == "I like apples"  # the voice goes on
+    assert rig.live._counts["too late"] == 1 and rig.live._counts["cut"] == 0
