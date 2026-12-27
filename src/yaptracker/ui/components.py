@@ -9,6 +9,7 @@ from nicegui import ui
 
 from yaptracker import game_lists
 from yaptracker.store.repo import GUESSED
+from yaptracker.ui import look
 
 CHECK = (
     '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" '
@@ -169,6 +170,7 @@ def sub_page(back: Callable[[], None] | None) -> None:
     calibration): then its icon goes back with `back`. None: the tab's main view, where clicking
     its icon does nothing."""
     ui.context.client.yt_back = back
+    look.drop_draft(ui.context.client)  # a theme you were changing in Settings (#981)
 
 
 def place_name(text: str) -> str:

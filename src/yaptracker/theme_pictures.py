@@ -181,13 +181,31 @@ def keep(kind: str, data: bytes) -> str:
     return name
 
 
-def ours(data: bytes) -> bool:
-    """A picture from outside that is, byte for byte, a copy we made (a theme of yours, exported
-    and taken in again): encoding it once more would only make it another one."""
+def name_of(copy: bytes) -> str:
+    return _name("p", copy)
+
+
+def copy_of(data: bytes) -> bytes:
+    """What we keep of a picture from outside. One that is, byte for byte, a copy we made (a theme
+    of yours, exported and taken in again) stays as it is: once more would be another picture."""
+    pixels = take(data)
     try:
-        return (folder() / _name("p", data)).read_bytes() == data
+        if (folder() / name_of(data)).read_bytes() == data:
+            return data
     except OSError:
-        return False
+        pass
+    return as_jpeg(pixels)
+
+
+def opened(copy: bytes) -> Image.Image:
+    """The pixels of our copy."""
+    return Image.open(io.BytesIO(copy), formats=("JPEG",)).convert("RGB")
+
+
+def save(copy: bytes, settings: dict[str, int]) -> tuple[str, str, str, str]:
+    """Writes our copy and the finished picture: their names, and the finished one's `ends`."""
+    done = finish(opened(copy), settings)
+    return (keep("p", copy), keep("f", as_jpeg(done)), *ends(done))
 
 
 def whole(name: str) -> bool:
@@ -212,21 +230,27 @@ def tidy(in_use: str) -> None:
                 pass
 
 
-def preview(picture: Image.Image, settings: dict[str, int]) -> tuple[str, Image.Image]:
-    done = finish(picture, settings, PREVIEW)
+def small(copy: bytes) -> Image.Image:
+    """Our copy for `preview`: made once, so a moving slider only costs the filters."""
+    return _smaller(opened(copy), PREVIEW)
+
+
+def preview(small: Image.Image, settings: dict[str, int]) -> tuple[str, str, str]:
+    """The finished picture, small and only in memory: its name and its `ends`."""
+    done = finish(small, settings, PREVIEW)
     data = as_jpeg(done)
     name = _name("v", data)
     _previews[name] = data
     _previews.move_to_end(name)
     while len(_previews) > 6:  # a page only ever shows the newest
         _previews.popitem(last=False)
-    return name, done
+    return (name, *ends(done))
 
 
 def served(name: str) -> bytes | None:
     """The bytes for the window: a finished picture or a preview, nothing else."""
-    if name in _previews:
-        return _previews.get(name)
+    if (data := _previews.get(name)) is not None:
+        return data
     if not FINISHED.fullmatch(name):
         return None
     try:

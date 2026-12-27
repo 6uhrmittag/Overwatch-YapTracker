@@ -41,9 +41,10 @@ def current() -> dict[str, str]:
     return {**DEFAULTS, **picked()}
 
 
-def window() -> dict[str, str]:
-    """Every channel's colour in the window: yours, else the theme's, else the default."""
-    theme = themes.active()
+def window(theme: themes.Theme | None = None) -> dict[str, str]:
+    """Every channel's colour in the window: yours, else the theme's, else the default. `theme`:
+    not the active one but one you are changing."""
+    theme = theme or themes.active()
     return {k: themes.chat_colour(theme, k, v) for k, v in DEFAULTS.items()} | picked()
 
 
@@ -61,13 +62,13 @@ def reset() -> dict[str, str]:
 
 def readable(colour: str) -> bool:
     """Readable on the active theme's cards, where the lines sit."""
-    return themes.contrast(colour, themes.colour("panel")) >= READABLE
+    return themes.worst(colour, themes.work_out(themes.active()).cards) >= READABLE
 
 
-def css() -> str:
+def css(theme: themes.Theme | None = None) -> str:
     """The colours as variables; `html:root` wins over theme.css whatever loads first. YAPPED
     (.yt-pinned) gets its own, without the theme's."""
     return "\n".join(
         f"{where} {{" + "".join(f" --yt-{k}: {v};" for k, v in colours.items()) + " }"
-        for where, colours in (("html:root", window()), (".yt-pinned", current()))
+        for where, colours in (("html:root", window(theme)), (".yt-pinned", current()))
     )
