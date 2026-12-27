@@ -4,6 +4,11 @@ What changed in YapTracker, newest first, in plain words. Every merge is a pre-r
 
 ## v1.4: on the way to v1.4.0
 
+### 2026-12-27 · Themes: your own CSS (#981)
+- Settings → Experimental → My own CSS: loads your own `custom.css` after the theme, and again when you save it. Off by default, only for your own PC.
+- It asks "Keep this look?". No answer in 15 seconds switches it off, also when your CSS hides the question.
+- After an update I check that the menu, the status and the chat can still be seen. If not, your CSS goes off and Settings says so.
+
 ### 2026-12-27 · Faster checks on every change (#1008)
 - Behind the scenes: the rules for working on YapTracker now say how to run tests and wait for checks without wasting time, and a helper's copy of the project no longer takes 21 GB.
 
