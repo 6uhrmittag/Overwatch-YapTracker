@@ -273,8 +273,8 @@ def test_no_live_filters_and_no_moving_picture():
     for path in (*(SRC / "ui").glob("*.py"), *(SRC / "silly").glob("*.py")):
         tree = ast.parse(path.read_text(encoding="utf-8"))
         docs = {id(n.value) for n in ast.walk(tree) if isinstance(n, ast.Expr)}
-        css += [(path.name, n.value) for n in ast.walk(tree)
-                if isinstance(n, ast.Constant) and isinstance(n.value, str) and id(n) not in docs]  # fmt: skip
+        texts = (n for n in ast.walk(tree) if isinstance(n, ast.Constant) and id(n) not in docs)
+        css += [(path.name, n.value) for n in texts if isinstance(n.value, str)]
     page = themes.css(saved(colourful()))
     for name, words in (*css, ("the theme", page)):
         words = re.sub(r"/\*.*?\*/", "", words, flags=re.S)
@@ -319,8 +319,8 @@ def test_text_can_be_read_over_every_picture(theme_id, name, opacity):
     low = []
     for spot in spots:
         under = themes.mix(spot, colours["ground"], page / 100)
-        grounds = {"page": under} | {
-            n: themes.mix(under, colours[n], opacity / 100) for n in themes.SEE_THROUGH}  # fmt: skip
+        grounds = {n: themes.mix(under, colours[n], opacity / 100) for n in themes.SEE_THROUGH}
+        grounds["page"] = under
         grounds["inset in a card"] = themes.mix(
             grounds["panel"], colours["panel-inset"], opacity / 100
         )
@@ -431,7 +431,12 @@ async def test_a_new_theme_shows_at_once_and_save_keeps_it(user: User):
 async def test_cancel_or_another_view_puts_the_old_look_back(user: User, monkeypatch):
     sent = []
     real = themes.js
-    monkeypatch.setattr(themes, "js", lambda theme, styles: (sent.append(theme), real(theme, styles))[1])  # fmt: skip
+
+    def js(theme, styles):
+        sent.append(theme)
+        return real(theme, styles)
+
+    monkeypatch.setattr(themes, "js", js)
     themes.use("the-void")
     before = config.theme()
     await open_editor(user, "theme-edit")

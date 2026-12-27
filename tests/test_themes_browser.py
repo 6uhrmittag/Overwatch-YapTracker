@@ -1,5 +1,6 @@
 """Themes in a real browser (#981): default > The Void > light > default, on Live and Settings,
-on an open page and after a reload; and a theme with a picture. Needs Chromium or Chrome, see test_crew_browser.py."""
+on an open page and after a reload; and a theme with a picture.
+Needs Chromium or Chrome, see test_crew_browser.py."""
 
 import asyncio
 import json
@@ -178,14 +179,14 @@ def test_a_picture_is_behind_the_cards_and_nowhere_else(tmp_path):
     async def steps(page: Page) -> None:
         await page.call("Page.navigate", url=url)
         await to(page, "Settings", ".yt-theme")
-        assert "none" == (await page.js(SURFACES))["layer"]
+        assert (await page.js(SURFACES))["layer"] == "none"
         await pick(page, "Snow")
         await page.until_js("getComputedStyle(document.querySelector('.yt-app'), '::before')"
                             ".backgroundImage.includes('/theme-pictures/f-')", 30)  # fmt: skip
         picture = await page.js("getComputedStyle(document.querySelector('.yt-app'), '::before')"
                                 ".backgroundImage.match(/url\\(\"(.*?)\"/)[1]")  # fmt: skip
         assert urllib.request.urlopen(picture).read(2) == b"\xff\xd8"
-        for name in ("p-0123456789abcdef.jpg", "..%2F..%2Fconfig.json", "x"):
+        for name in ("p-0123456789abcdef.jpg", "..%5Cconfig.json", "x"):
             with pytest.raises(urllib.error.HTTPError):
                 urllib.request.urlopen(f"{url}theme-pictures/{name}")
         await page.click(".yt-colour-pick .q-btn")  # the colour picker is a menu
