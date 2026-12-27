@@ -11,6 +11,7 @@ pictures from WSL with Windows' Edge and exits.
 import argparse
 import asyncio
 import contextlib
+import json
 import os
 import socket
 import subprocess
@@ -158,7 +159,8 @@ def shoot(args: argparse.Namespace) -> None:
     args.shot.parent.mkdir(parents=True, exist_ok=True)
     server = subprocess.Popen(
         [sys.executable, __file__, "--on", args.on, "--scene", args.scene, "--result",
-         args.result, "--port", str(port), "--measure", "--wait", str(args.wait)])  # fmt: skip
+         args.result, "--port", str(port), "--measure", "--wait", str(args.wait),
+         "--click", args.click])  # fmt: skip
     try:
         for _ in range(100):
             with contextlib.suppress(OSError), socket.create_connection(("127.0.0.1", port), 1):
@@ -181,6 +183,7 @@ def main() -> None:
     parser.add_argument("--shot", type=Path)
     parser.add_argument("--width", default="1500", help="one or more, comma separated")
     parser.add_argument("--wait", type=float, default=4.0, help="seconds before a picture")
+    parser.add_argument("--click", default="", help="a CSS selector to click before the picture")
     parser.add_argument("--measure", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--height", type=int, default=950)
     args = parser.parse_args()
@@ -219,6 +222,10 @@ def main() -> None:
 
             async def measure() -> None:
                 print("measured", await client.run_javascript(CHAT, timeout=15), flush=True)
+                if args.click:
+                    await client.run_javascript(
+                        f"document.querySelector({json.dumps(args.click)}).click()", timeout=15
+                    )
 
             # Edge takes its picture once the page has loaded: this picture loads late on purpose
             ui.add_body_html('<img src="/slow.svg" alt="" style="position:absolute;width:0">')
