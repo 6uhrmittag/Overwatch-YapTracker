@@ -65,6 +65,8 @@ class _Line:
     player_id: int | None
     speaker: str | None
     arrived: float = 0.0  # when we first saw it in the store (monotonic)
+    stored_after: float = 0.0  # s from first on screen to that: the reader's part of the wait
+    changes: int = 0  # how often it changed while it waited: each one starts SETTLE_S anew
     settled: float = 0.0
     translation: str | None = None
     translation_to: str | None = None
@@ -202,6 +204,7 @@ class LiveVoice:
                 self._waiting[message.id] = _Line(
                     message.id, message.ts, message.text, self._clock(), message.match_id,
                     message.player_id, message.speaker_raw, arrived=self._clock(),
+                    stored_after=self._now() - message.ts,
                 )  # fmt: skip
 
     def _look_back(self, store) -> None:
@@ -247,6 +250,7 @@ class LiveVoice:
                     fresh.text, fresh.player_id, fresh.speaker_raw,
                 )  # fmt: skip
                 line.changed = now
+                line.changes += 1
             line.translation, line.translation_to = fresh.translation, fresh.translation_to
             if now - line.changed >= self._settle_s and not self._awaits_translation(line, now):
                 del self._waiting[line.id]
@@ -372,8 +376,10 @@ class LiveVoice:
                 self._delays.append(delay)
                 self._counts["spoken"] += 1
                 log.info(
-                    "voice: line %d sounds %.1f s after it was first seen (settled after %.1f s,"
-                    " %.1f s in the queue, made in %.1f s)", job, delay,
+                    "voice: line %d sounds %.1f s after it was first seen (stored after %.1f s,"
+                    " changed %d times, the last %.1f s later, settled after %.1f s,"
+                    " %.1f s in the queue, made in %.1f s)", job, delay, line.stored_after,
+                    line.changes, line.changed - line.arrived,
                     delay - (self._clock() - line.settled), sent - line.settled, details[2],
                 )  # fmt: skip
             elif kind == "done":
