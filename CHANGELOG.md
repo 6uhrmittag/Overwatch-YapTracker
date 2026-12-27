@@ -4,6 +4,9 @@ What changed in YapTracker, newest first, in plain words. Every merge is a pre-r
 
 ## v1.4: on the way to v1.4.0
 
+### 2026-12-27 · Read chat aloud: a line is read about 1.5 s sooner (#1009)
+- Read chat aloud: a chat line now goes to the voice as soon as it is read, so it is heard about 1.5 s sooner. Before, it waited 2 s to see whether its reading still changed.
+
 ### 2026-12-27 · Themes: make your own, with a picture (#981)
 - Settings → Theme → New theme: pick a base colour, an accent, light or dark and the shapes. The whole window changes while you try, Save keeps it, Cancel puts the old look back.
 - Put your own picture behind it, with blur, brightness, contrast, saturation and see-through panels. It can give you the accent colour, too.
