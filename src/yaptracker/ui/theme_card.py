@@ -121,6 +121,10 @@ def theme_card(on_change: Callable[[], None]) -> None:  # noqa: C901 - a page bu
         except themes.ThemeError as error:
             say(str(error), "Nothing changed.", bad=True)
             return
+        except Exception:  # never a silent end: the file is from somebody else (#981)
+            log.exception("themes: an import failed")
+            say("This file is broken.", "Nothing changed.", bad=True)
+            return
         if len(found) == 1:
             keep(found[0])
             return

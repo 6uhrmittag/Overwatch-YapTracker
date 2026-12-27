@@ -13,7 +13,6 @@ import logging
 import re
 import unicodedata
 import zipfile
-import zlib
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -436,6 +435,10 @@ PICTURE_LINK = (
     "The picture is only a link. YapTracker loads nothing from the internet. "
     "A picture has to be picked as a file, and that comes later."
 )
+PICTURE_ACCENT = (
+    "The Void took its accent from a picture there. Here it is the colour saved with the theme."
+)
+SPOTIFY_GREEN = "#1ed760"  # The Void's accent while its "accent source" is off
 LEFT_OUT = "It has parts YapTracker doesn't know. They were left out."
 
 
@@ -485,8 +488,11 @@ def _from_zip(data: bytes) -> Import:
                 raise ThemeError("This file is packed in a way YapTracker can't read.")
             with pack.open(entry) as file:
                 text = file.read(MAX_TEXT + 1)
-    except (zipfile.BadZipFile, zlib.error, RuntimeError, NotImplementedError, EOFError, OSError,
-            ValueError):  # fmt: skip
+    except ThemeError:
+        raise
+    except (
+        Exception
+    ):  # a made-up zip finds many ways to fail (an offset past the file: OverflowError)
         raise ThemeError("This file is broken. Ask for it again.") from None
     if len(text) > MAX_TEXT:
         raise ThemeError("This file is too big for a theme.")
@@ -511,6 +517,10 @@ def _from_the_void(raw: dict) -> Import:
         raise ThemeError("This text from The Void is broken. Export it there again.")
     get = {key: settings.get(key, usual) for key, usual in _VOID.items()}
     base = _colour(get["baseColour"], "base colour")
+    # which accent The Void showed: the saved one only with "custom"
+    source = settings.get("accentSource", "off")
+    if source == "off":
+        get["accentColour"] = SPOTIFY_GREEN
     theme = check({
         "yaptracker_theme": FORMAT,
         "name": raw.get("name"),
@@ -524,7 +534,9 @@ def _from_the_void(raw: dict) -> Import:
         "headings": "plain",
     })  # fmt: skip
     link = settings.get("bgUrl") and settings.get("bgSource") != "off"
-    return Import(theme, (PICTURE_LINK,) if link else ())
+    notes = ((PICTURE_LINK,) if link else ()) + (
+        (PICTURE_ACCENT,) if source in ("cover", "background") else ())  # fmt: skip
+    return Import(theme, notes)
 
 
 _SCHEME = re.compile(r"\[([^\]]*)\]")

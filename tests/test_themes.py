@@ -269,6 +269,27 @@ def test_the_voids_export_with_a_picture_link(monkeypatch):
     assert one(solid).theme.panel_opacity == 100 and one(solid).notes == ()
 
 
+def test_the_voids_accent_is_the_one_it_showed():
+    def void(source: str):
+        return one({**VOID, "settings": {**VOID["settings"], "accentSource": source}})
+
+    assert void("off").theme.accent == themes.SPOTIFY_GREEN  # its Base preset: Spotify's green
+    for source in ("cover", "background"):
+        assert void(source).theme.accent == "#a0053f"
+        assert themes.PICTURE_ACCENT in void(source).notes
+    assert themes.PICTURE_ACCENT not in void("custom").notes
+
+
+def test_a_zip_with_an_offset_past_the_file_is_only_a_broken_file(monkeypatch, tmp_path):
+    def overflow(*a, **k):
+        raise OverflowError("Python int too large to convert to C ssize_t")
+
+    data = themes.export(themes.BUILT_IN["the-void"], tmp_path).read_bytes()
+    monkeypatch.setattr(themes.zipfile.ZipFile, "open", overflow)
+    with pytest.raises(themes.ThemeError, match="broken"):
+        themes.read_import(data)
+
+
 def test_one_color_ini_with_two_schemes():
     dark, light = themes.read_import(TWO_SCHEMES.encode())
     t = dark.theme
