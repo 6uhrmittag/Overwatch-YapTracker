@@ -42,20 +42,20 @@ def parsed(image, lines):
 
 
 def test_two_icon_rows_are_never_joined_whatever_their_text():
-    image, lines = rows((ORANGE, "[Alpha]: yay first play of the game"),
+    image, lines = rows((ORANGE, "[Noodle]: yay first play of the game"),
                         (ORANGE, "IBravolnCharliel: sorrv we are in class"))  # fmt: skip
-    assert parsed(image, lines) == [("Alpha", "yay first play of the game"),
+    assert parsed(image, lines) == [("Noodle", "yay first play of the game"),
                                     ("BravolnCharlie", "sorrv we are in class")]  # fmt: skip
-    image, lines = rows((ORANGE, "[Alpha]: yay first play of the game"),
+    image, lines = rows((ORANGE, "[Noodle]: yay first play of the game"),
                         (ORANGE, "nothing OCR knows as a start"))  # fmt: skip
     assert len(parsed(image, lines)) == 2  # the icon alone is enough
 
 
 def test_a_real_wrap_without_icon_still_joins_even_on_another_colour_blob():
-    image, lines = rows((ORANGE, "[Alpha]: this is a long line that"), (None, "wraps onto two"))
-    assert parsed(image, lines) == [("Alpha", "this is a long line that wraps onto two")]
+    image, lines = rows((ORANGE, "[Noodle]: this is a long line that"), (None, "wraps onto two"))
+    assert parsed(image, lines) == [("Noodle", "this is a long line that wraps onto two")]
     cv2.rectangle(image, (60, 70), (75, 80), BLUE, -1)  # bright map behind the wrap
-    assert parsed(image, lines) == [("Alpha", "this is a long line that wraps onto two")]
+    assert parsed(image, lines) == [("Noodle", "this is a long line that wraps onto two")]
 
 
 @pytest.mark.parametrize("text, name", [
