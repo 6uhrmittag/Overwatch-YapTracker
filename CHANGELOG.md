@@ -4,6 +4,11 @@ What changed in YapTracker, newest first, in plain words. Every merge is a pre-r
 
 ## v1.4: on the way to v1.4.0
 
+### 2026-12-27 · Read chat aloud, step 2: the live chat aloud (#984)
+- With **Read chat aloud** on, new chat lines from others are read to you in Live. Your own lines, callouts, system lines and flagged lines stay silent.
+- Every yapper gets a voice and keeps it. When the chat is faster than the voice, old lines are skipped.
+- **Mute voice** in Live stops it at once (Pause too). New options: read only people you know and your crew, and "Say who is talking".
+
 ### 2026-12-27 · Themes: every colour comes from one place (#981)
 - Behind the scenes: the window's colours, corners, button and heading styles now come from one list, ready for themes.
 
