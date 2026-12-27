@@ -4,6 +4,10 @@ What changed in YapTracker, newest first, in plain words. Every merge is a pre-r
 
 ## v1.4: on the way to v1.4.0
 
+### 2026-12-27 · Read chat aloud: lines are read in time during a match (#998)
+- In a match the voice read lines up to 46 s late, because it waited for a free core. It now gets the second of CPU a line needs right away.
+- A line that still can't be made in time is left out, not read late.
+
 ### 2026-12-27 · Themes: pick a look, import and export (#981)
 - Settings has a Theme card: YapTracker, The Void (by @VoidCrowned) and Daylight, a light one. One click changes the look at once.
 - Bring in a theme: a `.yaptheme` file, a Spicetify `color.ini`, or the text from The Void's settings. Export yours to share it.
