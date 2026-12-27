@@ -109,7 +109,7 @@ def big(lab) -> None:
             maps.setdefault(k, []).append(match_id)
     order = sorted(maps, key=lambda k: (k != on, -len(maps[k]), k))
     with ui.dialog() as dialog, ui.element("section").classes("yt-card yt-silly-stars-big"):
-        with ui.element("div").classes("yt-card-body"):
+        with ui.element("div").classes("yt-card-body yt-silly-stars-body"):
             picture = ui.html(sanitize=False).classes("yt-silly-stars-sky")
             picture.mark("silly-stars-big")
             name = ui.label().classes("yt-silly-stars-name").mark("silly-stars-big-name")
@@ -151,7 +151,9 @@ def big(lab) -> None:
                                 ui.label(str(len(maps[k]) + (k == on))).classes("yt-silly-stars-n")
                         picks[k] = pick.mark(f"silly-stars-pick-{k.replace(' ', '-') or 'all'}")
             show(on)
-            button("Close", dialog.close, "quiet").mark("silly-stars-close")
+            button("Close", dialog.close, "quiet").classes("yt-silly-stars-close").mark(
+                "silly-stars-close"
+            )
     dialog.on_value_change(lambda e: None if e.value else dialog.delete())  # gone once closed
     dialog.open()
 
@@ -201,9 +203,9 @@ CSS = """
 .yt-silly-stars-door { position: absolute; right: 6px; bottom: 5px; padding: 1px 8px; border-radius: 999px; background: rgba(11, 15, 36, .8); color: #c3cad8; font-size: 12px; font-weight: 800; opacity: .75; transition: opacity .15s; }
 .yt-silly-stars-open:hover .yt-silly-stars-door, .yt-silly-stars-open:focus-visible .yt-silly-stars-door { opacity: 1; color: #fff; }
 .yt-silly-stars-big { width: min(980px, 94vw); max-width: none !important; }
-.yt-silly-stars-big .yt-card-body { display: flex; flex-direction: column; gap: 8px; }
+.yt-silly-stars-body { display: flex; flex-direction: column; gap: 8px; }
 .yt-silly-stars-big .yt-silly-stars-name { margin-top: 2px; font-size: 34px; }
-.yt-silly-stars-big .yt-btn { align-self: flex-end; }
+.yt-silly-stars-close { align-self: flex-end; }
 .yt-silly-stars-picks { display: flex; flex-wrap: wrap; gap: 6px; max-height: 132px; overflow-y: auto; }
 .yt-silly-stars-pick { display: inline-flex; align-items: center; gap: 6px; padding: 4px 11px; border-radius: 999px; border: 1px solid var(--yt-line-strong); background: none; color: var(--yt-text); font: inherit; font-size: 14px; font-weight: 800; cursor: pointer; }
 .yt-silly-stars-pick:hover { border-color: #9fb7ff; }
