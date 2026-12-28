@@ -725,7 +725,7 @@ class Store:
         """A player nothing points to any more (no line, notes or verdict) goes (#637)."""
         return bool(self._write_count(
             "DELETE FROM players WHERE id = ? AND verdict IS NULL AND COALESCE(notes, '') = '' "
-            "AND voice IS NULL "
+            "AND voice_pick IS NULL "
             "AND NOT EXISTS (SELECT 1 FROM chat_messages WHERE player_id = ?)",
             (player_id, player_id)))  # fmt: skip
 
@@ -884,12 +884,13 @@ class Store:
         self._write("UPDATE chat_messages SET flagged = ? WHERE id = ?", (flagged, message_id))
 
     def voice_of(self, player_id: int) -> int | None:
-        """The voice (0-9) picked for this yapper (#982); None: it picks itself."""
-        rows = self._read("SELECT voice FROM players WHERE id = ?", (player_id,))
+        """The voice picked for this yapper (#982): one of the ten (0-9) or a character
+        (#1045); None: it picks itself."""
+        rows = self._read("SELECT voice_pick FROM players WHERE id = ?", (player_id,))
         return rows[0][0] if rows else None
 
     def set_voice(self, player_id: int, voice: int | None) -> None:
-        self._write("UPDATE players SET voice = ? WHERE id = ?", (voice, player_id))
+        self._write("UPDATE players SET voice_pick = ? WHERE id = ?", (voice, player_id))
 
     def set_notes(self, player_id: int, notes: str) -> None:
         self._write("UPDATE players SET notes = ? WHERE id = ?", (notes, player_id))
@@ -908,8 +909,8 @@ class Store:
         with self._lock:
             conn = self._conn
             source = conn.execute(
-                "SELECT display_name, verdict, notes, first_seen, last_seen, voice FROM players "
-                "WHERE id = ?", (source_id,)
+                "SELECT display_name, verdict, notes, first_seen, last_seen, voice_pick "
+                "FROM players WHERE id = ?", (source_id,)
             ).fetchone()  # fmt: skip
             target = conn.execute(
                 "SELECT verdict, notes, first_seen, last_seen FROM players WHERE id = ?",
@@ -934,7 +935,8 @@ class Store:
                 )
                 conn.execute(
                     "UPDATE players SET notes = ?, verdict = COALESCE(verdict, ?), "
-                    "voice = COALESCE(voice, ?), first_seen = ?, last_seen = ? WHERE id = ?",
+                    "voice_pick = COALESCE(voice_pick, ?), first_seen = ?, last_seen = ? "
+                    "WHERE id = ?",
                     (joined, verdict, voice, min(firsts, default=None),
                      max(lasts, default=None), target_id),
                 )  # fmt: skip
@@ -1037,7 +1039,7 @@ class Store:
                 for pid in players:
                     gone += conn.execute(
                         "DELETE FROM players WHERE id = ? AND verdict IS NULL AND "
-                        "voice IS NULL AND COALESCE(notes, '') = '' AND NOT EXISTS "
+                        "voice_pick IS NULL AND COALESCE(notes, '') = '' AND NOT EXISTS "
                         "(SELECT 1 FROM chat_messages WHERE player_id = ?)", (pid, pid)
                     ).rowcount  # fmt: skip
                 conn.execute("COMMIT")

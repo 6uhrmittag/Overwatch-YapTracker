@@ -198,4 +198,12 @@ V13 = """
 ALTER TABLE players ADD COLUMN voice INTEGER CHECK (voice BETWEEN 0 AND 9);
 """
 
-MIGRATIONS = [V1, V2, V3, V4, V5, V6, V7, V8, V9, V10, V11, V12, V13]
+# Characters (#1033, #1045): a picked voice can be one of our own characters too (ids from 10
+# on), and SQLite can't widen V13's CHECK. So the pick moves to a column without one; `voice`
+# stays as it was and is no longer read or written.
+V14 = """
+ALTER TABLE players ADD COLUMN voice_pick INTEGER;
+UPDATE players SET voice_pick = voice;
+"""
+
+MIGRATIONS = [V1, V2, V3, V4, V5, V6, V7, V8, V9, V10, V11, V12, V13, V14]
