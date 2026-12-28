@@ -4,6 +4,9 @@ What changed in YapTracker, newest first, in plain words. Every merge is a pre-r
 
 ## v1.4: on the way to v1.4.0
 
+### 2026-12-28 · Read chat aloud: a short word after a name is heard (#1037)
+- "hii" right after "Noodle says" is spoken whole: a short line is no longer squeezed into one sound with the name.
+
 ### 2026-12-28 · Online voices: the rule and first samples (#1036)
 - Behind the scenes: the rule for online voices is written down, and a tool makes samples and measures how fast they start.
 
