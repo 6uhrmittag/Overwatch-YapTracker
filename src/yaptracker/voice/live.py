@@ -60,7 +60,7 @@ REPEAT_S = 15.0  # the same speaker, the same words within this: a repeated read
 SAME_TEXT = 90  # rapidfuzz ratio from which two readings are the same line
 PIECE = 4  # letters from which the start or end of the line before counts as a piece of it
 KNOWN = ("friend", "fun", "neutral")
-SAYS = {"en": "{name} says: {text}", "de": "{name} sagt: {text}"}
+SAYS = {"en": "{name} says", "de": "{name} sagt"}  # a sound of its own before the line
 
 
 @dataclass
@@ -356,11 +356,12 @@ class LiveVoice:
                 continue
             # your own line needs no name: you just typed it
             names = config.read_aloud_names() and not line.own
+            before = ""  # who is talking: its own sound, so the line's sound can be kept
             if names and key != self._last_speaker and line.speaker:
-                text = SAYS.get(lang, "{name}: {text}").format(name=line.speaker, text=text)
+                before = SAYS.get(lang, "{name}").format(name=line.speaker)
             picked = store.voice_of(line.player_id) if line.player_id is not None else None
             voice = self._cast.voice(key, config.read_aloud_voices(), picked)  # on the profile
-            job = self._service.say(text, lang, voice)
+            job = self._service.say(text, lang, voice, before)
             if job is None:  # the voice just went away
                 self._counts["no voice"] += 1
                 continue

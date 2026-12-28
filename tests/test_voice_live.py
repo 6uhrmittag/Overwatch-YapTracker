@@ -16,10 +16,10 @@ class FakeVoice:
         self.running, self.listeners, self.said, self.hushed = True, [], [], 0
         self.generation = 0
 
-    def say(self, text, lang, voice):
+    def say(self, text, lang, voice, before=""):
         if not self.running:
             return None
-        self.said.append((text, lang, voice))
+        self.said.append((f"{before}: {text}" if before else text, lang, voice))
         return len(self.said)
 
     def hush(self):

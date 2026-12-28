@@ -18,7 +18,7 @@ from yaptracker import config
 from yaptracker.update_download import CDN
 from yaptracker.voice import model, sound
 from yaptracker.voice.child import VoiceChild
-from yaptracker.voice.engine import LOUDEST, wav
+from yaptracker.voice.engine import LEAD_S, LOUDEST, TAIL_S, wav
 from yaptracker.voice.model import FILES, NAME, URL, VoiceModel
 from yaptracker.voice.model import allowed as real_allowed  # before conftest swaps it
 from yaptracker.voice.service import BROKEN, GAVE_UP, TRY_IT, ReadAloud
@@ -227,7 +227,8 @@ def test_a_line_is_made_and_played_in_another_process(child, heard):
     wait_for(lambda: "done" in heard.kinds(job), "the line was spoken")
     assert heard.events[0][0] == "ready" and child.pid not in (None, os.getpid())
     playing = next(e for e in heard.events if e[0] == "playing")
-    assert playing[1] == job and playing[5] == pytest.approx(0.05)  # seconds of sound
+    # seconds of sound: the 0.05 s the engine made, a moment of silence before and after
+    assert playing[1] == job and playing[5] == pytest.approx(0.05 + LEAD_S + TAIL_S)
     assert heard.events[-1][:3] == ("done", job, True)
     assert child.cpu_s > 0 and child.alive and heard.gone == []
 
@@ -520,7 +521,7 @@ def test_the_same_words_by_the_same_voice_are_made_once(child, heard):
     other = child.say("good game", "en", 4, 1.1, 0.8, 8)  # another voice: another sound
     wait_for(lambda: "done" in heard.kinds(other), "all three were spoken")
     playing = {e[1]: e for e in heard.events if e[0] == "playing"}
-    assert [playing[job][6] for job in (first, again, other)] == [False, True, False]
+    assert [playing[job][6] for job in (first, again, other)] == [(0, 1), (1, 1), (0, 1)]
     assert playing[again][5] == playing[first][5]  # the same sound
 
 
@@ -544,3 +545,31 @@ def test_sounds_kept_are_the_newest_and_never_the_long_ones():
     assert sounds.get("b") is None and sounds.get("a") is not None and len(sounds) == 3
     sounds.put("loud", np.array([0.5, -2.0, 1.0], np.float32))  # brought down, not clipped
     assert np.allclose(sounds.get("loud"), [0.25, -1.0, 0.5], atol=1e-4)
+
+
+def test_the_name_is_a_sound_of_its_own_before_the_line(child, heard):
+    """#1028: "Noodle says" + "good game" are two sounds, so "good game" is kept for everybody."""
+    first = child.say(("Noodle says", "good game"), "en", 3, 1.1, 0.8, 8)
+    other = child.say(("Kiwi says", "good game"), "en", 3, 1.1, 0.8, 8)
+    plain = child.say("good game", "en", 3, 1.1, 0.8, 8)
+    wait_for(lambda: "done" in heard.kinds(plain), "all three were spoken")
+    playing = {e[1]: e for e in heard.events if e[0] == "playing"}
+    assert [playing[job][6] for job in (first, other, plain)] == [(0, 2), (1, 2), (1, 1)]
+    assert playing[first][5] > playing[plain][5]  # the name and a gap in front
+    nothing = child.say(("Noodle says", "..."), "en", 3, 1.1, 0.8, 8)  # a name before nothing
+    wait_for(lambda: "skipped" in heard.kinds(nothing), "a name alone is not spoken")
+
+
+def test_the_silence_around_a_sound_is_cut_and_parts_are_joined():
+    from yaptracker.voice.engine import EDGE_S, GAP_S, joined, trimmed
+
+    rate = 1000
+    word = np.concatenate([np.zeros(300), np.full(200, 0.4), np.zeros(300)]).astype(np.float32)
+    cut = trimmed(word, rate)
+    assert len(cut) == 200 + 2 * int(EDGE_S * rate) and cut.max() == pytest.approx(1.0)
+    assert len(trimmed(np.zeros(500, np.float32), rate)) == 0  # nothing in it
+    assert len(trimmed(word[:0], rate)) == 0
+    both = joined([cut, cut], rate)
+    silence = sum(int(seconds * rate) for seconds in (LEAD_S, GAP_S, TAIL_S))
+    assert len(both) == 2 * len(cut) + silence
+    assert len(joined([], rate)) == 0 and len(joined([cut[:0]], rate)) == 0
