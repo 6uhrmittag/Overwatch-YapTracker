@@ -135,3 +135,6 @@ async def test_a_voice_for_this_yapper_only_with_read_chat_aloud_on(user: User, 
     assert store.voice_of(1) == 3  # Voice 4 is the model's index 3
     user.find(marker="player-voice-auto").click()
     assert store.voice_of(1) is None
+    await user.should_see("Ghost")  # a character (#1045), by its name
+    user.find(marker="player-voice-15").click()
+    assert store.voice_of(1) == 14

@@ -540,7 +540,9 @@ matches        (id, session_id, started_at, ended_at, outcome NULL,
                 map NULL, mode NULL,
                 source)   -- 'heroselect' | 'endscreen' | 'gap' | 'hotkey'
 players        (id, display_name, verdict NULL, notes TEXT, first_seen, last_seen)
-               -- voice NULL (0-9): picked on the profile for Read chat aloud (#982); NULL: picks itself
+               -- voice_pick NULL: picked on the profile for Read chat aloud (#982): 0-9 a plain
+               -- voice, from 10 on a character (#1045); NULL: picks itself. `voice` is its
+               -- old column (0-9 only), no longer used
 player_aliases (player_id, alias)
 chat_messages  (id, match_id, ts, channel, speaker_raw, player_id NULL,
                 hero NULL, text, ocr_confidence, has_glyphs,
