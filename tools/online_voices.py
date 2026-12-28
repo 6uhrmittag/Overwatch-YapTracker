@@ -149,9 +149,11 @@ class Client:
             self._link.close()
             self._link = None
         for attempt in (1, 2):
-            anew = self._link is None
-            if anew:
+            if self._link is None:
                 self._link = http.client.HTTPSConnection(HOST, timeout=30)
+            # http.client opens the connection again by itself after the server closed it:
+            # such a line paid for a new one too
+            anew = self._link.sock is None
             started = time.monotonic()
             try:
                 self._link.request("POST", PATH, body, headers)
