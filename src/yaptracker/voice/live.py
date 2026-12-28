@@ -35,7 +35,7 @@ from rapidfuzz import fuzz
 
 from yaptracker import config, glyphs, languages
 from yaptracker.voice.cast import Cast, key_of
-from yaptracker.voice.words import for_voice
+from yaptracker.voice.words import for_voice, sayable
 
 log = logging.getLogger(__name__)
 
@@ -357,7 +357,8 @@ class LiveVoice:
             # your own line needs no name: you just typed it
             names = config.read_aloud_names() and not line.own
             before = ""  # who is talking: its own sound, so the line's sound can be kept
-            if names and key != self._last_speaker and line.speaker:
+            if names and key != self._last_speaker and sayable(line.speaker or ""):
+                # a name the voice can say; one in another script would only be a noise
                 before = SAYS.get(lang, "{name}").format(name=line.speaker)
             picked = store.voice_of(line.player_id) if line.player_id is not None else None
             voice = self._cast.voice(key, config.read_aloud_voices(), picked)  # on the profile

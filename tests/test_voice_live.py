@@ -550,3 +550,14 @@ def test_my_own_lines_count_as_known_people(rig):
     rig.line("my own words", who="Marv", role="me", player_id=None)
     rig.wait(2)
     assert rig.texts() == ["my own words"]
+
+
+def test_a_name_the_voice_cant_say_is_not_announced(rig):
+    """#1028: a name in another script would be a noise of its own before the line."""
+    config.save_read_aloud_names(True)
+    rig.line("hello", who="김치")
+    rig.wait(1)
+    rig.voice.finish()
+    rig.line("hi all", who="Tl")
+    rig.wait(1)
+    assert rig.texts() == ["hello", "Tl says: hi all"]

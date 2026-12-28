@@ -87,10 +87,13 @@ class Supertonic:
         return np.ravel(self._vocoder.run(None, {"latent": x})[0])[:samples]
 
 
-QUIET = 0.02  # of a sound's peak: below it is the silence around the words
-EDGE_S = 0.04  # kept before the first and after the last sound: no clipped start
+QUIET = 0.01  # of a sound's peak: below it is the silence around the words
+EDGE_S = 0.08  # kept before the first and after the last sound: no clipped start, no cut fade
 GAP_S = 0.12  # between the parts of a line ("Noodle says" + the line)
-LEAD_S, TAIL_S = 0.05, 0.15  # silence put before and after what plays
+# Silence put before and after what plays. The lead lets a sound output wake up, the tail is as
+# long as the model's own was: a stop that comes a little early falls into it (#1017).
+LEAD_S, TAIL_S = 0.15, 0.3
+HUM = 0.02  # a sound that never gets louder than this is no speech (as in `wav`)
 
 
 def trimmed(audio: np.ndarray, rate: int) -> np.ndarray:
@@ -98,7 +101,7 @@ def trimmed(audio: np.ndarray, rate: int) -> np.ndarray:
     its loudest sample at 1: parts of one line then sound alike."""
     level = np.abs(audio)
     peak = float(level.max()) if len(audio) else 0.0
-    if peak <= 0.0:
+    if peak <= HUM:
         return audio[:0]
     loud = np.nonzero(level > QUIET * peak)[0]
     edge = int(EDGE_S * rate)

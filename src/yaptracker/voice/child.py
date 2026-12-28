@@ -161,8 +161,16 @@ class _Server:
                 continue
             wall, cpu = time.monotonic(), time.thread_time()
             texts = [text] if isinstance(text, str) else [part for part in text if part]
+            name = None  # a name to make afterwards, for the next time
             try:
                 parts, kept = [], 0
+                if len(texts) == 2 and key_of(texts[0], lang, voice, speed, steps) not in sounds:
+                    # A name nobody said yet: name and line as one sound, as before #1028. Two
+                    # makings would cost this line about half a second of CPU more; the name
+                    # alone is made once the line is on its way.
+                    name, texts = texts[0], [f"{texts[0]}: {texts[1]}"]
+                    whole = trimmed(engine.say(texts[0], lang, voice, speed, steps), engine.rate)
+                    parts, texts = [whole], []
                 for part in texts:
                     key = key_of(part, lang, voice, speed, steps)
                     audio = sounds.get(key)  # the same words by the same voice: made before
@@ -192,6 +200,11 @@ class _Server:
                 continue
             made = (wall - asked, took, worked, len(audio) / engine.rate, (kept, len(parts)))
             self._sounds.put((round_, job, sound, made))  # waits while one is waiting already
+            if name and self._jobs.empty():  # nobody waits: the name for this speaker's next line
+                with contextlib.suppress(Exception):
+                    key = key_of(name, lang, voice, speed, steps)
+                    sounds.put(key, trimmed(engine.say(name, lang, voice, speed, steps),
+                                            engine.rate))  # fmt: skip
 
     def _play(self) -> None:
         while True:

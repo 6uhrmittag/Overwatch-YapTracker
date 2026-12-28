@@ -31,6 +31,9 @@ class Sounds:
     def __len__(self) -> int:
         return len(self._sounds)
 
+    def __contains__(self, key: tuple) -> bool:
+        return key in self._sounds
+
     def get(self, key: tuple) -> np.ndarray | None:
         sound = self._sounds.get(key)
         if sound is None:

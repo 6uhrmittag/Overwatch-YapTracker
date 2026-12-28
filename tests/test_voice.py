@@ -549,13 +549,20 @@ def test_sounds_kept_are_the_newest_and_never_the_long_ones():
 
 def test_the_name_is_a_sound_of_its_own_before_the_line(child, heard):
     """#1028: "Noodle says" + "good game" are two sounds, so "good game" is kept for everybody."""
-    first = child.say(("Noodle says", "good game"), "en", 3, 1.1, 0.8, 8)
-    other = child.say(("Kiwi says", "good game"), "en", 3, 1.1, 0.8, 8)
-    plain = child.say("good game", "en", 3, 1.1, 0.8, 8)
-    wait_for(lambda: "done" in heard.kinds(plain), "all three were spoken")
-    playing = {e[1]: e for e in heard.events if e[0] == "playing"}
-    assert [playing[job][6] for job in (first, other, plain)] == [(0, 2), (1, 2), (1, 1)]
-    assert playing[first][5] > playing[plain][5]  # the name and a gap in front
+
+    def spoken(text):
+        job = child.say(text, "en", 3, 1.1, 0.8, 8)
+        wait_for(lambda: "done" in heard.kinds(job), f"{text} was spoken")
+        return next(e for e in heard.events if e[0] == "playing" and e[1] == job)
+
+    # A name nobody said yet: one sound with the line, as before, so the line isn't later for
+    # it. The name alone is made right after, while nobody waits.
+    assert spoken(("Noodle says", "good game"))[6] == (0, 1)
+    plain = spoken("good game")
+    assert plain[6] == (0, 1)  # the line alone was never made
+    wait_for(lambda: spoken(("Noodle says", "good game"))[6] == (2, 2), "name and line are kept")
+    again = spoken(("Noodle says", "good game"))
+    assert again[5] > plain[5]  # the name and a gap in front
     nothing = child.say(("Noodle says", "..."), "en", 3, 1.1, 0.8, 8)  # a name before nothing
     wait_for(lambda: "skipped" in heard.kinds(nothing), "a name alone is not spoken")
 
@@ -568,6 +575,7 @@ def test_the_silence_around_a_sound_is_cut_and_parts_are_joined():
     cut = trimmed(word, rate)
     assert len(cut) == 200 + 2 * int(EDGE_S * rate) and cut.max() == pytest.approx(1.0)
     assert len(trimmed(np.zeros(500, np.float32), rate)) == 0  # nothing in it
+    assert len(trimmed(word * 0.01, rate)) == 0  # a faint hum is no speech: never made loud
     assert len(trimmed(word[:0], rate)) == 0
     both = joined([cut, cut], rate)
     silence = sum(int(seconds * rate) for seconds in (LEAD_S, GAP_S, TAIL_S))
