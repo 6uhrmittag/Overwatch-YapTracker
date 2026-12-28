@@ -4,6 +4,9 @@ What changed in YapTracker, newest first, in plain words. Every merge is a pre-r
 
 ## v1.4: on the way to v1.4.0
 
+### 2026-12-28 · Read chat aloud: the name is its own sound (#1028)
+- Read chat aloud: with "Say who is talking", the name and the line are now two sounds played as one. A short word after a name gets its full length, and a line that was said before is ready at once whoever says it.
+
 ### 2026-12-28 · Read chat aloud: a line said before is ready at once (#1024)
 - Read chat aloud: the voice keeps the sounds it made this evening. "good game" by the same voice is made once and then starts right away, without work for the PC.
 
