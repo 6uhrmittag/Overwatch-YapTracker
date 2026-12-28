@@ -60,6 +60,7 @@ AHEAD_LOOK_S = 0.5  # with no line waiting, this often one sound is made ahead (
 # ended at the latest: a breath between "Noodle says" and the line. Guessed from how long the
 # last lines took for each letter; the real gap is in the log.
 NAME_GAP_S = 0.3
+SHORT_WORDS = 2  # a line of so few words is always a sound of its own, never one with its name
 NAME_TAIL_S = 0.1  # sound.TAIL_S: the player waits this long after a sound's last sample
 PACE_WEIGHT = 0.3  # how much the newest line counts in that guess
 FOLLOW_S = 60.0  # the line after a name never comes (it can't happen): the sound thread goes on
@@ -173,7 +174,7 @@ class _Server:
 
     def _make(self) -> None:
         from yaptracker.voice.cache import Sounds, key_of
-        from yaptracker.voice.engine import joined, trimmed, wav
+        from yaptracker.voice.engine import joined, spoken, wav
 
         started = time.monotonic()
         try:
@@ -210,13 +211,16 @@ class _Server:
                 if len(texts) == 2 and keys[0] in sounds and keys[1] not in sounds:
                     follow = self._name_first(sounds.get(keys[0]), texts[1], engine.rate, volume,
                                               (round_, job, wall - asked))  # fmt: skip
-                if len(texts) == 2 and keys[0] not in sounds and keys[1] not in sounds:
+                if (len(texts) == 2 and keys[0] not in sounds and keys[1] not in sounds
+                        and len(texts[1].split()) > SHORT_WORDS):  # fmt: skip
                     # A name nobody said yet before a line nobody said yet: both as one sound,
                     # as before #1028. Two makings would cost this line about half a second of
                     # CPU more; the name alone is made once the line is on its way. (A line
-                    # that is kept gets only its name made: one making as well.)
+                    # that is kept gets only its name made: one making as well.) Never a short
+                    # line (#1037): in one sound the model squeezes a word or two after a name
+                    # ("nice" 0.34 s against 0.43 s alone), and "hii" after a name wasn't heard.
                     name, texts = texts[0], [f"{texts[0]}: {texts[1]}"]
-                    whole = trimmed(engine.say(texts[0], lang, voice, speed, steps), engine.rate)
+                    whole = spoken(engine, texts[0], lang, voice, speed, steps)
                     self._paced(texts[0], time.monotonic() - wall, len(whole) / engine.rate)
                     parts, texts = [whole], []
                 for part in texts:
@@ -224,7 +228,7 @@ class _Server:
                     audio = sounds.get(key)  # the same words by the same voice: made before
                     if audio is None:
                         began = time.monotonic()
-                        audio = trimmed(engine.say(part, lang, voice, speed, steps), engine.rate)
+                        audio = spoken(engine, part, lang, voice, speed, steps)
                         sounds.put(key, audio)
                         self._paced(part, time.monotonic() - began, len(audio) / engine.rate)
                     else:
@@ -260,8 +264,7 @@ class _Server:
             if name and self._jobs.empty():  # nobody waits: the name for this speaker's next line
                 with contextlib.suppress(Exception):
                     key = key_of(name, lang, voice, speed, steps)
-                    sounds.put(key, trimmed(engine.say(name, lang, voice, speed, steps),
-                                            engine.rate))  # fmt: skip
+                    sounds.put(key, spoken(engine, name, lang, voice, speed, steps))  # fmt: skip
 
     def _paced(self, text: str, took: float, sound_s: float) -> None:
         """How long a line takes to make and to say, for each letter: the newest lines count
@@ -367,7 +370,7 @@ class _Ahead:
 
         from yaptracker.voice.ahead import file_of
         from yaptracker.voice.cache import key_of
-        from yaptracker.voice.engine import trimmed
+        from yaptracker.voice.engine import spoken
 
         if plan is not None:
             folder, items, speed, steps = plan
@@ -399,7 +402,7 @@ class _Ahead:
         if self._todo and not resting:
             key, words, lang, voice, speed, steps = self._todo.pop(0)
             cpu = time.thread_time()
-            audio = trimmed(self._engine.say(words, lang, voice, speed, steps), self._engine.rate)
+            audio = spoken(self._engine, words, lang, voice, speed, steps)
             self._cpu += time.thread_time() - cpu
             if len(audio):
                 pcm = self._sounds.pcm(audio)
