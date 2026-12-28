@@ -18,6 +18,7 @@ the key and the line come in as arguments.
 import contextlib
 import http.client
 import json
+import ssl
 import threading
 import time
 from collections.abc import Callable
@@ -140,6 +141,36 @@ def _close(*things) -> None:
                 thing.close()
 
 
+def _dropped(link) -> bool:
+    """A kept connection the other side has closed meanwhile: asked without waiting, before a
+    line is sent into it. A line written into a closed connection seems to go out and is lost,
+    and it can't be sent again: it may have arrived.
+
+    Asked by reading: nothing to read means it is open. (Looking only whether the socket has
+    something to read would be wrong: after the handshake the server's session tickets wait
+    there, and reading takes them in.)"""
+    sock = getattr(link, "sock", None)
+    if sock is None:
+        return True
+    try:
+        timeout = sock.gettimeout()
+        sock.settimeout(0)
+    except AttributeError:  # nothing that can be asked (a test's fake): can't tell
+        return False
+    except (OSError, ValueError):  # closed here already
+        return True
+    try:
+        sock.recv(1)
+        return True  # its end, or something nobody asked for
+    except (BlockingIOError, ssl.SSLWantReadError, ssl.SSLWantWriteError):
+        return False
+    except (OSError, ValueError):
+        return True
+    finally:
+        with contextlib.suppress(OSError, ValueError):
+            sock.settimeout(timeout)
+
+
 def _rate(kind: str | None) -> int:
     """The rate of "audio/pcm;rate=24000;channels=1", what both models answer with. Anything
     else (an error inside a 200, another format, two channels) is never played as sound."""
@@ -185,13 +216,18 @@ class _Pieces:
             try:
                 piece = self._reply.read1(PIECE)
             except Exception:  # it broke or stalled: what came is all there is
-                piece = None
+                self._end(False)
+                if self._closed:
+                    raise StopIteration from None
+                raise  # whoever plays it hears of it, and ends the sound in a fade
             if piece and not self._closed:
                 return piece
             # Chunked answers (what OpenRouter sends) break with an error when they are cut;
             # one with a length just ends early, and says how much is missing.
-            whole = piece == b"" and getattr(self._reply, "length", None) in (0, None)
+            whole = getattr(self._reply, "length", None) in (0, None)
             self._end(whole and not self._closed)
+            if not whole and not self._closed:
+                raise Failed("OpenRouter's sound broke off")
             raise StopIteration
 
     def close(self) -> None:
@@ -255,7 +291,7 @@ class Speech:
         with self._lock:
             link, self._spare = self._spare, None
             fresh = self._clock() - self._since <= FRESH_S
-        if link is not None and (not fresh or getattr(link, "sock", None) is None):
+        if link is not None and (not fresh or _dropped(link)):
             _close(link)
             return None
         return link
@@ -274,10 +310,13 @@ class Speech:
         if link is None:
             try:
                 link = self._open()
+            except OSError:
+                return  # offline: the line that comes will say so
+            try:
                 link.connect()
             except OSError:
                 _close(link)
-                return  # offline: the line that comes will say so
+                return
             self._keep(link)
             return
         with self._lock:  # still good: back where it was, its age unchanged
@@ -297,6 +336,9 @@ class Speech:
         payload = json.dumps(body(model, voice, text, speed)).encode("utf-8")
         if not key:
             raise Failed("no OpenRouter key", sent=False)
+        if not key.isascii() or not key.isprintable() or " " in key:
+            # pasted with a line break or a letter nobody sees: it can't go into a request
+            raise Failed("the OpenRouter key has a character that doesn't belong in it", False)
         asked = _Asked()
         started = self._clock()
 
@@ -348,10 +390,10 @@ class Speech:
             try:
                 link.request("POST", PATH, payload, headers)
                 break
-            except (OSError, http.client.HTTPException):
+            except Exception as error:
                 asked.sent = False  # it didn't go out whole: nothing was made of it
                 _close(link)
-                if not kept:
+                if not kept or not isinstance(error, (OSError, http.client.HTTPException)):
                     raise
                 # The server had closed the kept connection: once more on a new one, without
                 # a word. Only here, where the line didn't go out. After that it is never
