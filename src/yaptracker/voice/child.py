@@ -11,6 +11,9 @@ the parent is killed). Two one-way pipes: lines to say go down one, what happene
 comes up the other.
 
 Down: ("say", id, text, lang, voice, speed, volume, steps) | ("hush",) | None (end).
+      ("ahead", folder, [(words, lang, voice)], speed, steps): sounds to have ready (#1030),
+      loaded from the folder or made and saved there, one at a time while no line waits;
+      ("rest", yes): a match runs, nothing is made ahead (the start: yes).
       text: the line, or its parts ("Noodle says", "nice"): each is a sound of its own, kept by
       itself and joined into one before it plays (#1028).
 Up:   ("ready", load_s, mb, cpu) | ("broken", reason) once, after the model loaded (or not)
@@ -19,6 +22,8 @@ Up:   ("ready", load_s, mb, cpu) | ("broken", reason) once, after the model load
                                                   were made before (#1024)
       ("done", id, whole, mb, cpu)                it ended; whole=False: cut by a hush
 `cpu`: the process's CPU seconds so far, for the app's "whole app" numbers; `mb`: its memory.
+      ("ahead", made, ready, wanted, cpu_s)       a list was read (made 0) or is through:
+                                                  `ready` of `wanted` sounds are there
       ("skipped", id, why)                        never sounded: hushed first, nothing to say,
                                                   or "too late" (making it took too long)
 """
@@ -43,6 +48,7 @@ LATE_S = 8.0  # a line that waited this long for a core while it was made is dro
 # tell it from the window's process (which owns window.log).
 CHILD_ENV = "YAPTRACKER_VOICE_CHILD"
 HUSH_S = 2.0  # how long a hush keeps cutting a line that was just about to sound
+AHEAD_LOOK_S = 0.5  # with no line waiting, this often one sound is made ahead (#1030)
 
 
 def real_engine(folder: Path):
@@ -103,6 +109,8 @@ class _Server:
         self._sending = threading.Lock()  # two threads answer over one pipe
         self._round = 0  # goes up with every hush: lines of an older round stay silent
         self._sounding: int | None = None  # the round of the line that plays right now
+        self._plan: tuple | None = None  # the newest "ahead"; taken by the making thread
+        self._resting = True  # nothing is made ahead until the parent says so
 
     def _send(self, *message) -> bool:
         try:
@@ -126,6 +134,12 @@ class _Server:
                 self._hush()
             elif request[0] == "say":
                 self._jobs.put((self._round, time.monotonic(), *request[1:]))
+            elif request[0] == "ahead":
+                with self._lock:
+                    self._plan = request[1:]
+            elif request[0] == "rest":
+                with self._lock:
+                    self._resting = bool(request[1])
         self._hush()
 
     def _hush(self) -> None:
@@ -154,8 +168,17 @@ class _Server:
             return
         self._send("ready", time.monotonic() - started, memory_mb(), time.process_time())
         sounds = Sounds(engine.rate)
+        ahead = _Ahead(engine, sounds, self._send)
         while True:
-            round_, asked, job, text, lang, voice, speed, volume, steps = self._jobs.get()
+            try:
+                line = self._jobs.get(timeout=AHEAD_LOOK_S)
+            except queue.Empty:  # nobody waits: one sound of the list, then look again
+                with self._lock:
+                    plan, self._plan, resting = self._plan, None, self._resting
+                with contextlib.suppress(Exception):  # never in the way of a line
+                    ahead.step(plan, resting)
+                continue
+            round_, asked, job, text, lang, voice, speed, volume, steps = line
             if round_ != self._round:
                 self._send("skipped", job, "hushed")
                 continue
@@ -226,6 +249,65 @@ class _Server:
             finally:
                 with self._lock:
                     self._sounding = None
+
+
+class _Ahead:
+    """Sounds to have ready (#1030), on the making thread, between lines. A new list is loaded
+    from its folder at once, also during a match (reading a file costs nothing); what is
+    missing is made one sound a step, and only while the parent doesn't say "rest"."""
+
+    def __init__(self, engine, sounds, send) -> None:
+        self._engine, self._sounds, self._send = engine, sounds, send
+        self._folder: Path | None = None
+        self._todo: list[tuple] = []  # (key, words, lang, voice, speed, steps)
+        self._wanted = self._made = 0
+        self._cpu = 0.0
+
+    def step(self, plan: tuple | None, resting: bool) -> None:
+        import numpy as np
+
+        from yaptracker.voice.ahead import file_of
+        from yaptracker.voice.cache import key_of
+        from yaptracker.voice.engine import trimmed
+
+        if plan is not None:
+            folder, items, speed, steps = plan
+            self._folder, self._todo, self._made, self._cpu = Path(folder), [], 0, 0.0
+            self._wanted = len(items)
+            keep = set()
+            for words, lang, voice in items:
+                key = key_of(words, lang, voice, speed, steps)
+                keep.add(file_of(key))
+                if key in self._sounds:
+                    continue
+                try:
+                    self._sounds.pin(key, np.load(self._folder / file_of(key)))
+                except (OSError, ValueError):  # not there yet, or half written
+                    self._todo.append((key, words, lang, voice, speed, steps))
+            with contextlib.suppress(OSError):  # another speed, a voice no longer ticked
+                for old in self._folder.glob("*.npy"):
+                    if old.name not in keep:
+                        old.unlink()
+            self._send("ahead", 0, self._wanted - len(self._todo), self._wanted, 0.0)
+        if self._todo and not resting:
+            key, words, lang, voice, speed, steps = self._todo.pop(0)
+            cpu = time.thread_time()
+            audio = trimmed(self._engine.say(words, lang, voice, speed, steps), self._engine.rate)
+            self._cpu += time.thread_time() - cpu
+            if len(audio):
+                pcm = self._sounds.pcm(audio)
+                self._sounds.pin(key, pcm)
+                self._made += 1
+                with contextlib.suppress(OSError):  # a full disk: it is made again next time
+                    self._folder.mkdir(parents=True, exist_ok=True)
+                    part = self._folder / (file_of(key) + ".part")
+                    with open(part, "wb") as file:
+                        np.save(file, pcm)
+                    os.replace(part, self._folder / file_of(key))
+            else:
+                self._wanted -= 1  # nothing to say in it: not a sound to wait for
+            if not self._todo:  # the list is through
+                self._send("ahead", self._made, self._wanted, self._wanted, self._cpu)
 
 
 def _main(down, up, folder, make_engine, make_player, late_s: float = 0.0) -> None:
@@ -309,6 +391,16 @@ class VoiceChild:
         """Silence at once: the line that sounds is cut, the ones waiting are forgotten."""
         with self._lock:
             self._tell(("hush",))
+
+    def ahead(self, folder: Path, items: list, speed: float, steps: int) -> None:
+        """Sounds to have ready: loaded from the folder, the missing ones made between lines."""
+        with self._lock:
+            self._tell(("ahead", str(folder), items, speed, steps))
+
+    def rest(self, yes: bool) -> None:
+        """A match runs (yes): nothing is made ahead until it is over."""
+        with self._lock:
+            self._tell(("rest", yes))
 
     def _tell(self, message) -> bool:
         if self._down is None or self._stopped:

@@ -630,7 +630,9 @@ def _read_aloud(smoke_test: bool) -> None:
     on and the voice was downloaded. Off: nothing starts, nothing is loaded."""
     from yaptracker.voice.service import ReadAloud
 
-    runtime.read_aloud = ReadAloud()
+    runtime.read_aloud = ReadAloud(
+        in_match=lambda: runtime.matches is not None and runtime.matches.running
+    )
     cpu_parts.others = lambda: runtime.read_aloud.cpu_s
     from yaptracker.voice.live import LiveVoice
 
