@@ -7,6 +7,7 @@ from nicegui import ui
 
 from yaptracker import config, runtime
 from yaptracker.ui.components import button, megabytes, saved_chip, set_switch, switch
+from yaptracker.voice import characters
 from yaptracker.voice import model as voice_model
 from yaptracker.voice.engine import VOICES
 from yaptracker.voice.service import voice_name
@@ -27,6 +28,10 @@ TRANSLATION_HINT = (
 SPEEDS = {0.9: "slow", 1.0: "calm", 1.1: "normal", 1.2: "fast", 1.3: "very fast"}
 NOT_ON = "Switch on Read chat aloud and download the voice first"
 LAST_ONE = "One voice has to stay ticked."
+CHARACTERS_HINT = (
+    "Our own characters, made on this PC from the voices above. Two voices blended, the pitch "
+    "moved, an effect on top. Tick the ones you like."
+)
 
 
 def download_text(done: int, total: int | None) -> tuple[str, float]:
@@ -81,21 +86,29 @@ def read_aloud_card() -> None:  # noqa: C901 - a card builder: its handlers need
                 "Every yapper gets one of the ticked voices and keeps it. Voice 1 to 5 are "
                 "higher, 6 to 10 are lower."
             ).classes("yt-hint")
-            tries, ticks = [], []
-            with ui.element("div").classes("yt-voices").mark("voices"):
-                for index in range(VOICES):
-                    with ui.element("div").classes("yt-voice-row"):
-                        ui.label(voice_name(index)).classes("yt-switch-label")
-                        tries.append(
-                            button("Try it", lambda index=index: try_it(index), "quiet")
-                            .mark(f"voice-try-{index + 1}")
-                        )  # fmt: skip
-                        tick = ui.element("button").classes("yt-seg-item yt-voice-tick")
-                        tick.props('type="button"').mark(f"voice-use-{index + 1}")
-                        with tick:
-                            ui.label("Use it")
-                        tick.on("click", lambda index=index: use(index))
-                        ticks.append(tick)
+            tries, ticks = [], {}
+
+            def voice_rows(voices, mark: str, named: bool = False) -> None:
+                wide = " yt-voices--named" if named else ""
+                with ui.element("div").classes("yt-voices" + wide).mark(mark):
+                    for index in voices:
+                        with ui.element("div").classes("yt-voice-row"):
+                            ui.label(voice_name(index)).classes("yt-switch-label")
+                            tries.append(
+                                button("Try it", lambda index=index: try_it(index), "quiet")
+                                .mark(f"voice-try-{index + 1}")
+                            )  # fmt: skip
+                            tick = ui.element("button").classes("yt-seg-item yt-voice-tick")
+                            tick.props('type="button"').mark(f"voice-use-{index + 1}")
+                            with tick:
+                                ui.label("Use it")
+                            tick.on("click", lambda index=index: use(index))
+                            ticks[index] = tick
+
+            voice_rows(range(VOICES), "voices")
+            ui.label("Characters").classes("yt-setting-name")
+            ui.label(CHARACTERS_HINT).classes("yt-hint")
+            voice_rows(characters.IDS, "voice-characters", named=True)
             last_one = ui.label().classes("yt-hint").mark("voice-last-one")
             with ui.element("div").classes("yt-row yt-cap"):
                 loud = ui.label().classes("yt-switch-label").mark("voice-volume-label")
@@ -137,7 +150,7 @@ def read_aloud_card() -> None:  # noqa: C901 - a card builder: its handlers need
 
     def show_ticks() -> None:
         chosen = config.read_aloud_voices()
-        for index, tick in enumerate(ticks):
+        for index, tick in ticks.items():
             on = index in chosen
             tick.classes(add="is-active" if on else "", remove="" if on else "is-active")
             tick.props(f'aria-pressed="{str(on).lower()}"')

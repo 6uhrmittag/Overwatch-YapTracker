@@ -13,7 +13,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from yaptracker import config
-from yaptracker.voice import ahead
+from yaptracker.voice import ahead, characters
 from yaptracker.voice.child import VoiceChild
 from yaptracker.voice.engine import VOICES
 from yaptracker.voice.model import VoiceModel
@@ -28,7 +28,13 @@ NO_PROCESS = "The voice couldn't start. Open logs says more."
 
 
 def voice_name(index: int) -> str:
-    return f"Voice {index + 1}"
+    character = characters.of(index)
+    return character.name if character is not None else f"Voice {index + 1}"
+
+
+def a_voice(voice: int) -> int:
+    """A voice there is: a character keeps its id, anything else is one of the ten."""
+    return voice if characters.of(voice) is not None else voice % VOICES
 
 
 class ReadAloud:
@@ -89,7 +95,7 @@ class ReadAloud:
         if child is None:
             return None
         words = (before, text) if before else text
-        job = child.say(words, lang.lower(), voice % VOICES, config.read_aloud_speed(),
+        job = child.say(words, lang.lower(), a_voice(voice), config.read_aloud_speed(),
                         config.read_aloud_volume() / 100, config.read_aloud_steps())  # fmt: skip
         if job is not None:
             self._said[job] = (lang.lower(), voice, len(text) + len(before))

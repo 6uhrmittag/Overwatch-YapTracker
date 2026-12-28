@@ -15,6 +15,8 @@ from pathlib import Path
 
 import numpy as np
 
+from yaptracker.voice import characters
+
 VOICES = 10  # 0-4 higher, 5-9 lower
 # 4 lost a word in the first test (#982). 6 since #1035: about 20 % less CPU than 8, and of 40
 # lines (10 voices x 4) a speech recognizer heard one word differently, none lost one.
@@ -68,8 +70,14 @@ class Supertonic:
         codes = [int(self._index[ord(ch)]) for ch in text if ord(ch) < len(self._index)]
         ids = np.array([[code for code in codes if code >= 0]], np.int64)
         mask = np.ones((1, 1, ids.shape[1]), np.float32)
-        voice = voice % self.voices
-        ttl, dp = self._ttl[voice : voice + 1], self._dp[voice : voice + 1]
+        character = characters.of(voice)  # one of our own (#1033): blended, pitch moved
+        if character is not None:
+            ttl = characters.blended(character, self._ttl)
+            dp = characters.blended(character, self._dp)
+            speed = speed * character.speed / character.pitch
+        else:
+            voice = voice % self.voices
+            ttl, dp = self._ttl[voice : voice + 1], self._dp[voice : voice + 1]
         seconds = self._duration.run(None, {"text_ids": ids, "style_dp": dp, "text_mask": mask})[0]
         samples = int(float(np.ravel(seconds)[0]) / min(2.0, max(0.5, speed)) * self.rate)
         if samples <= 0:
@@ -86,7 +94,8 @@ class Supertonic:
                 "current_step": np.array([step], np.float32),
                 "total_step": np.array([steps], np.float32),
             })[0]  # fmt: skip
-        return np.ravel(self._vocoder.run(None, {"latent": x})[0])[:samples]
+        audio = np.ravel(self._vocoder.run(None, {"latent": x})[0])[:samples]
+        return characters.pitched(audio, character.pitch) if character is not None else audio
 
 
 QUIET = 0.01  # of a sound's peak: below it is the silence around the words
@@ -108,6 +117,13 @@ def trimmed(audio: np.ndarray, rate: int) -> np.ndarray:
     loud = np.nonzero(level > QUIET * peak)[0]
     edge = int(EDGE_S * rate)
     return (audio[max(0, loud[0] - edge) : loud[-1] + 1 + edge] / peak).astype(np.float32)
+
+
+def spoken(engine, text: str, lang: str, voice: int, speed: float, steps: int) -> np.ndarray:
+    """A sound as it is kept and joined: made, trimmed, and for a character (#1033) with its
+    effect on top."""
+    audio = trimmed(engine.say(text, lang, voice, speed, steps), engine.rate)
+    return characters.dressed(audio, engine.rate, voice)
 
 
 def joined(parts: list[np.ndarray], rate: int, lead: float = LEAD_S,
