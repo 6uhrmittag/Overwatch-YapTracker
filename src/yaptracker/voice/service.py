@@ -170,11 +170,13 @@ class ReadAloud:
                 if child is self._child:
                     self._give_up(BROKEN)
         elif kind == "playing":
-            job, waited, made, cpu, sound = details
+            job, waited, made, cpu, sound, *more = details
             lang, voice, chars = self._said.get(job, ("?", -1, 0))
+            how = "made before, ready" if more and more[0] else "made"  # #1024
             log.info(
-                "voice: line %d (%s, %s, %d chars) waited %.2f s, made in %.2f s (%.2f s CPU), "
-                "%.1f s of sound", job, voice_name(voice), lang, chars, waited, made, cpu, sound,
+                "voice: line %d (%s, %s, %d chars) waited %.2f s, %s in %.2f s (%.2f s CPU), "
+                "%.1f s of sound", job, voice_name(voice), lang, chars, waited, how, made, cpu,
+                sound,
             )  # fmt: skip
         elif kind == "skipped":
             if not str(details[1]).startswith(("hushed", "nothing")):
