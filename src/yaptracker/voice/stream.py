@@ -103,17 +103,22 @@ class _Feed:
     def __init__(self, chunks: Iterable[bytes]) -> None:
         self._chunks, self._parts, self._lock = chunks, [], threading.Lock()
         self.over, self.error = False, ""
+        self._closed = False
         threading.Thread(target=self._run, name="voice stream", daemon=True).start()
 
     def _run(self) -> None:
         try:
             for chunk in self._chunks:
+                if self._closed:  # stopped: nobody takes the rest, so it isn't read either
+                    break
                 with self._lock:
                     self._parts.append(bytes(chunk))
         except Exception as error:  # the connection broke: what came is played, faded out
-            self.error = f"{type(error).__name__}: {error}"
+            if not self._closed:
+                self.error = f"{type(error).__name__}: {error}"
         finally:
             self.over = True
+            self._end()  # on this thread: a generator can only be closed where it runs
 
     def take(self) -> bytes:
         with self._lock:
@@ -121,8 +126,14 @@ class _Feed:
         return b"".join(parts)
 
     def close(self) -> None:
-        """Whoever sends the pieces is told to stop (an HTTP answer is closed). A generator
-        that waits right now can't be closed from here: it ends by itself."""
+        """The sound is over or stopped: no more pieces are read. Whoever sends them is told
+        at once when that works from here (an HTTP answer that waits for the network is
+        closed, and its read ends); a generator that waits right now can't be closed from
+        another thread, it ends on its own after its next piece."""
+        self._closed = True
+        self._end()
+
+    def _end(self) -> None:
         close = getattr(self._chunks, "close", None)
         if close is not None:
             with contextlib.suppress(Exception):
@@ -161,11 +172,15 @@ class WaveOut:
 
     def play(self, chunks: Iterable[bytes], rate: int, gain: float = 1.0) -> Played:
         self._cut.clear()
+        self.open(rate)  # before anything is read: without an output nothing is asked for
         feed = _Feed(chunks)
         held: deque = deque()  # (header, buffer) Windows still reads: kept until it is done
+        broken = False
         try:
-            self.open(rate)
             return self._play(feed, rate, gain, held)
+        except OSError:  # the output went away (a headset unplugged): the next line opens anew
+            broken = True
+            raise
         finally:
             feed.close()
             if self._handle is not None:
@@ -175,6 +190,8 @@ class WaveOut:
                     self._mm.waveOutUnprepareHeader(
                         self._handle, ctypes.byref(header), ctypes.sizeof(header)
                     )
+                if broken:
+                    self.close()
 
     def _play(self, feed: _Feed, rate: int, gain: float, held: deque) -> Played:
         block, start = int(BLOCK_S * rate) * 2, int(START_S * rate) * 2
@@ -202,17 +219,22 @@ class WaveOut:
                 )
             started = started or over or sum(map(len, ready)) >= start
             if started:
-                # One block stays here while more may come: if Windows has nothing left to
-                # play, that block goes out ending in a fade, and the next begins with one.
+                # One block stays here while more may come. When Windows is on its last block
+                # and nothing followed, that block goes out ending in a fade, while the last
+                # one still plays: the sound runs dry without a click. It then waits for
+                # START_S of sound again, and the first block after begins with a fade.
                 last = over and not feed.error
                 while len(ready) > (0 if last else 1):
                     piece = ready.popleft()
                     if dry:
                         piece, dry = faded(piece, out=False), False
                     played += self._write(louder(piece, gain), held)
-                if ready and not last and (not held or over):  # dry, or the pieces broke off
-                    played += self._write(louder(faded(ready.popleft(), out=True), gain), held)
-                    dry, dried = True, dried + (0 if over else 1)
+                if ready and not last and (over or len(held) <= 1):
+                    piece = ready.popleft()
+                    if dry:  # one block alone after a dry spell: in and out
+                        piece = faded(piece, out=False)
+                    played += self._write(louder(faded(piece, out=True), gain), held)
+                    dry, dried, started = True, dried + (0 if over else 1), over
             if over and not ready and not held:
                 return Played(played / 2 / rate, not feed.error, dried, feed.error)
             time.sleep(LOOK_S)

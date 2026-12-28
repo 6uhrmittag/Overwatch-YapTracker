@@ -5,6 +5,7 @@ import threading
 import time
 
 import numpy as np
+import pytest
 
 from yaptracker.voice.stream import BLOCK_S, START_S, WHDR_DONE, SilentOutput, WaveOut, louder
 
@@ -17,6 +18,7 @@ class FakeMm:
     def __init__(self):
         self.written: list[tuple[float, bytes]] = []  # (when, block)
         self.opens = self.closes = self.resets = self.unprepared = 0
+        self.unplugged = False
         self._free_at = 0.0
         self._pending = []
         self._lock = threading.Lock()
@@ -31,6 +33,8 @@ class FakeMm:
         return 0
 
     def waveOutWrite(self, handle, header, size):  # noqa: N802
+        if self.unplugged:
+            return 11
         header = header._obj
         block = ctypes.string_at(header.lpData, header.dwBufferLength)
         now = time.monotonic()
@@ -117,6 +121,55 @@ def test_sound_that_runs_dry_fades_out_and_in_again():
     before, after = mm.written[gap - 1][1], mm.written[gap][1]
     assert last_sample(before) == 0 and int(np.frombuffer(after, "<i2")[0]) == 0  # no click
     assert last_sample(after) == 1000 and last_sample(mm.written[0][1]) == 1000
+    # the fade was handed over while the block before it still played, not after the silence
+    assert mm.written[gap - 1][0] - mm.written[gap - 2][0] < 0.3
+
+
+def test_after_a_dry_spell_a_slow_stream_doesnt_pulse():
+    """Pieces that come one block at a time, as fast as speech: the sound waits for a little
+    of it again and then stays ahead (the review's finding: every block faded in and out)."""
+    block = int(BLOCK_S * RATE) * 2
+
+    def slow():
+        yield tone(0.3)
+        time.sleep(0.7)
+        for _ in range(12):
+            yield tone(BLOCK_S)
+            time.sleep(BLOCK_S)
+
+    mm = FakeMm()
+    played = WaveOut(mm).play(slow(), RATE)
+    assert played.whole and len(mm.sound()) == len(tone(0.3)) + 12 * block
+    starts_quiet = [b for _, b in mm.written if int(np.frombuffer(b, "<i2")[0]) == 0]
+    assert played.dry == 1 and len(starts_quiet) == 1
+
+
+def test_an_output_that_went_away_is_opened_anew_for_the_next_line():
+    mm = FakeMm()
+    out = WaveOut(mm)
+    mm.unplugged = True
+    with pytest.raises(OSError):
+        out.play(pieces(tone(0.3)), RATE)
+    assert mm.closes == 1
+    mm.unplugged = False
+    assert out.play(pieces(tone(0.3)), RATE).whole and mm.opens == 2
+
+
+def test_a_stopped_line_is_not_read_to_its_end():
+    ended = threading.Event()
+
+    def endless():
+        try:
+            while True:
+                yield tone(0.05)
+                time.sleep(0.02)
+        finally:
+            ended.set()
+
+    out = WaveOut(FakeMm())
+    threading.Timer(0.3, out.stop).start()
+    out.play(endless(), RATE)
+    assert ended.wait(5)  # the reading thread ends, and the source is closed
 
 
 def test_stop_is_silent_at_once_and_windows_lets_go_of_every_block():
