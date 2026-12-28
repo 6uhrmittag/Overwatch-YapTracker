@@ -266,6 +266,7 @@ class LiveVoice:
                 )  # fmt: skip
                 line.changed = now
                 line.changes += 1
+            line.own = fresh.role == "me"  # the speaker may have been put right
             line.translation, line.translation_to = fresh.translation, fresh.translation_to
             if now - line.changed >= self._settle_s and not self._awaits_translation(line, now):
                 del self._waiting[line.id]
@@ -279,8 +280,8 @@ class LiveVoice:
         """The line will most likely get a translation in a moment, and that is what is to be
         read: worth TRANSLATION_S, not more. Nothing is asked for here: only lines the app
         translates by itself anyway."""
-        if line.translation or now - line.arrived >= TRANSLATION_S:
-            return False
+        if line.translation or line.own or now - line.arrived >= TRANSLATION_S:
+            return False  # an own line is never translated
         if not (config.read_aloud_translation() and config.translate_chat()
                 and config.translate_auto()):  # fmt: skip
             return False
@@ -293,6 +294,7 @@ class LiveVoice:
         if fresh is None or not self._typed_by_others(fresh) or not self._whose(fresh, store):
             return False
         line.text, line.player_id, line.speaker = fresh.text, fresh.player_id, fresh.speaker_raw
+        line.own = fresh.role == "me"
         line.translation, line.translation_to = fresh.translation, fresh.translation_to
         return True
 
