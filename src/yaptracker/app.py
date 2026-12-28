@@ -630,8 +630,10 @@ def _read_aloud(smoke_test: bool) -> None:
     on and the voice was downloaded. Off: nothing starts, nothing is loaded."""
     from yaptracker.voice.service import ReadAloud
 
+    # A match that runs while Overwatch is captured; a match left open after the game was
+    # closed is no reason to wait (#1030).
     runtime.read_aloud = ReadAloud(
-        in_match=lambda: runtime.matches is not None and runtime.matches.running
+        in_match=lambda: _capturing() and runtime.matches is not None and runtime.matches.running
     )
     cpu_parts.others = lambda: runtime.read_aloud.cpu_s
     from yaptracker.voice.live import LiveVoice

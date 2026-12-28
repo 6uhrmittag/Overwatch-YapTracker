@@ -8,6 +8,7 @@ and started once more; the second time the switch goes off and Settings says why
 import logging
 import shutil
 import threading
+import time
 from collections.abc import Callable
 from pathlib import Path
 
@@ -20,6 +21,7 @@ from yaptracker.voice.model import VoiceModel
 log = logging.getLogger(__name__)
 
 TRY_IT = "Good game, well played! Thanks for the heals."
+CALM_S = 60.0  # after a match nothing is made ahead for this long: its last lines go first
 GAVE_UP = "The voice stopped twice, so I switched it off. Open logs says more."
 BROKEN = "The voice couldn't start. Delete the voice and download it again."
 NO_PROCESS = "The voice couldn't start. Open logs says more."
@@ -42,6 +44,7 @@ class ReadAloud:
         self._in_match = in_match  # common phrases are made ahead only outside a match (#1030)
         self._ahead: tuple | None = None  # the list the process was last given
         self._resting: bool | None = None  # and whether it was told to wait for the match's end
+        self._calm = 0.0  # until then (monotonic) nothing is made ahead after a match
         self._lock = threading.RLock()
         self._child: VoiceChild | None = None
         self._restarted = False
@@ -111,6 +114,11 @@ class ReadAloud:
             self._ahead, self._resting = plan, None
             child.ahead(ahead.folder(self.model.path), ahead.phrases(voices), speed, steps)
         resting = bool(self._in_match())
+        now = time.monotonic()
+        if resting:
+            self._calm = now + CALM_S
+        elif now < self._calm:
+            resting = True  # the match just ended: the "gg" lines come now, they go first
         if resting != self._resting:
             self._resting = resting
             child.rest(resting)
@@ -218,6 +226,8 @@ class ReadAloud:
                          "ready", made, cpu, ready, wanted)  # fmt: skip
             else:
                 log.info("voice: %d of %d common phrases are ready", ready, wanted)
+        elif kind == "trouble":
+            log.warning("voice: %s", details[0])
         elif kind == "skipped":
             if not str(details[1]).startswith(("hushed", "nothing")):
                 log.warning("voice: line %d not spoken (%s)", details[0], details[1])

@@ -623,8 +623,33 @@ def test_common_phrases_are_made_ahead_outside_a_match_and_kept_on_disk(tmp_path
         again.ahead(ready, items[:2], 1.1, 8)
         wait_for(lambda: aheads(), "the list was read")
         assert aheads()[0][1:4] == (0, 2, 2)
+        # Another speed and back (#1030 review): the files of the first list are swept by the
+        # second, and the third must write them again, though the sounds are still in memory.
+        again.ahead(ready, items[:2], 1.3, 8)
+        again.rest(False)
+        wait_for(lambda: len(aheads()) == 3, "the list at another speed is through")
+        again.ahead(ready, items[:2], 1.1, 8)
+        wait_for(lambda: len(aheads()) >= 4 and aheads()[-1][2] == 2, "back at the first speed")
+        files = sorted(f.name for f in ready.glob("*.npy"))
+        assert len(files) == 2
+        (ready / files[0]).write_bytes(b"")  # a power cut left an empty file
     finally:
         again.stop()
+    heard.events.clear()
+    third = VoiceChild(tmp_path / "voice", heard, heard.gone.append, make_engine, make_player)
+    third.start()
+    try:  # the empty file is no reason to give up: that sound is made anew
+        third.ahead(ready, items[:2], 1.1, 8)
+        third.rest(False)
+        wait_for(lambda: len(aheads()) == 2, "the broken one was made again")
+        assert aheads()[0][1:4] == (0, 1, 2) and aheads()[1][1:4] == (1, 2, 2)
+        assert all(f.stat().st_size > 0 for f in ready.glob("*.npy"))
+        # a new speaker says a phrase that is ready: only the name is made, joined to it
+        job = third.say(("Noodle says", "good game"), "en", 3, 1.1, 0.8, 8)
+        wait_for(lambda: "done" in heard.kinds(job), "the line was spoken")
+        assert next(e for e in heard.events if e[0] == "playing")[6] == (1, 2)
+    finally:
+        third.stop()
 
 
 def test_the_service_has_phrases_made_only_outside_a_match(tmp_path):
@@ -647,6 +672,9 @@ def test_the_service_has_phrases_made_only_outside_a_match(tmp_path):
     assert plan[2] == ahead.phrases(voices) and ("good game", "en", voices[0]) in plan[2]
     assert len(plan[2]) == len(set(plan[2])) and all(words for words, _, _ in plan[2])
     match["runs"] = False
+    service.tick()
+    assert child.said[2:] == []  # the match just ended: its last lines go first
+    service._calm = 0.0  # a minute later
     service.tick()
     assert child.said[2:] == [("rest", False)]
     config.save_read_aloud_voices(voices[:2])  # another choice of voices: a new list

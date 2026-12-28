@@ -48,6 +48,15 @@ class Sounds:
         """A sound made ahead, as it is kept on disk (16 bit): there for good."""
         self._ahead[key] = pcm.astype(np.int16)
 
+    def only(self, keys: set) -> None:
+        """A new list of sounds made ahead: the ones it doesn't name are let go."""
+        self._ahead = {key: pcm for key, pcm in self._ahead.items() if key in keys}
+
+    def kept(self, key: tuple) -> np.ndarray | None:
+        """The sound as it is kept (16 bit), to write it to disk."""
+        found = self._ahead.get(key)
+        return found if found is not None else self._sounds.get(key)
+
     @staticmethod
     def pcm(audio: np.ndarray) -> np.ndarray:
         """Whole, not clipped: a peak above 1 is brought down, the loudness is set when it

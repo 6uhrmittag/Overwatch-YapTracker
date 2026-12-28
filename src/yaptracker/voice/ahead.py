@@ -11,10 +11,14 @@ from pathlib import Path
 
 from yaptracker.voice.words import for_voice
 
-TYPED = {
-    "en": "gg wp|gg|glhf|ggs|wp|u2|ty|thx|hello|hi|hey|nice|sorry|lol|yes|no|ok|haha|uwu|np|gj|mb",
-    "de": "gg wp|gg|glhf|ggs|hallo|danke|ja|nein",
-}
+# The same list for every language a short line may be spoken in: "nice" by somebody whose last
+# clear line was German is a German line for the voice, and "hallo" as a first line an English
+# one (live.py: unsure means the speaker's last language, else English).
+TYPED = (
+    "gg wp|gg|glhf|ggs|wp|u2|ty|thx|hello|hi|hey|nice|sorry|lol|yes|no|ok|haha|uwu|np|gj|mb|"
+    "hallo|danke|ja|nein"
+)
+LANGUAGES = ("en", "de")
 
 
 def folder(voice: Path) -> Path:
@@ -25,8 +29,8 @@ def folder(voice: Path) -> Path:
 def phrases(voices) -> list[tuple[str, str, int]]:
     """(words, language, voice) of every sound to have ready, the commonest first."""
     wanted = []
-    for lang, typed in TYPED.items():
-        for words in dict.fromkeys(for_voice(line, lang) for line in typed.split("|")):
+    for lang in LANGUAGES:
+        for words in dict.fromkeys(for_voice(line, lang) for line in TYPED.split("|")):
             wanted += [(words, lang, voice) for voice in voices if words]
     return wanted
 

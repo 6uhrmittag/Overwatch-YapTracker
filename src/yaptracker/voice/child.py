@@ -24,6 +24,7 @@ Up:   ("ready", load_s, mb, cpu) | ("broken", reason) once, after the model load
 `cpu`: the process's CPU seconds so far, for the app's "whole app" numbers; `mb`: its memory.
       ("ahead", made, ready, wanted, cpu_s)       a list was read (made 0) or is through:
                                                   `ready` of `wanted` sounds are there
+      ("trouble", what)                           something failed that no line waits for
       ("skipped", id, why)                        never sounded: hushed first, nothing to say,
                                                   or "too late" (making it took too long)
 """
@@ -175,8 +176,10 @@ class _Server:
             except queue.Empty:  # nobody waits: one sound of the list, then look again
                 with self._lock:
                     plan, self._plan, resting = self._plan, None, self._resting
-                with contextlib.suppress(Exception):  # never in the way of a line
+                try:
                     ahead.step(plan, resting)
+                except Exception as error:  # never in the way of a line, but said in the log
+                    self._send("trouble", f"making phrases ahead: {type(error).__name__}: {error}")
                 continue
             round_, asked, job, text, lang, voice, speed, volume, steps = line
             if round_ != self._round:
@@ -187,10 +190,12 @@ class _Server:
             name = None  # a name to make afterwards, for the next time
             try:
                 parts, kept = [], 0
-                if len(texts) == 2 and key_of(texts[0], lang, voice, speed, steps) not in sounds:
-                    # A name nobody said yet: name and line as one sound, as before #1028. Two
-                    # makings would cost this line about half a second of CPU more; the name
-                    # alone is made once the line is on its way.
+                keys = [key_of(part, lang, voice, speed, steps) for part in texts]
+                if len(texts) == 2 and keys[0] not in sounds and keys[1] not in sounds:
+                    # A name nobody said yet before a line nobody said yet: both as one sound,
+                    # as before #1028. Two makings would cost this line about half a second of
+                    # CPU more; the name alone is made once the line is on its way. (A line
+                    # that is kept gets only its name made: one making as well.)
                     name, texts = texts[0], [f"{texts[0]}: {texts[1]}"]
                     whole = trimmed(engine.say(texts[0], lang, voice, speed, steps), engine.rate)
                     parts, texts = [whole], []
@@ -273,20 +278,28 @@ class _Ahead:
         if plan is not None:
             folder, items, speed, steps = plan
             self._folder, self._todo, self._made, self._cpu = Path(folder), [], 0, 0.0
-            self._wanted = len(items)
-            keep = set()
+            keys = {}
             for words, lang, voice in items:
-                key = key_of(words, lang, voice, speed, steps)
-                keep.add(file_of(key))
-                if key in self._sounds:
-                    continue
+                keys[key_of(words, lang, voice, speed, steps)] = (words, lang, voice)
+            self._wanted = len(keys)
+            self._sounds.only(set(keys))  # another speed, a voice no longer ticked
+            for key, (words, lang, voice) in keys.items():
+                file = self._folder / file_of(key)
                 try:
-                    self._sounds.pin(key, np.load(self._folder / file_of(key)))
-                except (OSError, ValueError):  # not there yet, or half written
+                    self._sounds.pin(key, np.load(file))
+                    continue
+                except Exception:  # not there yet, empty or half written: made anew
+                    pass
+                pcm = self._sounds.kept(key)
+                if pcm is not None:  # made this evening, or for a list before: now on disk too
+                    self._sounds.pin(key, pcm)
+                    self._save(key, pcm)
+                else:
                     self._todo.append((key, words, lang, voice, speed, steps))
-            with contextlib.suppress(OSError):  # another speed, a voice no longer ticked
+            names = {file_of(key) for key in keys}
+            with contextlib.suppress(OSError):
                 for old in self._folder.glob("*.npy"):
-                    if old.name not in keep:
+                    if old.name not in names:
                         old.unlink()
             self._send("ahead", 0, self._wanted - len(self._todo), self._wanted, 0.0)
         if self._todo and not resting:
@@ -298,16 +311,23 @@ class _Ahead:
                 pcm = self._sounds.pcm(audio)
                 self._sounds.pin(key, pcm)
                 self._made += 1
-                with contextlib.suppress(OSError):  # a full disk: it is made again next time
-                    self._folder.mkdir(parents=True, exist_ok=True)
-                    part = self._folder / (file_of(key) + ".part")
-                    with open(part, "wb") as file:
-                        np.save(file, pcm)
-                    os.replace(part, self._folder / file_of(key))
+                self._save(key, pcm)
             else:
                 self._wanted -= 1  # nothing to say in it: not a sound to wait for
             if not self._todo:  # the list is through
                 self._send("ahead", self._made, self._wanted, self._wanted, self._cpu)
+
+    def _save(self, key: tuple, pcm) -> None:
+        import numpy as np
+
+        from yaptracker.voice.ahead import file_of
+
+        with contextlib.suppress(OSError):  # a full disk: it is made again next time
+            self._folder.mkdir(parents=True, exist_ok=True)
+            part = self._folder / (file_of(key) + ".part")
+            with open(part, "wb") as file:
+                np.save(file, pcm)
+            os.replace(part, self._folder / file_of(key))
 
 
 def _main(down, up, folder, make_engine, make_player, late_s: float = 0.0) -> None:
