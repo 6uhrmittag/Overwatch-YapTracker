@@ -37,10 +37,41 @@ def test_ordinary_lines_are_clear(line):
     assert KNOWN.clear(line) == ("void" not in line), line
 
 
+@pytest.mark.parametrize(("names", "lines"), [
+    # every case of the review of #1062: none of these lines may be clear
+    (["Lili", "Lil", "Zzz", "69"], ["gj lili", "ty zzz", "gj 69", "lil nice"]),
+    (["Mr_X", "x_ana", "A-Z", "K2so"],
+     ["ty mr_x,pls", "x_ana,pls", "ty mr x", "a z", "k2so,pls"]),
+    (["K1ng77", "T0m5", "Sam1"], ["gj king", "hi tom", "gj sam"]),
+    (["PandaExpress", "TacoEater", "Panda Express2"],
+     ["panda express carried", "taco eater", "pandaexpress gg"]),
+    (["Kettle", "Tomas", "PixelPanda"],
+     ["gj kettel", "gj kattle", "gj tomaz", "pixel pamda carried", "xXpixelpamdaXx"]),
+    (["Zoë", "Sue", "Chloe"], ["zoee", "sueee nice", "chloeee"]),
+    (["Bjørn", "Łukasz", "Ærin"], ["gj bjorn", "gj lukasz", "gj aerin"]),
+    (["小猫"], ["gg 小猫nice", "小猫好厉害"]),
+])  # fmt: skip
+def test_names_that_are_hard_to_recognise(names, lines):
+    known = Names(names)
+    for line in lines:
+        assert not known.clear(line), line
+    assert known.clear("good game, that was close") and known.clear("thank you for the heals")
+
+
+def test_everyday_lines_stay_clear_beside_many_names():
+    known = Names(["Ana", "Kiri", "Marv", "PixelPanda", "Jäger", "Noodle", "Kettle", "K1ng",
+                   "Mr_X", "Tomas", "Lili", "Zzz", "小猫"])  # fmt: skip
+    for line in ("thank you for the heals", "can u help", "good game", "nice", "thanks",
+                 "nice shot that was amazing", "group up please", "who is on the cart",
+                 "das war richtig gut gespielt", "better luck next time", "i need healing",
+                 "lol that was close", "mr nice guy", "", "!!! ???"):  # fmt: skip
+        assert known.clear(line), line
+
+
 def test_you_and_single_letters_are_nobody():
     """A row once read as "You", or one letter: no name, or nearly nothing would go online."""
     names = Names(["You", "YOU", "U", "u", "", "  ", "99", "Ok", "1", "0_0"])
-    assert len(names) == 1  # "Ok" is somebody's name; the rest is nobody
+    assert not names.clear("gj 99") and not names.clear("0_0 hi")  # a name of digits is one
     assert names.clear("thank you") and names.clear("can u help")
     assert not names.clear("ok then")  # a name that is an everyday word stays on the PC
 
@@ -49,17 +80,31 @@ def test_names_can_be_added_later():
     names = Names(["Ana"])
     assert names.clear("gj kettle")
     names.add(["Kettle", "Kettle"])
-    assert not names.clear("gj kettle") and len(names) == 2
+    assert not names.clear("gj kettle")
     names.add(["K1ng"])  # two ways to write it: without its digit, and with it as a letter
-    assert len(names) == 4 and not names.clear("gj king") and not names.clear("gj k1ng")
+    assert not names.clear("gj king") and not names.clear("gj k1ng")
 
 
 @pytest.mark.parametrize(("text", "why"), [
     ("add my main Zephyr#21834 for comp", "a BattleTag in it"),
     ("Zephyr#2183", "a BattleTag in it"),
+    ("add Biscuit #1234 he is my friend", "a BattleTag in it"),
+    ("add Biscuit#I234", "a BattleTag in it"),
+    ("follow @kettleblack_ttv on twitch", "a handle in it"),
     ("nice [Kettle]: hi all", "two people's lines in one"),
+    ("gg [Kettle]; hi", "two people's lines in one"),
+    ("gg [Kettle: hi", "two people's lines in one"),
+    ("gg [Kettle] hi", "two people's lines in one"),
+    ("gg IKettlel: hi", "two people's lines in one"),
+    ("nice Kettle (Ana): Hello!", "two people's lines in one"),
     ("gg wp Kettle switched to Ana (was Mercy).", "a game row glued on"),
+    ("gg wp Kettle left the game.", "a game row glued on"),
+    ("gg Kettle is now online", "a game row glued on"),
+    ("gg wp Kettle's group wants to stay as a team", "a game row glued on"),
+    ("gg wp You endorsed Kettle", "a game row glued on"),
+    ("gg Kettle started playing Overwatch. lol", "a game row glued on"),
     ("gg wp", ""), ("we are #1", ""), ("rank #3 today", ""), ("nice \u25c7 play", ""),
+    (":) nice", ""), ("gg :D", ""), ("lol :3", ""), ("nice [icon:heal] thanks", ""),
 ])  # fmt: skip
 def test_shapes_that_never_go_online_whoever_is_known(text, why):
     assert gate.shape(text) == why

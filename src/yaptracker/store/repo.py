@@ -1163,6 +1163,17 @@ class Store:
                               "ORDER BY id LIMIT ?", (message_id, limit))  # fmt: skip
         return [Message(*row) for row in rows]
 
+    def rows_with_names(self) -> list[tuple[str, str | None, str | None, str]]:
+        """(channel, speaker, hero, text) of every stored row that can name somebody besides
+        through the players (#1062): each speaker once, and the game's own rows and wheel
+        lines whole (`yapped.row_names` reads whom they are about)."""
+        return self._read(
+            "SELECT DISTINCT 'match', speaker_raw, NULL, '' FROM chat_messages "
+            "WHERE speaker_raw IS NOT NULL AND channel != 'system' AND hero IS NULL "
+            "UNION ALL SELECT channel, speaker_raw, hero, COALESCE(text, '') FROM chat_messages "
+            "WHERE channel = 'system' OR hero IS NOT NULL"
+        )
+
     def lines_since(self, ts: float) -> list[Message]:
         """Every line stored since `ts`, in any match or none, deleted ones too (#504)."""
         rows = self._read(f"SELECT {_MESSAGE_COLUMNS} FROM chat_messages WHERE ts >= ?", (ts,))

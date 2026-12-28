@@ -733,6 +733,21 @@ def test_names_only_a_game_row_holds_are_known_too(rig):
     assert spoken_online(rig, "what a play that was")[0] == INWORLD
 
 
+def test_names_from_older_evenings_and_rows_put_right_are_known(rig):
+    """Endorsed last week and never seen again: the store still has the name. And a game row
+    read wrong at first, then put right in place, names the right one."""
+    online_on()
+    rig.line("You endorsed Biscuit!", who=None, channel="system", ago=7 * 86400)
+    rig.line("started playing Overwatch.", who="Crumpet", channel="system", ago=30 * 86400,
+             player_id=None)  # fmt: skip
+    assert spoken_online(rig, "biscuit was so good") is None
+    assert spoken_online(rig, "is crumpet coming later") is None
+    row = rig.line("You endorsed Kett!", who=None, channel="system")
+    assert spoken_online(rig, "what a play that was")[0] == INWORLD  # the gate has looked
+    rig.store.update_message(row, channel="system", text="You endorsed KettleBlack!")
+    assert spoken_online(rig, "ty kettleblack") is None
+
+
 def test_a_name_added_in_settings_counts_for_the_very_next_line(rig):
     online_on()
     assert spoken_online(rig, "gj zephyr")[0] == INWORLD  # nobody the app knows

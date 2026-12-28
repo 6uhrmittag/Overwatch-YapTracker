@@ -68,7 +68,7 @@ SAME_TEXT = 90  # rapidfuzz ratio from which two readings are the same line
 PIECE = 4  # letters from which the start or end of the line before counts as a piece of it
 KNOWN = ("friend", "fun", "neutral")
 SAYS = {"en": "{name} says", "de": "{name} sagt"}  # a sound of its own before the line
-EVENING_S = 12 * 3600.0  # rows this old still name people a line of now may be about
+NAMED_AGAIN_S = 900.0  # rows this new are asked for their names again: put right in place
 
 
 @dataclass
@@ -122,7 +122,8 @@ class LiveVoice:
         self._online_cast = Cast()  # who has which online voice, for one match
         # Names only rows hold (who spoke, whom a game row names): never online (gate.py).
         self._speakers: set[str] = set()
-        self._evening_read = False  # the rows from before this voice looked, read once
+        self._rows_read = False  # every stored row's names, read once (and after a pause)
+        self._named: set[str] = set()  # the rows' names that are among the known ones already
         self._names: tuple[tuple, gate.Names] | None = None  # (what they were made of, keys)
         self._online: Counter = Counter()  # this match: "asked", "kept", and why the PC spoke
         self._first_sounds: list[float] = []
@@ -204,7 +205,7 @@ class LiveVoice:
         if self._last is not None:
             self._summary()
         self._last, self._job = None, None
-        self._evening_read = False  # rows stored while it is off name people too
+        self._rows_read = False  # rows stored while it is off name people too
         self._waiting.clear()
         self._ready.clear()
 
@@ -445,21 +446,28 @@ class LiveVoice:
     def _nameless(self, store, stored: str, words: tuple[str, ...]) -> str:
         """ "" when the line may go online, else why not. stored: the text as the store has it
         (asked for its shape); words: every text of it, as stored and as it would go out.
-        The known names: every player and alias, you, your crew, and everybody the evening's
-        rows name (a speaker may not be a player, a game row's names never are)."""
+        The known names: every player and alias, you, your crew, and everybody any stored
+        row names (a speaker may not be a player, a game row's names never are)."""
         if why := gate.shape(stored):
             return why
-        if not self._evening_read:  # rows from before this voice looked: an app start
-            for message in store.lines_since(self._now() - EVENING_S):  # mid-evening, a switch
-                self._name_row(message)
-            self._evening_read = True
+        from yaptracker import yapped
+
+        if not self._rows_read:  # every row the store has: somebody endorsed last week,
+            for row in store.rows_with_names():  # a friend who "started playing"
+                self._name_row(yapped._Row(*row))
+            self._rows_read = True
+        for message in store.lines_since(self._now() - NAMED_AGAIN_S):
+            self._name_row(message)  # a row put right in place names somebody else now
         rows, me = store.player_names(), config.identity()
-        made_of = (rows, len(self._speakers), tuple(me.me), tuple(me.crew))
+        made_of = (rows, tuple(me.me), tuple(me.crew))
         if self._names is None or self._names[0] != made_of:  # by the names, never by a count
             names = gate.Names(name for _, name in rows)
-            names.add([*self._speakers, *me.me, *me.crew])
-            self._names = (made_of, names)
+            names.add([*me.me, *me.crew])
+            self._names, self._named = (made_of, names), set()
         known = self._names[1]
+        new = self._speakers - self._named  # the rows' names: only ever more of them
+        known.add(new)
+        self._named |= new
         return "" if all(known.clear(text) for text in words if text) else "a name in it"
 
     def _went_online(self, job, how, why, sent, letters, model, voice, first_s, anew) -> None:
