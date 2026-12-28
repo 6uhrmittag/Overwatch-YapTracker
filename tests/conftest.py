@@ -74,3 +74,14 @@ def _no_voice_download(monkeypatch):
     from yaptracker.voice import model
 
     monkeypatch.setattr(model, "allowed", lambda url, redirect=False: False)
+
+
+@pytest.fixture(autouse=True)
+def _no_online_voice(monkeypatch):
+    """No test asks OpenRouter for a voice (#1032): its own tests pass a fake connection."""
+    from yaptracker.voice import online
+
+    def refuse(timeout):
+        raise AssertionError("a test tried to reach OpenRouter for a voice")
+
+    monkeypatch.setattr(online, "connect", refuse)
