@@ -511,3 +511,36 @@ def test_a_sound_that_never_ends_for_windows_is_given_up(monkeypatch):
     started = time.monotonic()
     sound.WinSound(call=windows).play(sound._silence(0.1, 8000))
     assert time.monotonic() - started < 5.0
+
+
+def test_the_same_words_by_the_same_voice_are_made_once(child, heard):
+    """#1024: "good game" comes every match; the second time its sound is there already."""
+    first = child.say("good game", "en", 3, 1.1, 0.8, 8)
+    again = child.say("Good game!", "en", 3, 1.1, 0.5, 8)  # other case, sign and volume
+    other = child.say("good game", "en", 4, 1.1, 0.8, 8)  # another voice: another sound
+    wait_for(lambda: "done" in heard.kinds(other), "all three were spoken")
+    playing = {e[1]: e for e in heard.events if e[0] == "playing"}
+    assert [playing[job][6] for job in (first, again, other)] == [False, True, False]
+    assert playing[again][5] == playing[first][5]  # the same sound
+
+
+def test_sounds_kept_are_the_newest_and_never_the_long_ones():
+    from yaptracker.voice.cache import Sounds, key_of
+
+    assert key_of("GG  wp!", "EN", 3, 1.1, 8) == key_of("gg wp", "en", 3, 1.1, 8)
+    assert key_of("gg?", "en", 3, 1.1, 8) != key_of("gg", "en", 3, 1.1, 8)  # a question
+    assert key_of("gg", "en", 3, 1.1, 8) != key_of("gg", "en", 3, 1.3, 8)  # another speed
+    assert key_of("in Maßen", "de", 3, 1.1, 8) != key_of("in Massen", "de", 3, 1.1, 8)
+    sounds = Sounds(rate=100, kept_s=3.0, longest_s=1.5)
+    one, two = np.full(100, 0.5, np.float32), np.full(100, -0.25, np.float32)
+    sounds.put("a", one)
+    sounds.put("b", two)
+    sounds.put("long", np.zeros(200, np.float32))  # too long to come again
+    sounds.put("nothing", np.zeros(0, np.float32))
+    assert len(sounds) == 2 and sounds.get("long") is None
+    assert np.allclose(sounds.get("a"), one, atol=1e-4)  # used: "b" is the oldest now
+    sounds.put("c", one)
+    sounds.put("d", one)
+    assert sounds.get("b") is None and sounds.get("a") is not None and len(sounds) == 3
+    sounds.put("loud", np.array([0.5, -2.0, 1.0], np.float32))  # brought down, not clipped
+    assert np.allclose(sounds.get("loud"), [0.25, -1.0, 0.5], atol=1e-4)

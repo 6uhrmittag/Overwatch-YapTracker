@@ -12,7 +12,8 @@ comes up the other.
 
 Down: ("say", id, text, lang, voice, speed, volume, steps) | ("hush",) | None (end).
 Up:   ("ready", load_s, mb, cpu) | ("broken", reason) once, after the model loaded (or not)
-      ("playing", id, wait_s, make_s, cpu_s, sound_s)   the line starts to sound now
+      ("playing", id, wait_s, make_s, cpu_s, sound_s, kept)   the line starts to sound now;
+                                                  kept: its sound was made before (#1024)
       ("done", id, whole, mb, cpu)                it ended; whole=False: cut by a hush
 `cpu`: the process's CPU seconds so far, for the app's "whole app" numbers; `mb`: its memory.
       ("skipped", id, why)                        never sounded: hushed first, nothing to say,
@@ -138,6 +139,7 @@ class _Server:
             time.sleep(0.02)
 
     def _make(self) -> None:
+        from yaptracker.voice.cache import Sounds, key_of
         from yaptracker.voice.engine import wav
 
         started = time.monotonic()
@@ -148,14 +150,20 @@ class _Server:
             self._send("broken", f"{type(error).__name__}: {error}")
             return
         self._send("ready", time.monotonic() - started, memory_mb(), time.process_time())
+        sounds = Sounds(engine.rate)
         while True:
             round_, asked, job, text, lang, voice, speed, volume, steps = self._jobs.get()
             if round_ != self._round:
                 self._send("skipped", job, "hushed")
                 continue
             wall, cpu = time.monotonic(), time.thread_time()
+            key = key_of(text, lang, voice, speed, steps)
             try:
-                audio = engine.say(text, lang, voice, speed, steps)
+                audio = sounds.get(key)  # the same words by the same voice: made before
+                kept = audio is not None
+                if not kept:
+                    audio = engine.say(text, lang, voice, speed, steps)
+                    sounds.put(key, audio)
                 sound = wav(audio, engine.rate, volume) if len(audio) else b""
             except Exception as error:
                 self._send("skipped", job, f"failed: {type(error).__name__}: {error}")
@@ -172,7 +180,7 @@ class _Server:
             if took - worked > self._late_s:
                 self._send("skipped", job, "too late")
                 continue
-            made = (wall - asked, took, worked, len(audio) / engine.rate)
+            made = (wall - asked, took, worked, len(audio) / engine.rate, kept)
             self._sounds.put((round_, job, sound, made))  # waits while one is waiting already
 
     def _play(self) -> None:
