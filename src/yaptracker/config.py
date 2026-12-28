@@ -724,6 +724,46 @@ def save_read_aloud_online(on: bool, path: Path | None = None) -> None:
     _save(path, data)
 
 
+def read_aloud_online_model(path: Path | None = None) -> str:
+    """The model that speaks online (#1032): one of the app's fixed list, else its first."""
+    from yaptracker.voice import online
+
+    saved = _load(path or paths.config_file()).get("read_aloud_online_model")
+    return saved if saved in online.MODELS else online.DEFAULT_MODEL
+
+
+def save_read_aloud_online_model(model: str, path: Path | None = None) -> None:
+    path = path or paths.config_file()
+    data = _load(path)
+    data["read_aloud_online_model"] = model
+    _save(path, data)
+
+
+def read_aloud_online_voices(model: str, path: Path | None = None) -> tuple[str, ...]:
+    """The online voices given to players, for one model, never none: all of them until some
+    are unticked. Only voices the app offers."""
+    from yaptracker.voice import online
+
+    offered = tuple(voice.id for voice in online.MODELS[model].voices)
+    saved = _load(path or paths.config_file()).get("read_aloud_online_voices")
+    mine = saved.get(model) if isinstance(saved, dict) else None
+    if isinstance(mine, list):
+        ticked = tuple(voice for voice in offered if voice in mine)
+        if ticked:
+            return ticked
+    return offered
+
+
+def save_read_aloud_online_voices(model: str, voices, path: Path | None = None) -> None:
+    path = path or paths.config_file()
+    data = _load(path)
+    saved = data.get("read_aloud_online_voices")
+    saved = dict(saved) if isinstance(saved, dict) else {}
+    saved[model] = [str(voice) for voice in voices]
+    data["read_aloud_online_voices"] = saved
+    _save(path, data)
+
+
 def read_aloud_hero(path: Path | None = None) -> bool:
     """Voice fits the hero (#1050): a yapper whose hero is known speaks as the character of
     its kind. Off unless switched on."""

@@ -19,6 +19,12 @@ or dead voice can't touch capture, reading or storing. What is spoken:
   comes is dropped. A line that is late is worse than a line that is missing. Its turn comes
   HAND_OVER_S before the line before ends: the voice makes it meanwhile (#986).
 - Pause and Mute cut the sound at once and forget what was waiting.
+- with online voices on (#1032, off by default, the user's own OpenRouter key), a line is
+  spoken by a voice at OpenRouter. What goes out is the line's words as the voice gets them,
+  and nothing else. Never a line with a known name in it (a player, an alias, you, your crew,
+  anybody who spoke this evening): the PC's voice speaks that one, as it speaks every name
+  ("Noodle says"), every line of a yapper with a voice of their own, and every line once the
+  month's cap is reached. Whenever the check can't be made, the PC's voice speaks.
 
 The log has the delay from first seen to first sound for every line, and per match how many
 were spoken and dropped.
@@ -34,7 +40,7 @@ from dataclasses import dataclass
 from rapidfuzz import fuzz
 
 from yaptracker import config, glyphs, languages
-from yaptracker.voice import heroes
+from yaptracker.voice import gate, heroes, online
 from yaptracker.voice.cast import Cast, key_of
 from yaptracker.voice.words import for_voice, sayable
 
@@ -62,6 +68,7 @@ SAME_TEXT = 90  # rapidfuzz ratio from which two readings are the same line
 PIECE = 4  # letters from which the start or end of the line before counts as a piece of it
 KNOWN = ("friend", "fun", "neutral")
 SAYS = {"en": "{name} says", "de": "{name} sagt"}  # a sound of its own before the line
+EVENING_S = 12 * 3600.0  # rows this old still name people a line of now may be about
 
 
 @dataclass
@@ -106,8 +113,20 @@ class LiveVoice:
         clock: Callable[[], float] = time.monotonic,
         settle_s: float = SETTLE_S,
         timing: Callable[[int], tuple | None] = lambda message_id: None,
+        spend: Callable[[], object | None] = lambda: None,
     ) -> None:
         self._service, self._store, self._paused = service, store, paused
+        # Online voices (#1032). spend: the month's AI spending (ai_translate.Spend), shared
+        # with the translation; None (--dev, tests): no line goes online.
+        self._spend = spend
+        self._online_cast = Cast()  # who has which online voice, for one match
+        # Names only rows hold (who spoke, whom a game row names): never online (gate.py).
+        self._speakers: set[str] = set()
+        self._evening_read = False  # the rows from before this voice looked, read once
+        self._names: tuple[tuple, gate.Names] | None = None  # (what they were made of, keys)
+        self._online: Counter = Counter()  # this match: "asked", "kept", and why the PC spoke
+        self._first_sounds: list[float] = []
+        self._cost = 0.0
         self._timing = timing  # the reader's times for a stored line (#1035), for the log
         self._now, self._clock, self._settle_s = now, clock, settle_s
         self._lock = threading.RLock()
@@ -184,6 +203,7 @@ class LiveVoice:
         if self._last is not None:
             self._summary()
         self._last, self._job = None, None
+        self._evening_read = False  # rows stored while it is off name people too
         self._waiting.clear()
         self._ready.clear()
 
@@ -203,6 +223,7 @@ class LiveVoice:
             if len(self._taken) > REMEMBER:
                 self._taken.popitem(last=False)
             self._heroes.note(message)  # callouts and hero switches say who plays what
+            self._name_row(message)  # its names never go online
             if not self._typed_by_others(message):
                 continue
             if self._now() - message.ts > MAX_AGE_S:
@@ -368,18 +389,91 @@ class LiveVoice:
                 before = SAYS.get(lang, "{name}").format(name=line.speaker)
             picked = store.voice_of(line.player_id) if line.player_id is not None else None
             voice = self._cast.voice(key, config.read_aloud_voices(), picked)  # on the profile
+            own = picked is not None  # a voice of their own: the PC's voice speaks
             if picked is None and config.read_aloud_hero():
                 # Not through the cast: it would keep the character when the hero is switched
                 # to one that brings none. Then the yapper's normal voice is back.
                 playing = self._heroes.hero(line.speaker, line.match_id)
-                voice = heroes.character(playing) or voice
-            job = self._service.say(text, lang, voice, before)
+                character = heroes.character(playing)
+                if character is not None:
+                    voice, own = character, True
+            by = self._online_voice(store, key, own, line.text, text, said)
+            job = self._service.say(text, lang, voice, before, by)
             if job is None:  # the voice just went away
                 self._counts["no voice"] += 1
                 continue
             self._last_speaker = key
             self._job, self._ends = (job, line, self._clock()), None
             return
+
+    def _online_voice(self, store, key: int, own: bool, stored: str,
+                      *words: str) -> tuple[str, str] | None:  # fmt: skip
+        """(model, voice) when an online voice may speak this line, None: the PC's voice.
+        stored: the line's text in the store; words: as the voice gets it (what would go
+        out) and its translation. A known name in any of them keeps it on the PC."""
+        if not config.read_aloud_online() or not config.openrouter_key():
+            return None  # off, or no key: nothing changes
+        spend = self._spend()
+        try:
+            if own:
+                why = "a voice of their own"
+            elif not self._service.online_ok():
+                why = "online voices paused"
+            elif spend is None or spend.used() >= config.ai_cap():
+                why = "the month's cap"
+            else:
+                why = self._nameless(store, stored, (stored, *words))
+        except Exception:  # the check couldn't be made: the line stays on the PC
+            log.exception("voice: can't tell whether a line may go online: the PC's voice")
+            why = "not checked"
+        if why:
+            self._online[why] += 1
+            return None
+        model = config.read_aloud_online_model()
+        return model, self._online_cast.voice(key, config.read_aloud_online_voices(model))
+
+    def _name_row(self, message) -> None:
+        """The names a stored row has: who spoke (typed, the wheel, a game row), and whom the
+        row is about ("You endorsed Kettle!", a hero switch, "to Other (Hero)")."""
+        from yaptracker import yapped
+
+        if message.speaker_raw:
+            self._speakers.add(message.speaker_raw)
+        self._speakers.update(yapped.row_names(message))
+
+    def _nameless(self, store, stored: str, words: tuple[str, ...]) -> str:
+        """ "" when the line may go online, else why not. stored: the text as the store has it
+        (asked for its shape); words: every text of it, as stored and as it would go out.
+        The known names: every player and alias, you, your crew, and everybody the evening's
+        rows name (a speaker may not be a player, a game row's names never are)."""
+        if why := gate.shape(stored):
+            return why
+        if not self._evening_read:  # rows from before this voice looked: an app start
+            for message in store.lines_since(self._now() - EVENING_S):  # mid-evening, a switch
+                self._name_row(message)
+            self._evening_read = True
+        rows, me = store.player_names(), config.identity()
+        made_of = (rows, len(self._speakers), tuple(me.me), tuple(me.crew))
+        if self._names is None or self._names[0] != made_of:  # by the names, never by a count
+            names = gate.Names(name for _, name in rows)
+            names.add([*self._speakers, *me.me, *me.crew])
+            self._names = (made_of, names)
+        known = self._names[1]
+        return "" if all(known.clear(text) for text in words if text) else "a name in it"
+
+    def _went_online(self, job, how, why, sent, letters, model, voice, first_s, anew) -> None:
+        """What became of a line with an online voice (the process says so before it sounds):
+        counted for the match's log line, and what it cost goes to the month's spending.
+        Sent is billed, also when the answer came too late and the PC's voice spoke."""
+        if sent and model in online.MODELS:
+            cost = online.cost(model, "x" * int(letters))
+            self._cost += cost
+            spend = self._spend()
+            if spend is not None:
+                spend.add(cost)
+        self._online[how if how != "failed" else "the online voice failed"] += 1
+        if how == "asked":
+            self._first_sounds.append(float(first_s))
 
     def _left_out(self, why: str, message: int, seen: float, text: str, count=True) -> None:
         """One line stays silent: counted for the match's summary, and said in the log with
@@ -402,6 +496,9 @@ class LiveVoice:
 
     def _event(self, kind: str, *details) -> None:
         with self._lock:
+            if kind == "online":  # every one, also Settings' "Try it": it is billed all the same
+                self._went_online(*details)
+                return
             cut = kind == "skipped" and bool(details) and details[0] == self._sounding
             if cut:
                 self._sounding = None  # it began and then the sound failed: nobody heard it
@@ -456,7 +553,7 @@ class LiveVoice:
     def _in_match(self, match_id: int | None) -> None:
         if match_id != self._match:
             self._summary()
-            self._match, self._cast = match_id, Cast()
+            self._match, self._cast, self._online_cast = match_id, Cast(), Cast()
 
     def _summary(self) -> None:
         if self._counts:
@@ -465,6 +562,22 @@ class LiveVoice:
             typical = f", typically {middle} s after first seen" if delays else ""
             rest = ", ".join(f"{n} {why}" for why, n in sorted(self._counts.items())
                              if why != "spoken")  # fmt: skip
-            log.info("voice: match %s: %d spoken%s; not spoken: %s", self._match,
-                     self._counts["spoken"], typical, rest or "none")  # fmt: skip
+            log.info("voice: match %s: %d spoken%s%s; not spoken: %s", self._match,
+                     self._counts["spoken"], typical, self._online_summary(),
+                     rest or "none")  # fmt: skip
         self._counts, self._delays = Counter(), []
+        self._online, self._first_sounds, self._cost = Counter(), [], 0.0
+
+    def _online_summary(self) -> str:
+        """For the match's log line: how many lines an online voice spoke and how fast, what
+        they cost, and why the PC's voice spoke the others. "": online voices weren't in it."""
+        if not self._online:
+            return ""
+        asked, kept = self._online["asked"], self._online["kept"]
+        firsts = sorted(self._first_sounds)
+        fast = f", first sound typically {firsts[len(firsts) // 2]:.2f} s" if firsts else ""
+        again = f" ({kept} of them said before, free)" if kept else ""
+        pc = ", ".join(f"{n} {why}" for why, n in sorted(self._online.items())
+                       if why not in ("asked", "kept"))  # fmt: skip
+        return (f"; online voices: {asked + kept}{again}{fast}, about ${self._cost:.4f}; "
+                f"the PC's voice instead: {pc or 'none'}")  # fmt: skip
