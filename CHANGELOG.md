@@ -4,6 +4,14 @@ What changed in YapTracker, newest first, in plain words. Every merge is a pre-r
 
 ## v1.4: on the way to v1.4.0
 
+### 2026-12-28 · Online voices: the rule and first samples (#1036)
+- Behind the scenes: the rule for online voices is written down, and a tool makes samples and measures how fast they start.
+
+### 2026-12-28 · Read chat aloud: a little faster on the PC (#1035)
+- The voice makes a line with about 20 % less CPU.
+- With "Say who is talking": a name the voice said before sounds at once, and the line follows as soon as it is made.
+- Behind the scenes: the log says where the time went before a line was stored (waiting for the reader, reading, storing).
+
 ### 2026-12-28 · Read chat aloud: common phrases are ready before anybody types them (#1030)
 - Read chat aloud: "gg", "gg wp", "glhf", "ty", "hi" and about 20 more common lines are made ahead for every ticked voice, outside a match, and kept beside the voice (about 22 MB). In a match they start at once and cost the PC nothing.
 
