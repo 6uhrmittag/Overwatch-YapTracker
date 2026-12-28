@@ -9,6 +9,8 @@ and quick, pilot. A hero it doesn't name (also every new one) keeps the normal v
 characters are our own: none imitates a hero's voice, and none carries a hero's name.
 """
 
+from collections import OrderedDict
+
 from yaptracker import game_lists, hero_switches
 
 KNIGHT, GREMLIN, MACHINE, SOLDIER, GHOST, PILOT, HEALER = 10, 11, 12, 13, 14, 15, 16
@@ -24,6 +26,7 @@ _KINDS = {
 }
 CHARACTER = {hero: voice for voice, heroes in _KINDS.items() for hero in heroes.split("|")}
 USED = tuple(_KINDS)  # the characters a hero can bring: their common phrases are made ahead
+MATCHES = 4  # kept apart: a line of the match before, read late, changes nothing in this one
 
 
 def character(hero: str | None) -> int | None:
@@ -32,54 +35,61 @@ def character(hero: str | None) -> int | None:
 
 
 class Heroes:
-    """Who plays what in the match that runs, from the lines as they are stored.
+    """Who plays what, match by match, from the lines as they are stored.
 
     A voice changes at most once per hero switch: Overwatch's own switch line counts at once,
     a callout that names another hero than the one known only when a second callout says so
     too (one misread hero name changes nothing)."""
 
     def __init__(self) -> None:
-        self._match: int | None = None
-        self._known: dict[str, tuple[str, float]] = {}  # name -> (hero, the line's time)
-        self._doubt: dict[str, str] = {}  # name -> a hero one callout named, against the known
+        # match -> ({name: (hero, the line's time)}, {name: a hero one callout named, against
+        # the known one})
+        self._matches: OrderedDict[int | None, tuple[dict, dict]] = OrderedDict()
 
     def note(self, message) -> None:
         """Every new stored line passes here."""
-        if message.match_id != self._match:
-            self._match, self._known, self._doubt = message.match_id, {}, {}
         if message.hero:
             hero = game_lists.hero(message.hero)
             if hero and message.speaker_raw:
-                self._seen(message.speaker_raw, hero, message.ts, sure=False)
+                self._seen(message.match_id, message.speaker_raw, hero, message.ts, sure=False)
         elif message.channel == "system":
             switch = hero_switches.find(message.text or "")
             if switch is not None:
-                self._seen(switch.name, switch.to, message.ts, sure=True)
+                self._seen(message.match_id, switch.name, switch.to, message.ts, sure=True)
 
-    def hero(self, speaker: str | None) -> str | None:
-        found = self._known.get(self._key(speaker or ""))
+    def hero(self, speaker: str | None, match_id: int | None) -> str | None:
+        """What this speaker plays in that match, as far as the chat said."""
+        known = self._matches.get(match_id, ({}, {}))[0]
+        found = known.get(self._key(known, speaker or ""))
         return found[0] if found else None
 
-    def _key(self, name: str) -> str:
-        """The name as known here, a slip of the reading allowed as for speakers (#23)."""
+    @staticmethod
+    def _key(known: dict, name: str) -> str:
+        """The name as known in that match, a slip of the reading allowed as for speakers
+        (#23)."""
         from yaptracker.identity import MATCH, clean  # identity imports the parser: not on top
         from yaptracker.players import similarity
 
         read = clean(name).casefold()
-        if read in self._known:
+        if read in known:
             return read
-        for known in self._known:
-            if similarity(read, known) >= MATCH:
-                return known
+        for other in known:
+            if similarity(read, other) >= MATCH:
+                return other
         return read
 
-    def _seen(self, name: str, hero: str, ts: float, sure: bool) -> None:
-        key = self._key(name)
-        known = self._known.get(key)
-        if known is not None and ts < known[1]:
+    def _seen(self, match_id: int | None, name: str, hero: str, ts: float, sure: bool) -> None:
+        if match_id not in self._matches:
+            self._matches[match_id] = ({}, {})
+            while len(self._matches) > MATCHES:
+                self._matches.popitem(last=False)
+        known, doubt = self._matches[match_id]
+        key = self._key(known, name)
+        last = known.get(key)
+        if last is not None and ts < last[1]:
             return  # a line read late (the tidy-up): what came after it counts
-        if known is None or sure or hero in (known[0], self._doubt.get(key)):
-            self._known[key] = (hero, ts)
-            self._doubt.pop(key, None)
+        if last is None or sure or hero in (last[0], doubt.get(key)):
+            known[key] = (hero, ts)
+            doubt.pop(key, None)
         else:
-            self._doubt[key] = hero
+            doubt[key] = hero

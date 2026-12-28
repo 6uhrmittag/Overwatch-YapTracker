@@ -620,6 +620,16 @@ def test_a_yapper_whose_hero_is_known_speaks_as_its_character(rig):
     rig.wait(2.5)
     assert rig.voice.said[-1][2] in config.read_aloud_voices()
     rig.voice.finish()
+    # A hero that brings no character: the normal voice is back, also when the character the
+    # hero before brought is one of the ticked voices (the review's finding).
+    normal = config.read_aloud_voices()
+    config.save_read_aloud_voices((*normal, heroes.MACHINE))
+    rig.line("Noodle switched to Hanzo (was Bastion).", who=None, channel="system",
+             player_id=None)  # fmt: skip
+    rig.line("simple geometry my friends", who="Noodle")
+    rig.wait(2.5)
+    assert rig.voice.said[-1][2] in normal
+    rig.voice.finish()
     rig.store.set_voice(rig.players["Noodle"], 3)
     rig.line("my own voice is back", who="Noodle")
     rig.wait(2.5)

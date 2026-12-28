@@ -367,9 +367,12 @@ class LiveVoice:
                 # a name the voice can say; one in another script would only be a noise
                 before = SAYS.get(lang, "{name}").format(name=line.speaker)
             picked = store.voice_of(line.player_id) if line.player_id is not None else None
-            if picked is None and config.read_aloud_hero():  # the profile's pick wins
-                picked = heroes.character(self._heroes.hero(line.speaker))
             voice = self._cast.voice(key, config.read_aloud_voices(), picked)  # on the profile
+            if picked is None and config.read_aloud_hero():
+                # Not through the cast: it would keep the character when the hero is switched
+                # to one that brings none. Then the yapper's normal voice is back.
+                playing = self._heroes.hero(line.speaker, line.match_id)
+                voice = heroes.character(playing) or voice
             job = self._service.say(text, lang, voice, before)
             if job is None:  # the voice just went away
                 self._counts["no voice"] += 1
