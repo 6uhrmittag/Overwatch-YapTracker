@@ -4,6 +4,9 @@ What changed in YapTracker, newest first, in plain words. Every merge is a pre-r
 
 ## v1.4: on the way to v1.4.0
 
+### 2026-12-28 · Read chat aloud: a character for one yapper (#1045)
+- A player's profile offers the seven characters next to the ten voices.
+
 ### 2026-12-28 · Sound that plays while it still arrives (#1041)
 - Behind the scenes: a sound output for voices that send a line in pieces; nothing uses it yet.
 
