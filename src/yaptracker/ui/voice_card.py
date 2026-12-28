@@ -29,8 +29,8 @@ SPEEDS = {0.9: "slow", 1.0: "calm", 1.1: "normal", 1.2: "fast", 1.3: "very fast"
 NOT_ON = "Switch on Read chat aloud and download the voice first"
 LAST_ONE = "One voice has to stay ticked."
 CHARACTERS_HINT = (
-    "Our own characters, made on this PC from the voices above: two of them blended, the "
-    "pitch moved, an effect on top. Tick the ones you like."
+    "Our own characters, made on this PC from the voices above. Two voices blended, the pitch "
+    "moved, an effect on top. Tick the ones you like."
 )
 
 
