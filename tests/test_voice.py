@@ -835,8 +835,9 @@ def test_an_online_line_sends_only_its_own_words_and_never_its_name(online_child
     assert kinds == ["online", "playing", "done"]
     playing = next(e for e in heard.events if e[0] == "playing" and e[1] == job)
     assert playing[6] == (0, 1, "online")
-    # how long it sounds: the name the PC's voice made (0.05 s and its edges), a gap, the line
-    assert 0.2 + 0.05 + 0.12 <= playing[5] <= 0.2 + 0.05 + 0.12 + 0.2
+    # how long it sounds: the name the PC's voice made (0.05 s and its edges), a gap, the
+    # line: its real length, or a guess from its letters while it still arrives
+    assert playing[5] >= 0.2 + 0.05 + 0.12
     assert ("done", job, True) in [e[:3] for e in heard.events]
 
 
@@ -893,6 +894,38 @@ def test_hush_cuts_an_online_line_at_once(online_child, heard):
     after = online_child.say("and on it goes", "en", 0, 1.1, 0.8, 8, ONLINE)
     wait_for(lambda: "done" in heard.kinds(after), "a line after the hush")
     assert ("done", after, True) in [e[:3] for e in heard.events]
+
+
+def test_a_name_without_a_line_never_goes_out_as_the_line(online_child, heard):
+    """The process is the last gate: the line is taken by its place, not as "the last part
+    that isn't empty" (the review's finding)."""
+    online_child.key("sk-test")
+    for words in (("Noodle says", ""), ("Noodle says", "   "), ""):
+        job = online_child.say(words, "en", 0, 1.1, 0.8, 8, ONLINE)
+        wait_for(lambda job=job: {"done", "skipped", "failed"} & set(heard.kinds(job)),
+                 "the line without words was dealt with")  # fmt: skip
+        assert online_event(heard, job)[2:5] == ("failed", "no line to speak", False)
+    assert online_child.asked() == []
+
+
+def test_the_first_online_line_of_a_new_process_finds_its_key(service):
+    """The key goes down the pipe before the line, not only with the next tick: a line handed
+    over while the model loads would fail with "no key" and count as a failure."""
+    put_voice_on_disk(service)
+    config.save_openrouter_key("sk-mine")
+    config.save_read_aloud_online(True)
+    service.switch(True)
+    child = FakeChild.made[0]  # not ready yet, and no tick so far
+    seen = []
+    child.key = lambda key: seen.append(("key", key))
+    say = child.say
+    child.say = lambda *line: (seen.append(("say", line[0])), say(*line))[1]
+    assert service.say("gg", "en", 2, online=ONLINE)
+    assert seen == [("key", "sk-mine"), ("say", "gg")]
+    service.say("wp", "en", 2, online=ONLINE)
+    child.on_event("ready", 1.0, 300.0, 0.5)
+    service.tick()
+    assert [kind for kind, _ in seen] == ["key", "say", "say"]  # told once
 
 
 def test_the_key_goes_to_the_process_only_while_online_voices_are_on(service):
