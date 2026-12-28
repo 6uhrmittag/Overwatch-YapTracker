@@ -24,7 +24,8 @@ Up:   ("ready", load_s, mb, cpu) | ("broken", reason) once, after the model load
                                                   line is still made; make_s and cpu_s are 0
                                                   and sound_s is a guess (#1035)
       ("joined", id, gap_s, make_s, cpu_s, sound_s)   after "name first": the line follows
-                                                  now, gap_s after the name ended
+                                                  now, gap_s after the name's last sample
+                                                  (the least: Windows starts a sound late)
       ("done", id, whole, mb, cpu)                it ended; whole=False: cut by a hush
 `cpu`: the process's CPU seconds so far, for the app's "whole app" numbers; `mb`: its memory.
       ("ahead", made, ready, wanted, cpu_s)       a list was read (made 0) or is through:
@@ -59,8 +60,10 @@ AHEAD_LOOK_S = 0.5  # with no line waiting, this often one sound is made ahead (
 # ended at the latest: a breath between "Noodle says" and the line. Guessed from how long the
 # last lines took for each letter; the real gap is in the log.
 NAME_GAP_S = 0.3
+NAME_TAIL_S = 0.1  # sound.TAIL_S: the player waits this long after a sound's last sample
 PACE_WEIGHT = 0.3  # how much the newest line counts in that guess
 FOLLOW_S = 60.0  # the line after a name never comes (it can't happen): the sound thread goes on
+FOLLOW_LOOK_S = 0.05  # how often a hush is looked for while the line after a name is made
 
 
 def real_engine(folder: Path):
@@ -272,13 +275,17 @@ class _Server:
         """The name's sound is there and the line's isn't (#1035): the name starts now and the
         line is made while it sounds, when the line will most likely be ready as the name ends.
         Returns where the line is handed to the sound thread, or None: both as one sound."""
-        from yaptracker.voice.engine import GAP_S, joined, wav
+        from yaptracker.voice.engine import joined, wav
 
         with self._lock:
             quiet = self._sounding is None
         if self._pace is None or not quiet or not self._sounds.empty() or not len(name):
             return None  # a line sounds anyway: this one is made meanwhile, whole
-        head = joined([name], rate, tail=GAP_S)
+        if not any(letter.isalnum() for letter in line):
+            return None  # nothing to say in it (engine.say): its name must not sound alone
+        # No silence behind the name: Windows starts the line's sound 0.13-0.67 s after it is
+        # asked to (#1011), and that is the pause already.
+        head = joined([name], rate, tail=0.0)
         make_s, sound_s = (per_letter * len(line) for per_letter in self._pace)
         if make_s > len(head) / rate + NAME_GAP_S:
             return None
@@ -311,16 +318,28 @@ class _Server:
                 self._player.play(sound)
                 if follow is not None:  # that was the name: its line is made meanwhile
                     ended = time.monotonic()
-                    try:
-                        line = follow.get(timeout=FOLLOW_S)
-                    except queue.Empty:
-                        line = "failed: the line never came"
-                    if isinstance(line, str) or round_ != self._round:
-                        why = line if isinstance(line, str) else "hushed"
-                        self._send("skipped", job, why)
+                    with self._lock:  # nothing sounds while the line is waited for: a hush
+                        self._sounding = None  # must not wait for it (it looks at the round)
+                    line = None
+                    while line is None and round_ == self._round:
+                        try:
+                            line = follow.get(timeout=FOLLOW_LOOK_S)
+                        except queue.Empty:
+                            if time.monotonic() - ended > FOLLOW_S:
+                                line = "failed: the line never came"
+                    with self._lock:
+                        wanted = round_ == self._round and not isinstance(line, str)
+                        if wanted:
+                            self._sounding = round_
+                    if not wanted:
+                        self._send("skipped", job, line if isinstance(line, str) else "hushed")
                         continue
                     sound, took, worked, sound_s = line
-                    self._send("joined", job, time.monotonic() - ended, took, worked, sound_s)
+                    # The pause one hears is longer than the wait here: the name's sound was
+                    # over NAME_TAIL_S before play() came back, and Windows starts the line's
+                    # sound late (0.13-0.67 s on Marv's PC, #1011), which nobody can measure.
+                    gap = time.monotonic() - ended + NAME_TAIL_S
+                    self._send("joined", job, gap, took, worked, sound_s)
                     self._player.play(sound)
             except Exception as error:  # no sound device: the line is lost, the voice lives
                 self._send("skipped", job, f"no sound: {type(error).__name__}: {error}")

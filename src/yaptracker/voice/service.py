@@ -223,8 +223,9 @@ class ReadAloud:
             )  # fmt: skip
         elif kind == "joined":
             job, gap, made, cpu, sound = details
-            log.info("voice: line %d follows its name after %.2f s (made in %.2f s, %.2f s CPU), "
-                     "%.1f s of sound", job, gap, made, cpu, sound)  # fmt: skip
+            # the pause one hears: this, plus what Windows takes to start a sound (#1011)
+            log.info("voice: line %d follows its name after at least %.2f s (made in %.2f s, "
+                     "%.2f s CPU), %.1f s of sound", job, gap, made, cpu, sound)  # fmt: skip
         elif kind == "ahead":
             made, ready, wanted, cpu = details
             if made:

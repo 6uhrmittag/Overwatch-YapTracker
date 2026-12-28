@@ -571,6 +571,7 @@ def test_the_name_is_a_sound_of_its_own_before_the_line(child, heard):
     assert again[5] > plain[5]  # the name and a gap in front
     nothing = child.say(("Noodle says", "..."), "en", 3, 1.1, 0.8, 8)  # a name before nothing
     wait_for(lambda: "skipped" in heard.kinds(nothing), "a name alone is not spoken")
+    assert heard.kinds(nothing) == ["skipped"]  # the name never began to sound (#1035)
 
 
 def test_a_name_made_before_sounds_while_its_line_is_made(child, heard):
@@ -590,6 +591,14 @@ def test_a_name_made_before_sounds_while_its_line_is_made(child, heard):
     job, events = spoken(("Noodle says", "fail"))  # the name sounded, the line never came
     assert [e[0] for e in events] == ["playing", "skipped"] and "bad text" in events[1][2]
     assert [e[0] for e in spoken("gg")[1]] == ["playing", "done"]  # the voice goes on
+    # A hush while the line after a name is still made: silence at once, nothing waits for it.
+    slow = child.say(("Noodle says", "slow"), "en", 3, 1.1, 0.8, 8)  # 6 s to make
+    wait_for(lambda: "playing" in heard.kinds(slow), "the name sounds")
+    time.sleep(0.3)  # the name (0.05 s) is over, its line is still made
+    started = time.monotonic()
+    child.hush()
+    wait_for(lambda: "skipped" in heard.kinds(slow), "the line is given up")
+    assert time.monotonic() - started < 2.0 and "joined" not in heard.kinds(slow)
 
 
 def test_the_silence_around_a_sound_is_cut_and_parts_are_joined():
