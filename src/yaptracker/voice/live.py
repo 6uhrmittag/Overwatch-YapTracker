@@ -3,10 +3,11 @@
 It looks at the store, never at the reader: lines are stored first and spoken after, so a slow
 or dead voice can't touch capture, reading or storing. What is spoken:
 
-- only typed lines (`Message.is_yap`) by others that are new right now. Callouts, system lines,
-  your own lines and flagged lines never. A line that is read late (the after-match tidy-up, a
-  re-read) is stored with the time it was on screen, so it is too old on arrival and stays
-  silent; an AI correction changes a line that is there and makes no new one.
+- only typed lines (`Message.is_yap`) by others that are new right now. Callouts, system lines
+  and flagged lines never; your own lines only with "Read my own lines too" (#1025). A line
+  that is read late (the after-match tidy-up, a re-read) is stored with the time it was on
+  screen, so it is too old on arrival and stays silent; an AI correction changes a line that
+  is there and makes no new one.
 - a line waits until it has stopped changing for SETTLE_S (a moment: see there),
   and is read from the store once more when its turn comes: flagged or deleted meanwhile, it
   stays silent. The same words by the same speaker within REPEAT_S are said once.
@@ -74,6 +75,7 @@ class _Line:
     arrived: float = 0.0  # when we first saw it in the store (monotonic)
     stored_after: float = 0.0  # s from first on screen to that: the reader's part of the wait
     changes: int = 0  # how often it changed while it waited: each one starts SETTLE_S anew
+    own: bool = False  # typed by the user ("Read my own lines too", #1025)
     settled: float = 0.0
     translation: str | None = None
     translation_to: str | None = None
@@ -213,7 +215,7 @@ class LiveVoice:
                 self._waiting[message.id] = _Line(
                     message.id, message.ts, message.text, self._clock(), message.match_id,
                     message.player_id, message.speaker_raw, arrived=self._clock(),
-                    stored_after=self._now() - message.ts,
+                    stored_after=self._now() - message.ts, own=message.role == "me",
                 )  # fmt: skip
 
     def _look_back(self, store) -> None:
@@ -233,13 +235,17 @@ class LiveVoice:
 
     @staticmethod
     def _typed_by_others(message) -> bool:
-        return bool(message.is_yap and message.role != "me" and not message.flagged)
+        """A typed line for the voice: no callout, no system line, not flagged, and not your
+        own unless "Read my own lines too" is on (#1025)."""
+        if not message.is_yap or message.flagged:
+            return False
+        return message.role != "me" or config.read_aloud_own()
 
     @staticmethod
     def _whose(message, store) -> bool:
         """Read lines from: everybody, or only people I know (a sticker that isn't Nope, or
         notes) and my crew."""
-        if config.read_aloud_whose() != "known" or message.role == "crew":
+        if config.read_aloud_whose() != "known" or message.role in ("crew", "me"):
             return True
         known = store.sticker(message.player_id) if message.player_id is not None else None
         if known is None or known[0] == "avoid":
@@ -346,7 +352,9 @@ class LiveVoice:
             if self._repeat(key, plain):
                 self._left_out("repeat", line.id, line.seen, line.text)
                 continue
-            if config.read_aloud_names() and key != self._last_speaker and line.speaker:
+            # your own line needs no name: you just typed it
+            names = config.read_aloud_names() and not line.own
+            if names and key != self._last_speaker and line.speaker:
                 text = SAYS.get(lang, "{name}: {text}").format(name=line.speaker, text=text)
             picked = store.voice_of(line.player_id) if line.player_id is not None else None
             voice = self._cast.voice(key, config.read_aloud_voices(), picked)  # on the profile

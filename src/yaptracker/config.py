@@ -699,6 +699,18 @@ def save_read_aloud_names(on: bool, path: Path | None = None) -> None:
     _save(path, data)
 
 
+def read_aloud_own(path: Path | None = None) -> bool:
+    """Read my own typed lines too (#1025): off unless switched on."""
+    return _load(path or paths.config_file()).get("read_aloud_own") is True
+
+
+def save_read_aloud_own(on: bool, path: Path | None = None) -> None:
+    path = path or paths.config_file()
+    data = _load(path)
+    data["read_aloud_own"] = bool(on)
+    _save(path, data)
+
+
 def read_aloud_translation(path: Path | None = None) -> bool:
     """Read the translation instead of the line when it has one: off unless switched on."""
     return _load(path or paths.config_file()).get("read_aloud_translation") is True
