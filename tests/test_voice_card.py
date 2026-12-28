@@ -136,3 +136,23 @@ async def test_mute_is_in_live_whenever_the_voice_is_on(user: User, service, mon
     user.find(marker="mute-voice").click()
     assert not live.muted
     await user.should_see("Mute voice")
+
+
+async def test_characters_are_ticked_and_tried_like_the_other_voices(user: User, service):
+    """#1043: our own characters come after the ten voices; none is ticked at first."""
+    from yaptracker.voice import characters
+
+    config.save_setup_state("done")
+    put_voice_on_disk(service)
+    service.switch(True)
+    await user.open("/")
+    user.find(marker="nav-settings").click()
+    await user.should_see("Characters")
+    for character in characters.CHARACTERS:
+        await user.should_see(character.name)
+    assert not set(config.read_aloud_voices()) & set(characters.IDS)
+    knight = characters.CHARACTERS[0].id
+    user.find(marker=f"voice-use-{knight + 1}").click()
+    assert knight in config.read_aloud_voices()
+    user.find(marker=f"voice-try-{knight + 1}").click()
+    assert service._child.said[-1][2] == knight  # the character itself, not one of the ten

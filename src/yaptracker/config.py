@@ -733,10 +733,15 @@ def read_aloud_steps(path: Path | None = None) -> int:
 
 
 def read_aloud_voices(path: Path | None = None) -> tuple[int, ...]:
-    """The voices (0-9) that are given to players; never none."""
+    """The voices that are given to players, never none: the ten plain ones (0-9) and our own
+    characters after them (#1033), which nobody has ticked at first."""
+    from yaptracker.voice import characters
+
     saved = _load(path or paths.config_file()).get("read_aloud_voices")
     if isinstance(saved, list):
-        voices = sorted({v for v in saved if type(v) is int and 0 <= v <= 9})
+        voices = sorted(
+            {v for v in saved if type(v) is int and (0 <= v <= 9 or v in characters.IDS)}
+        )
         if voices:
             return tuple(voices)
     return READ_ALOUD_VOICES
