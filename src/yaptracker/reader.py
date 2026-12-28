@@ -15,6 +15,7 @@ import logging
 import math
 import threading
 import time
+from collections import OrderedDict
 from collections.abc import Callable
 from dataclasses import replace
 
@@ -76,6 +77,7 @@ PICTURED_KEPT = 200  # lines whose picture's reading is remembered; Dedup knows 
 WEAK = 0.7  # OCR's confidence
 HELD_S = 20.0  # how long such a line waits: twice the time a line is on screen
 HELD_KEPT = 40  # lines waiting at most, as many as Dedup knows a stream
+TIMINGS = 200  # stored lines whose times are remembered for the voice's log (#1035)
 OLDER = "older than every line I know"  # the opened chat's history from before I read (#179)
 
 
@@ -185,6 +187,12 @@ class ChatReader:
         self.tidied: tuple[int, int, int] | None = None  # (match, fixed, found) of the last one
         self.min_gap_s = min_gap_s  # Settings can change it while running (#152)
         self._last_read = -math.inf  # monotonic time of the last read's start
+        # Where a live line's time went until it was stored (#1035), only for the log: the
+        # frame this read took (since when one waited, its time, taken, OCR done), and the
+        # same with "stored" for the newest lines.
+        self._waits_since: float | None = None
+        self._turn: list[float] | None = None
+        self._timings: OrderedDict[int, tuple[float, ...]] = OrderedDict()
         self._dedup = Dedup()
         # Kept frames read side by side with live ones (#597): their own dedup and screen
         # (read match, keys on screen), so neither stream takes the other's lines for its own.
@@ -278,12 +286,21 @@ class ChatReader:
             if mode == AFTER or (len(self.later) and not self._live_first):
                 self.later.add(ts, image, self._matches.match_id, mode)
             else:
+                if self._pending is None:  # else: a newer frame takes an unread one's place
+                    self._waits_since = ts
                 self._pending = (ts, image)
             self._wake.notify()
 
     def keep_for_tidy(self, image: np.ndarray) -> None:
         """From the capture thread: a changed frame of a light match, read again later (#336)."""
         self.tidy_frames.add(self._clock(), image, self._matches.match_id, BEST)
+
+    def timing(self, message_id: int) -> tuple[float, ...] | None:
+        """For the log (#1035), from any thread: when the frame a stored line came from was
+        waited for, taken, read and stored (wall clock): (a frame waits since, the frame's
+        time, taken by the reader, OCR done, stored). None: not a line of a live read, or long
+        ago."""
+        return self._timings.get(message_id)
 
     def start(self) -> None:
         self._thread = threading.Thread(target=self._run, name="chat reader", daemon=True)
@@ -329,8 +346,11 @@ class ChatReader:
                     self._wake.wait(wait)
                     continue
                 kept = tidy = None
+                self._turn = None
                 if what == "live":
                     (ts, image), self._pending = self._pending, None
+                    since = ts if self._waits_since is None else min(ts, self._waits_since)
+                    self._turn = [since, ts, self._clock(), 0.0]
                 elif what == "kept":
                     kept = self.later.pop()
                     if kept is None:
@@ -479,6 +499,8 @@ class ChatReader:
         dedup = self._kept_dedup if side else self._dedup
         started = _cpu_now()
         ocr_lines = self._read(image) if kept is None else self._read_kept(image, kept.mode)
+        if self._turn is not None:
+            self._turn[3] = self._clock()
         ocr, lines = self._lines(image, ocr_lines, dedup.recent)
         new, improved = dedup.update(ts, lines)
         before = self._matches.match_id
@@ -582,6 +604,10 @@ class ChatReader:
         self._stored[yap.id] = self._store.add_message(
             ts=yap.first_seen, match_id=match_id, player_id=player, **self._named(yap, image)
         )
+        if self._turn is not None and self._turn[3]:  # a live read: its times, for the log
+            self._timings[self._stored[yap.id]] = (*self._turn, self._clock())
+            while len(self._timings) > TIMINGS:
+                self._timings.popitem(last=False)
         self._keep_picture(yap, image)
         self._doubt(yap)
         if yap.best.channel != "system":  # "[x] started playing" is a friend online, not here

@@ -412,7 +412,7 @@ def test_try_it_stops_what_sounds_and_uses_the_settings(service):
     child = FakeChild.made[0]
     child.on_event("ready", 1.2, 300.0, 1.0)
     assert service.ready and service.try_it(3)
-    assert child.hushed == 1 and child.said == [(TRY_IT, "en", 3, 1.3, 0.4, 8)]
+    assert child.hushed == 1 and child.said == [(TRY_IT, "en", 3, 1.3, 0.4, 6)]
     heard = []
     service.listeners.append(lambda *event: heard.append(event))
     child.on_event("playing", 1, 0.0, 0.9, 0.8, 3.1)
@@ -571,6 +571,25 @@ def test_the_name_is_a_sound_of_its_own_before_the_line(child, heard):
     assert again[5] > plain[5]  # the name and a gap in front
     nothing = child.say(("Noodle says", "..."), "en", 3, 1.1, 0.8, 8)  # a name before nothing
     wait_for(lambda: "skipped" in heard.kinds(nothing), "a name alone is not spoken")
+
+
+def test_a_name_made_before_sounds_while_its_line_is_made(child, heard):
+    """#1035: "Noodle says" is there, the line isn't: the name starts at once, the line follows."""
+
+    def spoken(text):
+        job = child.say(text, "en", 3, 1.1, 0.8, 8)
+        wait_for(lambda: {"done", "skipped"} & set(heard.kinds(job)), f"{text} is through")
+        return job, [e for e in heard.events if len(e) > 1 and e[1] == job]
+
+    spoken("Noodle says")  # the name's sound is kept, and how long a line takes is known
+    job, events = spoken(("Noodle says", "a line nobody said before"))
+    assert [e[0] for e in events] == ["playing", "joined", "done"]
+    assert events[0][6] == (1, 2, "name first") and events[0][3] == 0.0  # nothing made yet
+    assert events[1][5] == pytest.approx(0.05 + TAIL_S)  # the line alone, no lead before it
+    assert spoken(("Noodle says", "a line nobody said before"))[1][0][6] == (2, 2)  # kept now
+    job, events = spoken(("Noodle says", "fail"))  # the name sounded, the line never came
+    assert [e[0] for e in events] == ["playing", "skipped"] and "bad text" in events[1][2]
+    assert [e[0] for e in spoken("gg")[1]] == ["playing", "done"]  # the voice goes on
 
 
 def test_the_silence_around_a_sound_is_cut_and_parts_are_joined():

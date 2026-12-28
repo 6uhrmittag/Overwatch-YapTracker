@@ -19,7 +19,12 @@ Down: ("say", id, text, lang, voice, speed, volume, steps) | ("hush",) | None (e
 Up:   ("ready", load_s, mb, cpu) | ("broken", reason) once, after the model loaded (or not)
       ("playing", id, wait_s, make_s, cpu_s, sound_s, (kept, parts))   the line starts to
                                                   sound now; kept: how many of its parts
-                                                  were made before (#1024)
+                                                  were made before (#1024). A third entry
+                                                  "name first": only the name sounds yet, the
+                                                  line is still made; make_s and cpu_s are 0
+                                                  and sound_s is a guess (#1035)
+      ("joined", id, gap_s, make_s, cpu_s, sound_s)   after "name first": the line follows
+                                                  now, gap_s after the name ended
       ("done", id, whole, mb, cpu)                it ended; whole=False: cut by a hush
 `cpu`: the process's CPU seconds so far, for the app's "whole app" numbers; `mb`: its memory.
       ("ahead", made, ready, wanted, cpu_s)       a list was read (made 0) or is through:
@@ -50,6 +55,12 @@ LATE_S = 8.0  # a line that waited this long for a core while it was made is dro
 CHILD_ENV = "YAPTRACKER_VOICE_CHILD"
 HUSH_S = 2.0  # how long a hush keeps cutting a line that was just about to sound
 AHEAD_LOOK_S = 0.5  # with no line waiting, this often one sound is made ahead (#1030)
+# The name sounds first (#1035) when its line will most likely be made this long after the name
+# ended at the latest: a breath between "Noodle says" and the line. Guessed from how long the
+# last lines took for each letter; the real gap is in the log.
+NAME_GAP_S = 0.3
+PACE_WEIGHT = 0.3  # how much the newest line counts in that guess
+FOLLOW_S = 60.0  # the line after a name never comes (it can't happen): the sound thread goes on
 
 
 def real_engine(folder: Path):
@@ -112,6 +123,7 @@ class _Server:
         self._sounding: int | None = None  # the round of the line that plays right now
         self._plan: tuple | None = None  # the newest "ahead"; taken by the making thread
         self._resting = True  # nothing is made ahead until the parent says so
+        self._pace: tuple[float, float] | None = None  # s to make, s of sound: for each letter
 
     def _send(self, *message) -> bool:
         try:
@@ -188,9 +200,13 @@ class _Server:
             wall, cpu = time.monotonic(), time.thread_time()
             texts = [text] if isinstance(text, str) else [part for part in text if part]
             name = None  # a name to make afterwards, for the next time
+            follow = None  # the name sounds already: the line goes to the sound thread here
             try:
                 parts, kept = [], 0
                 keys = [key_of(part, lang, voice, speed, steps) for part in texts]
+                if len(texts) == 2 and keys[0] in sounds and keys[1] not in sounds:
+                    follow = self._name_first(sounds.get(keys[0]), texts[1], engine.rate, volume,
+                                              (round_, job, wall - asked))  # fmt: skip
                 if len(texts) == 2 and keys[0] not in sounds and keys[1] not in sounds:
                     # A name nobody said yet before a line nobody said yet: both as one sound,
                     # as before #1028. Two makings would cost this line about half a second of
@@ -198,45 +214,91 @@ class _Server:
                     # that is kept gets only its name made: one making as well.)
                     name, texts = texts[0], [f"{texts[0]}: {texts[1]}"]
                     whole = trimmed(engine.say(texts[0], lang, voice, speed, steps), engine.rate)
+                    self._paced(texts[0], time.monotonic() - wall, len(whole) / engine.rate)
                     parts, texts = [whole], []
                 for part in texts:
                     key = key_of(part, lang, voice, speed, steps)
                     audio = sounds.get(key)  # the same words by the same voice: made before
                     if audio is None:
+                        began = time.monotonic()
                         audio = trimmed(engine.say(part, lang, voice, speed, steps), engine.rate)
                         sounds.put(key, audio)
+                        self._paced(part, time.monotonic() - began, len(audio) / engine.rate)
                     else:
                         kept += 1
                     parts.append(audio)
-                # the last part is the line itself: without it there is nothing to say
-                audio = joined(parts if parts and len(parts[-1]) else [], engine.rate)
+                if follow is not None:  # its name sounds: only the line, right behind it
+                    parts = parts[1:]
+                    audio = joined(parts if len(parts[-1]) else [], engine.rate, lead=0.0)
+                else:
+                    # the last part is the line itself: without it there is nothing to say
+                    audio = joined(parts if parts and len(parts[-1]) else [], engine.rate)
                 sound = wav(audio, engine.rate, volume) if len(audio) else b""
             except Exception as error:
-                self._send("skipped", job, f"failed: {type(error).__name__}: {error}")
+                self._skip(job, f"failed: {type(error).__name__}: {error}", follow)
                 continue
             if not sound:
-                self._send("skipped", job, "nothing to say")
+                self._skip(job, "nothing to say", follow)
                 continue
             if round_ != self._round:
-                self._send("skipped", job, "hushed")
+                self._skip(job, "hushed", follow)
                 continue
             took, worked = time.monotonic() - wall, time.thread_time() - cpu
             # Only the time it waited for a core counts (#998): a long line on a slow PC takes
             # long to make and is still wanted; one that stood in line for 8 s is not.
             if took - worked > self._late_s:
-                self._send("skipped", job, "too late")
+                self._skip(job, "too late", follow)
+                continue
+            if follow is not None:
+                follow.put((sound, took, worked, len(audio) / engine.rate))
                 continue
             made = (wall - asked, took, worked, len(audio) / engine.rate, (kept, len(parts)))
-            self._sounds.put((round_, job, sound, made))  # waits while one is waiting already
+            self._sounds.put((round_, job, sound, made, None))  # waits while one waits already
             if name and self._jobs.empty():  # nobody waits: the name for this speaker's next line
                 with contextlib.suppress(Exception):
                     key = key_of(name, lang, voice, speed, steps)
                     sounds.put(key, trimmed(engine.say(name, lang, voice, speed, steps),
                                             engine.rate))  # fmt: skip
 
+    def _paced(self, text: str, took: float, sound_s: float) -> None:
+        """How long a line takes to make and to say, for each letter: the newest lines count
+        most, since a match that fills every core makes the next one slow too."""
+        letters = max(1, len(text))
+        new = (took / letters, sound_s / letters)
+        old = self._pace or new
+        self._pace = tuple(a + PACE_WEIGHT * (b - a) for a, b in zip(old, new, strict=True))
+
+    def _name_first(self, name, line: str, rate: int, volume: float, job: tuple):
+        """The name's sound is there and the line's isn't (#1035): the name starts now and the
+        line is made while it sounds, when the line will most likely be ready as the name ends.
+        Returns where the line is handed to the sound thread, or None: both as one sound."""
+        from yaptracker.voice.engine import GAP_S, joined, wav
+
+        with self._lock:
+            quiet = self._sounding is None
+        if self._pace is None or not quiet or not self._sounds.empty() or not len(name):
+            return None  # a line sounds anyway: this one is made meanwhile, whole
+        head = joined([name], rate, tail=GAP_S)
+        make_s, sound_s = (per_letter * len(line) for per_letter in self._pace)
+        if make_s > len(head) / rate + NAME_GAP_S:
+            return None
+        round_, number, waited = job
+        follow: queue.Queue = queue.Queue(maxsize=1)
+        made = (waited, 0.0, 0.0, len(head) / rate + sound_s, (1, 2, "name first"))
+        self._sounds.put((round_, number, wav(head, rate, volume), made, follow))
+        return follow
+
+    def _skip(self, job: int, why: str, follow=None) -> None:
+        """A line that never sounds. Its name may sound already: then the sound thread says so,
+        after the name."""
+        if follow is None:
+            self._send("skipped", job, why)
+        else:
+            follow.put(why)
+
     def _play(self) -> None:
         while True:
-            round_, job, sound, made = self._sounds.get()
+            round_, job, sound, made, follow = self._sounds.get()
             with self._lock:
                 wanted = round_ == self._round
                 if wanted:
@@ -247,6 +309,19 @@ class _Server:
             self._send("playing", job, *made)
             try:
                 self._player.play(sound)
+                if follow is not None:  # that was the name: its line is made meanwhile
+                    ended = time.monotonic()
+                    try:
+                        line = follow.get(timeout=FOLLOW_S)
+                    except queue.Empty:
+                        line = "failed: the line never came"
+                    if isinstance(line, str) or round_ != self._round:
+                        why = line if isinstance(line, str) else "hushed"
+                        self._send("skipped", job, why)
+                        continue
+                    sound, took, worked, sound_s = line
+                    self._send("joined", job, time.monotonic() - ended, took, worked, sound_s)
+                    self._player.play(sound)
             except Exception as error:  # no sound device: the line is lost, the voice lives
                 self._send("skipped", job, f"no sound: {type(error).__name__}: {error}")
             else:

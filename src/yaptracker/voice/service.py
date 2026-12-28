@@ -208,9 +208,11 @@ class ReadAloud:
         elif kind == "playing":
             job, waited, made, cpu, sound, *more = details
             lang, voice, chars = self._said.get(job, ("?", -1, 0))
-            kept, parts = more[0] if more else (0, 1)  # #1024, #1028
+            kept, parts, *first = more[0] if more else (0, 1)  # #1024, #1028
             how = "made"
-            if kept:
+            if first:  # #1035: the line is still made; "joined" says the rest
+                how = "its name sounds first, the line is"
+            elif kept:
                 how = (
                     "made before, ready" if kept == parts else f"{kept} of {parts} parts kept, made"
                 )
@@ -219,6 +221,10 @@ class ReadAloud:
                 "%.1f s of sound", job, voice_name(voice), lang, chars, waited, how, made, cpu,
                 sound,
             )  # fmt: skip
+        elif kind == "joined":
+            job, gap, made, cpu, sound = details
+            log.info("voice: line %d follows its name after %.2f s (made in %.2f s, %.2f s CPU), "
+                     "%.1f s of sound", job, gap, made, cpu, sound)  # fmt: skip
         elif kind == "ahead":
             made, ready, wanted, cpu = details
             if made:
