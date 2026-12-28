@@ -16,7 +16,7 @@ def store(tmp_path):
 
 def test_a_new_database_has_the_latest_schema_in_wal_mode(tmp_path):
     conn = db.connect(tmp_path / "yaptracker.db", tmp_path / "backups")
-    assert db.version(conn) == db.LATEST == 13  # a yapper's picked voice (#982)
+    assert db.version(conn) == db.LATEST == 14  # a picked voice can be a character (#1045)
     assert conn.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
     tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
     assert {"sessions", "matches", "players", "player_aliases", "chat_messages", "capture_gaps",
@@ -207,3 +207,28 @@ def test_translations_are_kept_searchable_and_dropped_with_a_hand_edit(tmp_path,
     store.unedit_message(before.id, "gg buenas curas!", None)  # Undo: the old text, no translation
     assert store.message(before.id).translation is None
     store.close()
+
+
+def test_a_picked_voice_moves_to_a_column_that_takes_characters(tmp_path, monkeypatch):
+    """#1045: picks made before keep their meaning, and a character (10 and up) can be stored."""
+    path, backups = tmp_path / "yaptracker.db", tmp_path / "backups"
+    with monkeypatch.context() as before:
+        before.setattr(db, "MIGRATIONS", schema.MIGRATIONS[:13])
+        before.setattr(db, "LATEST", 13)
+        old = db.connect(path, backups)
+        old.execute("INSERT INTO players (display_name, first_seen, last_seen, voice) "
+                    "VALUES ('Noodle', 1.0, 1.0, 7), ('Lena', 1.0, 1.0, NULL)")  # fmt: skip
+        old.commit()
+        old.close()
+    store = Store.open(path, backups)
+    try:
+        (copy,) = backups.iterdir()
+        assert copy.name.startswith("yaptracker-v13-")  # backed up before the change
+        noodle, lena = (row[0] for row in store._read("SELECT id FROM players ORDER BY id"))
+        assert store.voice_of(noodle) == 7 and store.voice_of(lena) is None
+        store.set_voice(lena, 14)  # a character
+        assert store.voice_of(lena) == 14
+        store.merge_players(lena, noodle)  # the pick that is there stays
+        assert store.voice_of(noodle) == 7
+    finally:
+        store.close()

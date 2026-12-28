@@ -166,7 +166,9 @@ def profile(player_id: int, on_back: Callable[[], None]) -> None:
 
 def voice_row(store, player_id: int) -> None:
     """Which voice reads this yapper (#982): it picks itself, or the one you choose here."""
+    from yaptracker.voice import characters
     from yaptracker.voice.engine import VOICES
+    from yaptracker.voice.service import voice_name
 
     with ui.element("div").classes("yt-row"):
         ui.label("Voice").classes("yt-h2")
@@ -177,7 +179,8 @@ def voice_row(store, player_id: int) -> None:
         choices = ui.element("div").classes("yt-seg yt-seg--wrap").mark("player-voice")
         try_it = button("Try it", lambda: listen(), "quiet").mark("player-voice-try")
     ui.label(
-        "For Read chat aloud. Picks itself: one of your ticked voices, always the same one."
+        "For Read chat aloud. Picks itself: one of your ticked voices, always the same one. "
+        "A number is a plain voice, a name one of the characters."
     ).classes("yt-hint")
 
     def listen() -> None:
@@ -199,13 +202,16 @@ def voice_row(store, player_id: int) -> None:
         else:
             try_it.props(remove="disabled title")
         with choices:
-            for voice in (None, *range(VOICES)):
+            for voice in (None, *range(VOICES), *characters.IDS):
                 item = ui.element("button").classes("yt-seg-item").props('type="button"')
                 item.mark("player-voice-auto" if voice is None else f"player-voice-{voice + 1}")
                 if voice == chosen:
                     item.classes(add="is-active").props('aria-pressed="true"')
                 with item:
-                    ui.label("Picks itself" if voice is None else str(voice + 1))
+                    if voice is None:
+                        ui.label("Picks itself")
+                    else:  # the ten by their number, a character (#1045) by its name
+                        ui.label(voice_name(voice) if characters.of(voice) else str(voice + 1))
                 item.on("click", lambda voice=voice: choose(voice))
 
     show()
