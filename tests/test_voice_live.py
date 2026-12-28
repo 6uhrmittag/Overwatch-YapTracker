@@ -16,12 +16,18 @@ class FakeVoice:
     def __init__(self):
         self.running, self.listeners, self.said, self.hushed = True, [], [], 0
         self.generation = 0
+        self.online: list = []  # for each line said: (model, voice) of its online voice, or None
+        self.paused_online = False
 
-    def say(self, text, lang, voice, before=""):
+    def say(self, text, lang, voice, before="", online=None):
         if not self.running:
             return None
         self.said.append((f"{before}: {text}" if before else text, lang, voice))
+        self.online.append(online)
         return len(self.said)
+
+    def online_ok(self):
+        return not self.paused_online
 
     def hush(self):
         self.hushed += 1
@@ -40,14 +46,29 @@ class FakeVoice:
         self.tell("done", job, True, 300.0, 1.0)
 
 
+class FakeSpend:
+    """The month's AI spending (ai_translate.Spend), in memory."""
+
+    def __init__(self):
+        self.usd = 0.0
+
+    def used(self):
+        return self.usd
+
+    def add(self, usd):
+        self.usd += usd
+
+
 class Rig:
     def __init__(self, tmp_path):
         self.store = Store.open(tmp_path / "yaptracker.db", tmp_path / "backups")
         self.voice = FakeVoice()
         self.t = 1_000_000.0  # one clock for both: wall and monotonic move together here
         self.paused = False
+        self.spend = FakeSpend()
         self.live = LiveVoice(self.voice, lambda: self.store, lambda: self.paused,
-                              now=lambda: self.t, clock=lambda: self.t)  # fmt: skip
+                              now=lambda: self.t, clock=lambda: self.t,
+                              spend=lambda: self.spend)  # fmt: skip
         config.save_read_aloud(True)
         self.live.step()  # switched on: from now on
         session = self.store.start_session(self.t)
@@ -634,3 +655,134 @@ def test_a_yapper_whose_hero_is_known_speaks_as_its_character(rig):
     rig.line("my own voice is back", who="Noodle")
     rig.wait(2.5)
     assert rig.voice.said[-1][2] == 3
+
+
+# Online voices (#1032, #1053) --------------------------------------------------------------
+
+INWORLD = "inworld/inworld-tts-2-flash"
+
+
+def online_on(key="sk-mine"):
+    config.save_read_aloud_online(True)
+    config.save_openrouter_key(key)
+
+
+def spoken_online(rig, text, who="Ana", **more):
+    """One line through the voice; what its online voice was (None: the PC's voice)."""
+    rig.line(text, who=who, **more)
+    rig.wait(2.5)
+    assert rig.voice.said, "nothing was spoken"
+    rig.voice.finish()
+    return rig.voice.online[-1]
+
+
+def test_online_voices_are_off_by_default_and_nothing_changes_without_a_key(rig):
+    assert not config.read_aloud_online()
+    assert spoken_online(rig, "hello there everybody") is None
+    config.save_read_aloud_online(True)  # on, but no key
+    assert spoken_online(rig, "still nothing goes out") is None
+    config.save_openrouter_key("sk-mine")
+    config.save_read_aloud_online(False)  # a key, but off
+    assert spoken_online(rig, "and now neither") is None
+    assert rig.live._online == {}  # not even counted: online voices aren't in it
+
+
+def test_a_line_goes_to_an_online_voice_and_a_yapper_keeps_theirs(rig):
+    online_on()
+    first = spoken_online(rig, "hello there everybody")
+    assert first[0] == INWORLD and first[1] in config.read_aloud_online_voices(INWORLD)
+    other = spoken_online(rig, "what a round that was", who="Lena")
+    assert other[0] == INWORLD and other[1] != first[1]  # two people, two voices
+    assert spoken_online(rig, "and one more from me") == first  # the same one again
+    config.save_read_aloud_online_voices(INWORLD, ["Pixie"])  # only this one ticked
+    assert spoken_online(rig, "everybody sounds alike now", who="Lena") == (INWORLD, "Pixie")
+    assert config.read_aloud_online_voices(INWORLD, None) == ("Pixie",)
+    config.save_read_aloud_online_voices(INWORLD, ["Nobody"])  # none the app offers: all
+    assert len(config.read_aloud_online_voices(INWORLD)) == 8
+
+
+def test_a_line_with_a_known_name_in_it_never_goes_online(rig):
+    """A player, an alias, you, your crew, somebody who only spoke this evening: the PC's
+    voice speaks the line."""
+    online_on()
+    rig.add("PixelPanda")
+    noodle = rig.add("Noodle")
+    rig.store.add_alias(noodle, "Nudelsuppe")
+    config.save_identity(("Marv",), ("Voidling",))
+    rig.line("Group up with me!", who="Stranger", hero="Ana", player_id=None)  # only a callout
+    for text in ("thanks pixelpanda you saved us", "PIXEL PANDA!! what a play",
+                 "nudelsuppe is on fire", "noodle's ult was great", "gj marv",
+                 "where is voidling going", "stranger danger over there"):  # fmt: skip
+        assert spoken_online(rig, text) is None, text
+    assert spoken_online(rig, "what a play that was")[0] == INWORLD  # no name: online
+    assert rig.live._online["a name in it"] == 7 and rig.live._online["asked"] == 0
+    # the speaker's own name is known too: "ana" is Ana
+    assert spoken_online(rig, "ana here, hello") is None
+
+
+def test_the_translation_is_checked_too_when_it_is_what_goes_out(rig):
+    online_on()
+    rig.add("Sombrero")
+    config.save_read_aloud_translation(True)
+    line = rig.line("hola a todos", who="Ana")
+    rig.store.set_translation(line, "hello sombrero", "ES", "EN")
+    rig.wait(2.5)
+    assert rig.voice.said[-1][0].endswith("hello sombrero") and rig.voice.online[-1] is None
+
+
+def test_when_the_name_check_cant_be_made_the_pcs_voice_speaks(rig, monkeypatch):
+    online_on()
+    monkeypatch.setattr(rig.store, "player_names", lambda: 1 / 0)
+    assert spoken_online(rig, "hello there everybody") is None
+    assert rig.live._online["not checked"] == 1
+
+
+def test_a_voice_of_their_own_the_cap_and_a_pause_keep_a_line_on_the_pc(rig):
+    online_on()
+    rig.store.set_voice(rig.add("Ana"), 4)  # picked on the profile
+    assert spoken_online(rig, "my own voice please") is None
+    rig.store.set_voice(rig.players["Ana"], None)
+    config.save_read_aloud_hero(True)
+    rig.line("Group up with me!", who="Ana", hero="Reinhardt")
+    assert spoken_online(rig, "the knight speaks now") is None  # the hero brought a voice
+    config.save_read_aloud_hero(False)
+    assert spoken_online(rig, "back to an online voice")[0] == INWORLD
+    rig.spend.usd = config.ai_cap()  # the month's cap is reached
+    assert spoken_online(rig, "too expensive this month") is None
+    rig.spend.usd = 0.0
+    rig.voice.paused_online = True  # three failures in a row (the service says so)
+    assert spoken_online(rig, "paused for five minutes") is None
+    rig.voice.paused_online = False
+    rig.live._spend = lambda: None  # --dev: nothing is ever sent
+    assert spoken_online(rig, "never in dev mode") is None
+    counts = rig.live._online
+    assert counts["a voice of their own"] == 2 and counts["the month's cap"] == 2
+    assert counts["online voices paused"] == 1
+
+
+def test_what_a_sent_line_costs_goes_to_the_months_spending_and_the_log_says_it(rig, caplog):
+    online_on()
+    rig.add("PixelPanda")
+    with caplog.at_level("INFO"):
+        for text, how, sent, first in (("hello there everybody", "asked", True, 0.25),
+                                       ("what a round that was", "asked", True, 0.35),
+                                       ("hello there everybody!", "kept", False, 0.0),
+                                       ("this one came late", "failed", True, 0.0)):  # fmt: skip
+            rig.line(text, who=f"Player {len(rig.voice.said)}")
+            rig.wait(2.5)
+            job = len(rig.voice.said)
+            assert rig.voice.online[-1] is not None
+            rig.voice.tell("online", job, how, "", sent, 20, *rig.voice.online[-1], first, False)
+            rig.voice.finish()
+        assert spoken_online(rig, "thanks pixelpanda") is None
+        rig.voice.tell("online", 99, "asked", "", True, 45, INWORLD, "Chip", 0.5, True)  # Try it
+        assert rig.spend.usd == pytest.approx((3 * 20 + 45) * 15 / 1e6)  # sent is billed
+        rig.line("the next match begins", who="Somebody", match=rig.store.start_match(
+            rig.store.start_session(rig.t), rig.t, "heroselect"))  # fmt: skip
+        rig.wait(1.0)
+    summary = next(r.message for r in caplog.records if "voice: match" in r.message)
+    assert "5 spoken" in summary
+    assert "online voices: 4 (1 of them said before, free), first sound typically 0.35 s" in summary
+    assert "about $0.0016" in summary
+    assert "the PC's voice instead: 1 a name in it, 1 the online voice failed" in summary
+    assert rig.live._online == {} and rig.live._cost == 0.0  # a new match counts anew

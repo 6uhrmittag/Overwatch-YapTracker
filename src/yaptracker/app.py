@@ -643,6 +643,7 @@ def _read_aloud(smoke_test: bool) -> None:
         lambda: runtime.store,
         lambda: runtime.pause.paused,
         timing=lambda message: runtime.reader.timing(message) if runtime.reader else None,
+        spend=lambda: runtime.ai_spend,  # the month's AI spending: online voices count in it
     )
     if not smoke_test:
         app.on_startup(lambda: threading.Thread(
