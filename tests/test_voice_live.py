@@ -720,6 +720,38 @@ def test_a_line_with_a_known_name_in_it_never_goes_online(rig):
     assert spoken_online(rig, "ana here, hello") is None
 
 
+def test_names_only_a_game_row_holds_are_known_too(rig):
+    """Somebody who never typed: endorsed, a hero switch, whom a callout is to. And rows from
+    before the voice looked (an app start in the middle of an evening)."""
+    online_on()
+    rig.line("You endorsed Kettle!", who=None, channel="system", ago=600)  # before
+    rig.line("Teapot switched to Ana (was Mercy).", who=None, channel="system", ago=500)
+    assert spoken_online(rig, "kettle carried again") is None
+    assert spoken_online(rig, "nice switch teapot") is None
+    rig.line("Spoon switched to Kiriko (was Mercy).", who=None, channel="system")  # meanwhile
+    assert spoken_online(rig, "ty spoon") is None
+    assert spoken_online(rig, "what a play that was")[0] == INWORLD
+
+
+def test_a_name_added_in_settings_counts_for_the_very_next_line(rig):
+    online_on()
+    assert spoken_online(rig, "gj zephyr")[0] == INWORLD  # nobody the app knows
+    config.save_identity(("Zephyr",), ())  # "that's me", seconds later
+    assert spoken_online(rig, "gj zephyr again") is None
+    config.save_identity((), ("Zephyr",))  # as many names as before, another one
+    assert spoken_online(rig, "zephyr on crew now") is None
+
+
+def test_a_line_that_looks_like_more_than_one_persons_words_stays_on_the_pc(rig):
+    online_on()
+    assert spoken_online(rig, "add my main Zephyr#21834 for comp") is None
+    assert spoken_online(rig, "nice [Kettle]: hi all") is None
+    assert spoken_online(rig, "gg wp Kettle switched to Ana (was Mercy).") is None
+    counts = rig.live._online
+    assert counts["a BattleTag in it"] == 1 and counts["two people's lines in one"] == 1
+    assert counts["a game row glued on"] == 1 and counts["asked"] == 0
+
+
 def test_the_translation_is_checked_too_when_it_is_what_goes_out(rig):
     online_on()
     rig.add("Sombrero")
