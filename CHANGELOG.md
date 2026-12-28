@@ -4,6 +4,12 @@ What changed in YapTracker, newest first, in plain words. Every merge is a pre-r
 
 ## v1.4: on the way to v1.4.0
 
+### 2026-12-28 · Read chat aloud: a line said before is ready at once (#1024)
+- Read chat aloud: the voice keeps the sounds it made this evening. "good game" by the same voice is made once and then starts right away, without work for the PC.
+
+### 2026-12-28 · Read chat aloud: a switch to read my own lines too (#1025)
+- Read chat aloud: new switch "Read my own lines too". Off at first; on, what you type yourself is read out as well, without your name.
+
 ### 2026-12-27 · Read chat aloud: the log says why a line was not spoken (#1022)
 - Behind the scenes: when Read chat aloud leaves a chat line out, the log now says why (without the line's words).
 
