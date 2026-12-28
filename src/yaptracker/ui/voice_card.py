@@ -15,13 +15,11 @@ ABOUT = (
     f"The voice is a {voice_model.SIZE / 1e6:.0f} MB download from GitHub ({voice_model.SOURCE})."
 )
 PRIVATE = "It runs on your PC. No chat text is sent anywhere. Only you hear it."
-SWITCH_HINT = (
-    "A voice on your PC reads new chat lines from others. Not your own lines, no callouts. "
-    "Mute is in Live."
-)
+SWITCH_HINT = "A voice on your PC reads new chat lines from others. No callouts. Mute is in Live."
 WHOSE = {"everybody": "Everybody", "known": "People I know and my crew"}
 WHOSE_HINT = "People I know: yappers with a sticker (not Nope) or notes."
 NAMES_HINT = "Says the name first whenever somebody else starts talking."
+OWN_HINT = "What you type yourself is read out as well, without your name."
 TRANSLATION_HINT = (
     "A line with a translation is read in your language. I wait 3 s for it at most. "
     "Needs Translate chat."
@@ -116,6 +114,9 @@ def read_aloud_card() -> None:  # noqa: C901 - a card builder: its handlers need
             switch("Say who is talking", config.read_aloud_names(),
                    lambda on: (config.save_read_aloud_names(on), saved()),
                    hint=NAMES_HINT).mark("voice-names-switch")  # fmt: skip
+            switch("Read my own lines too", config.read_aloud_own(),
+                   lambda on: (config.save_read_aloud_own(on), saved()),
+                   hint=OWN_HINT).mark("voice-own-switch")  # fmt: skip
             switch("Read the translation", config.read_aloud_translation(),
                    lambda on: (config.save_read_aloud_translation(on), saved()),
                    hint=TRANSLATION_HINT).mark("voice-translation-switch")  # fmt: skip

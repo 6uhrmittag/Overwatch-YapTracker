@@ -104,6 +104,10 @@ async def test_whose_lines_and_say_who_is_talking(user: User, service):
     assert config.read_aloud_whose() == "known"
     user.find(marker="voice-names-switch").click()
     assert config.read_aloud_names()
+    await user.should_see("Read my own lines too")  # #1025
+    assert not config.read_aloud_own()
+    user.find(marker="voice-own-switch").click()
+    assert config.read_aloud_own()
 
 
 class FakeLive:

@@ -522,3 +522,31 @@ def test_the_log_says_why_a_line_was_not_spoken_and_never_its_words(rig, caplog)
     assert any("(2 characters) is not spoken: nothing to say" in line for line in said)
     assert any("(27 characters) is not spoken: read late, 15." in line for line in said)
     assert "secret" not in caplog.text and "my own" not in caplog.text
+
+
+def test_my_own_lines_are_read_only_with_their_switch(rig):
+    """#1025: Marv typed "woha" and waited for the voice."""
+    config.save_read_aloud_names(True)
+    rig.line("woha", who="Marv", role="me")
+    rig.wait(3)
+    assert rig.voice.said == []
+    config.save_read_aloud_own(True)
+    rig.line("hello", who="Ana")
+    rig.wait(1)
+    rig.voice.finish()
+    rig.line("nice", who="Marv", role="me")
+    rig.wait(1)
+    rig.voice.finish()
+    rig.line("ty", who="Ana")
+    rig.wait(1)
+    # no name before my own line, and Ana's name again after it
+    assert rig.texts() == ["Ana says: hello", "nice", "Ana says: thank you"]
+
+
+def test_my_own_lines_count_as_known_people(rig):
+    config.save_read_aloud_own(True)
+    config.save_read_aloud_whose("known")
+    rig.line("from a stranger", who="Ana")
+    rig.line("my own words", who="Marv", role="me", player_id=None)
+    rig.wait(2)
+    assert rig.texts() == ["my own words"]
