@@ -18,6 +18,7 @@ the key and the line come in as arguments.
 import contextlib
 import http.client
 import json
+import socket
 import threading
 import time
 from collections.abc import Callable, Iterator
@@ -134,47 +135,88 @@ class Answer:
     rate: int
     first_s: float  # from sending to the first piece of sound
     anew: bool  # a connection was opened for this line
-    pieces: Iterator[bytes]  # the sound as it arrives; closing it gives the request up
+    pieces: Iterator[bytes]  # the sound as it arrives
+    close: Callable[[], None]  # gives the line up, also before its first piece was taken
+
+
+class _Line:
+    """One line's request and the connection it owns. Nobody else touches that connection
+    while the line lives: it goes back to be kept only when its sound was read to the end."""
+
+    def __init__(self, link, kept: bool, given_up: threading.Event) -> None:
+        self.link, self.kept = link, kept
+        self.sent = False  # the line's text went out: from here on it is billed
+        self._given_up = given_up  # late or hushed: whatever comes is thrown away
+        self.done = False  # read to its end, or closed
+
+    @property
+    def gone(self) -> bool:
+        return self._given_up.is_set()
+
+    def give_up(self) -> None:
+        """From any thread, without waiting: the socket is shut, so a read that waits on it
+        ends at once (closing the connection from another thread would wait for that read).
+        Whoever reads closes the connection."""
+        self._given_up.set()
+        sock = getattr(self.link, "sock", None)
+        if sock is not None:
+            with contextlib.suppress(OSError):
+                sock.shutdown(socket.SHUT_RDWR)
+
+    def end(self) -> None:
+        self.done = True
+        with contextlib.suppress(OSError):
+            self.link.close()
 
 
 class Speech:
-    """One connection, kept open; one line at a time (the voice's making thread asks, the
-    sound thread reads the pieces)."""
+    """Asks for one line at a time or for several: every line has a connection of its own.
+    One idle connection is kept for the next line, so a line doesn't pay for a new one."""
 
     def __init__(self, link: Callable | None = None, clock: Callable[[], float] = time.monotonic,
                  first_s: float = FIRST_S) -> None:  # fmt: skip
         self._connect, self._clock, self._first_s = link, clock, first_s
-        self._lock = threading.Lock()
-        self._link = None
-        self._used = 0.0  # when the connection last did something
-        self._busy = False  # an answer is still being read from it
+        self._lock = threading.Lock()  # only around the two fields below, never around the net
+        self._spare = None  # an open connection nobody uses
+        self._since = 0.0  # when it last did something
 
     def _open(self):
         return (self._connect or connect)(STALL_S)
 
-    def warm(self) -> None:
-        """A match runs: the connection is there before a line needs it, so no line pays for a
-        new one. Nothing is sent; an old or closed connection is opened again."""
+    def _take(self):
         with self._lock:
-            if self._busy:
+            link, self._spare = self._spare, None
+        return link
+
+    def _keep(self, link) -> None:
+        with self._lock:
+            if self._spare is None:
+                self._spare, self._since, link = link, self._clock(), None
+        if link is not None:  # one is kept already
+            with contextlib.suppress(OSError):
+                link.close()
+
+    def warm(self) -> None:
+        """A match runs: a connection is there before a line needs it. Nothing is sent; one
+        that did nothing for FRESH_S, or that the server closed, is opened again."""
+        with self._lock:
+            link = self._spare
+            fresh = self._clock() - self._since <= FRESH_S
+            if link is not None and fresh and getattr(link, "sock", None) is not None:
                 return
-            link, old = self._link, self._clock() - self._used > FRESH_S
-            if link is not None and not old and getattr(link, "sock", None) is not None:
-                return
-            self._drop()
-            try:
-                link = self._open()
-                link.connect()
-            except OSError:
-                return  # offline: the line that comes will say so
-            self._link, self._used = link, self._clock()
+            self._spare = None
+        if link is not None:
+            with contextlib.suppress(OSError):
+                link.close()
+        try:
+            link = self._open()
+            link.connect()
+        except OSError:
+            return  # offline: the line that comes will say so
+        self._keep(link)
 
     def close(self) -> None:
-        with self._lock:
-            self._drop()
-
-    def _drop(self) -> None:
-        link, self._link, self._busy = self._link, None, False
+        link = self._take()
         if link is not None:
             with contextlib.suppress(OSError):
                 link.close()
@@ -189,73 +231,100 @@ class Speech:
         box: dict = {}
         done = threading.Event()
         started = self._clock()
+        lines: list[_Line] = []  # the try that runs now is the last one
+        given_up = threading.Event()  # set once: nothing of this line is sent after it
 
         def run() -> None:
             try:
-                box["answer"] = self._request(key, payload, started, box)
+                box["answer"] = self._request(key, payload, started, lines, given_up)
             except Failed as error:
                 box["error"] = error
             except Exception as error:  # the network: a reason in words, never a crash
-                box["error"] = Failed(f"can't reach OpenRouter ({type(error).__name__})")
+                sent = bool(lines) and lines[-1].sent
+                box["error"] = Failed(f"can't reach OpenRouter ({type(error).__name__})", sent)
             finally:
                 done.set()
 
         threading.Thread(target=run, name="online voice", daemon=True).start()
         if not done.wait(self._first_s):
-            box["late"] = True  # whatever comes now is thrown away
-            self.close()  # its read ends, and the next line gets a connection of its own
-            raise Late(f"no sound within {self._first_s:g} s")
+            given_up.set()
+            for line in list(lines):
+                line.give_up()  # its thread ends by itself and closes its connection
+            raise Late(f"no sound within {self._first_s:g} s", bool(lines) and lines[-1].sent)
         if "error" in box:
             raise box["error"]
         return box["answer"]
 
-    def _request(self, key: str, payload: bytes, started: float, box: dict) -> Answer:
+    def _request(self, key: str, payload: bytes, started: float, lines: list,
+                 given_up: threading.Event) -> Answer:  # fmt: skip
         headers = {"Authorization": f"Bearer {key}", "Content-Type": "application/json"}
         for attempt in (1, 2):
-            with self._lock:
-                if self._busy:  # the line before was cut and is still read: not behind it
-                    self._drop()
-                anew = self._link is None or getattr(self._link, "sock", None) is None
-                if self._link is None:
-                    self._link = self._open()
-                link, self._busy = self._link, True
+            link = self._take() if attempt == 1 else None
+            line = _Line(link or self._open(), link is not None, given_up)
+            lines.append(line)
             try:
-                link.request("POST", PATH, payload, headers)
-                reply = link.getresponse()
+                if getattr(line.link, "sock", None) is None:
+                    line.link.connect()  # by itself, so a line given up meanwhile isn't sent
+                if line.gone:
+                    raise Failed("given up", sent=False)
+                line.link.request("POST", PATH, payload, headers)
+                line.sent = True
+                reply = line.link.getresponse()
                 break
             except _STALE:
                 # The server closed a connection that did nothing for a while: once more on
                 # a new one, without a word. It isn't a failure of the voice.
-                with self._lock:
-                    self._drop()
-                if attempt == 2 or anew or box.get("late"):  # given up: never sent twice
+                line.end()
+                if not line.kept or line.gone:
                     raise
-        if reply.status != 200:
-            reply.read()
-            with self._lock:
-                self._busy, self._used = False, self._clock()
-            words = _HTTP.get(reply.status, f"OpenRouter answered {reply.status}")
-            raise Failed(words, sent=False)  # refused: nothing was made, nothing is billed
-        kind = reply.getheader("Content-Type", "") or ""
-        rate = int(kind.split("rate=")[1].split(";")[0]) if "rate=" in kind else 24000
-        first = reply.read1(PIECE)
-        if not first:
-            with self._lock:
-                self._drop()
-            raise Failed("OpenRouter sent no sound")
-        return Answer(rate, self._clock() - started, anew, self._pieces(link, reply, first))
+            except BaseException:
+                line.end()
+                raise
+        try:
+            if reply.status != 200:
+                reply.read()
+                words = _HTTP.get(reply.status, f"OpenRouter answered {reply.status}")
+                raise Failed(words, sent=False)  # refused: nothing was made, nothing is billed
+            kind = (reply.getheader("Content-Type", "") or "").lower()
+            if not kind.startswith("audio/"):  # an error in a 200: never played as sound
+                raise Failed("OpenRouter sent no sound")
+            first = reply.read1(PIECE)
+            if not first or line.gone:
+                raise Failed("OpenRouter sent no sound")
+        except BaseException:
+            line.end()
+            raise
+        pieces = self._pieces(line, reply, first)
 
-    def _pieces(self, link, reply, first: bytes) -> Iterator[bytes]:
+        def close() -> None:
+            if not line.done:
+                line.give_up()
+                line.end()
+
+        return Answer(_rate(kind), self._clock() - started, not line.kept, pieces, close)
+
+    def _pieces(self, line: _Line, reply, first: bytes) -> Iterator[bytes]:
         whole = False
         try:
             yield first
             while piece := reply.read1(PIECE):
                 yield piece
-            whole = True
+            whole = not line.gone
         finally:
-            with self._lock:
-                if self._link is link:
-                    if whole:  # read to its end: the connection is good for the next line
-                        self._busy, self._used = False, self._clock()
-                    else:  # given up in the middle, or broken: not behind what is left
-                        self._drop()
+            if line.done:
+                pass  # closed before its end
+            elif whole:  # read to its end: the connection is good for the next line
+                line.done = True
+                self._keep(line.link)
+            else:  # given up in the middle, or broken
+                line.end()
+
+
+def _rate(kind: str) -> int:
+    """The sound's rate from "audio/pcm;rate=24000;channels=1"; 24000 when it isn't said."""
+    digits = ""
+    for letter in kind.partition("rate=")[2]:
+        if not letter.isdigit():
+            break
+        digits += letter
+    return int(digits) if digits and 8000 <= int(digits) <= 96000 else 24000
