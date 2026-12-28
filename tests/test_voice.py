@@ -18,7 +18,7 @@ from yaptracker import config
 from yaptracker.update_download import CDN
 from yaptracker.voice import model, sound
 from yaptracker.voice.child import VoiceChild
-from yaptracker.voice.engine import LEAD_S, LOUDEST, TAIL_S, wav
+from yaptracker.voice.engine import GAP_S, LEAD_S, LOUDEST, TAIL_S, wav
 from yaptracker.voice.model import FILES, NAME, URL, VoiceModel
 from yaptracker.voice.model import allowed as real_allowed  # before conftest swaps it
 from yaptracker.voice.service import BROKEN, GAVE_UP, TRY_IT, ReadAloud
@@ -563,15 +563,28 @@ def test_the_name_is_a_sound_of_its_own_before_the_line(child, heard):
 
     # A name nobody said yet: one sound with the line, as before, so the line isn't later for
     # it. The name alone is made right after, while nobody waits.
-    assert spoken(("Noodle says", "good game"))[6] == (0, 1)
-    plain = spoken("good game")
+    line = "good game everyone"
+    assert spoken(("Noodle says", line))[6] == (0, 1)
+    plain = spoken(line)
     assert plain[6] == (0, 1)  # the line alone was never made
-    wait_for(lambda: spoken(("Noodle says", "good game"))[6] == (2, 2), "name and line are kept")
-    again = spoken(("Noodle says", "good game"))
+    wait_for(lambda: spoken(("Noodle says", line))[6] == (2, 2), "name and line are kept")
+    again = spoken(("Noodle says", line))
     assert again[5] > plain[5]  # the name and a gap in front
     nothing = child.say(("Noodle says", "..."), "en", 3, 1.1, 0.8, 8)  # a name before nothing
     wait_for(lambda: "skipped" in heard.kinds(nothing), "a name alone is not spoken")
     assert heard.kinds(nothing) == ["skipped"]  # the name never began to sound (#1035)
+
+
+def test_a_short_line_is_never_one_sound_with_its_name(child, heard):
+    """#1037: "hii" right after a new speaker's name was squeezed away in one sound."""
+    job = child.say(("Pickle says", "hii"), "en", 3, 1.1, 0.8, 6)
+    wait_for(lambda: "done" in heard.kinds(job), "the line was spoken")
+    playing = next(e for e in heard.events if e[0] == "playing" and e[1] == job)
+    assert playing[6] == (0, 2)  # two sounds, both made now
+    assert playing[5] == pytest.approx(0.05 + GAP_S + 0.05 + LEAD_S + TAIL_S)
+    again = child.say("hii", "en", 3, 1.1, 0.8, 6)  # and the word alone is kept for everybody
+    wait_for(lambda: "done" in heard.kinds(again), "the word was spoken")
+    assert next(e for e in heard.events if e[0] == "playing" and e[1] == again)[6] == (1, 1)
 
 
 def test_a_name_made_before_sounds_while_its_line_is_made(child, heard):
