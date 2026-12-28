@@ -7,6 +7,7 @@ from nicegui import ui
 
 from yaptracker import config, runtime
 from yaptracker.ui.components import button, megabytes, saved_chip, set_switch, switch
+from yaptracker.ui.online_voices import PRIVATE_ONLINE, online_voices
 from yaptracker.voice import characters
 from yaptracker.voice import model as voice_model
 from yaptracker.voice.engine import VOICES
@@ -84,8 +85,10 @@ def read_aloud_card() -> None:  # noqa: C901 - a card builder: its handlers need
                 numbers = ui.label().classes("yt-meta").mark("voice-numbers")
                 button("Cancel", lambda: cancel(), "quiet").mark("voice-cancel")
             ui.label(ABOUT).classes("yt-hint")
-            ui.label(PRIVATE).classes("yt-hint")
-            ui.label("Voices").classes("yt-setting-name")
+            private = ui.label().classes("yt-hint").mark("voice-private")
+            # where the voices come from (#1032): this PC, or OpenRouter with the user's key
+            online_refresh = online_voices(lambda: saved(), lambda: show_private())
+            ui.label("Voices on this PC").classes("yt-setting-name")
             ui.label(
                 "Every yapper gets one of the ticked voices and keeps it. Voice 1 to 5 are "
                 "higher, 6 to 10 are lower."
@@ -155,6 +158,10 @@ def read_aloud_card() -> None:  # noqa: C901 - a card builder: its handlers need
     def show(element: ui.element, on: bool) -> None:
         element.classes(add="" if on else "yt-hidden", remove="yt-hidden" if on else "")
 
+    def show_private() -> None:
+        """ "No chat text is sent anywhere" only while that is true."""
+        private.set_text(PRIVATE_ONLINE if config.read_aloud_online() else PRIVATE)
+
     def show_ticks() -> None:
         chosen = config.read_aloud_voices()
         for index, tick in ticks.items():
@@ -185,6 +192,7 @@ def read_aloud_card() -> None:  # noqa: C901 - a card builder: its handlers need
         fast.set_text(f"Speed: {SPEEDS[steps[int(speed.value)]]}")
 
     def refresh() -> None:
+        online_refresh()
         state = service.model.state
         if state == "downloading":
             progress = service.model.progress()
@@ -260,6 +268,7 @@ def read_aloud_card() -> None:  # noqa: C901 - a card builder: its handlers need
     speed.on_value_change(show_sliders)
     volume.on("change", save_volume)
     speed.on("change", save_speed)
+    show_private()
     show_ticks()
     show_whose()
     show_sliders()

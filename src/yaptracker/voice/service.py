@@ -173,6 +173,13 @@ class ReadAloud:
         self.hush()
         return self.say(TRY_IT, "en", voice) is not None
 
+    def try_online(self, model: str, voice: str) -> bool:
+        """Settings -> Try it for an online voice: the same fixed line, no name in it. It is
+        billed like any line (the live voice counts it into the month's spending)."""
+        self.hush()
+        mine = config.read_aloud_voices()[0]  # speaks it when the online voice can't
+        return self.say(TRY_IT, "en", mine, online=(model, voice)) is not None
+
     def delete_voice(self) -> bool:
         """The process first: Windows doesn't delete files it has open."""
         with self._lock:
