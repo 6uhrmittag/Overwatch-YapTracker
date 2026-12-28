@@ -4,6 +4,12 @@ What changed in YapTracker, newest first, in plain words. Every merge is a pre-r
 
 ## v1.4: on the way to v1.4.0
 
+### 2026-12-28 · Sound that plays while it still arrives (#1041)
+- Behind the scenes: a sound output for voices that send a line in pieces; nothing uses it yet.
+
+### 2026-12-28 · Read chat aloud: seven characters (#1043)
+- Settings → Read chat aloud has seven characters of our own to tick and try: Big knight, Little gremlin, Talking machine, Old soldier, Ghost, Pilot, Healer. Made on your PC from the voices you have.
+
 ### 2026-12-28 · Read chat aloud: a short word after a name is heard (#1037)
 - "hii" right after "Noodle says" is spoken whole: a short line is no longer squeezed into one sound with the name.
 
