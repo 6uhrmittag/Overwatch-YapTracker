@@ -4,9 +4,10 @@ import threading
 import time
 
 import numpy as np
+import pytest
 
 from yaptracker.voice import arriving
-from yaptracker.voice.arriving import Arriving, Kept, Line, louder
+from yaptracker.voice.arriving import Arriving, BrokeOff, Kept, Line, louder
 
 RATE = 24000
 
@@ -30,7 +31,9 @@ class Pieces:
             if self._gate is not None:
                 self._gate.wait(30.0)
             yield part
-        self.whole = self._whole
+        if not self._whole:  # as online._Pieces: a line that broke off says so
+            raise OSError("the connection broke")
+        self.whole = True
 
 
 class Answer:
@@ -85,9 +88,15 @@ def test_a_line_plays_as_far_as_it_is_there_and_waits_for_more():
 def test_a_line_that_broke_off_or_was_closed_is_never_kept():
     kept = []
     broke = Arriving(Answer([ramp(100)], whole=False), lambda *sound: kept.append(sound))
-    assert b"".join(broke) == ramp(100)  # what came is played
-    wait_for(lambda: broke.seconds() is not None)
-    assert broke.broke and kept == []
+    got = []
+    with pytest.raises(BrokeOff):  # so the sound output ends it in a fade
+        for part in broke:
+            got.append(part)
+    assert b"".join(got) == ramp(100)  # what came is played
+    assert broke.broke and kept == [] and broke.seconds() == 100 / RATE
+    line = Line(Arriving(Answer([ramp(100)], whole=False)), b"", 1.0, letters=3)
+    with pytest.raises(BrokeOff):
+        list(line.chunks())
     gate = threading.Event()
     answer = Answer([ramp(100), ramp(100)], gate=gate)
     closed = Arriving(answer, lambda *sound: kept.append(sound))

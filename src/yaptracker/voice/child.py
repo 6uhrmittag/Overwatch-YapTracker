@@ -457,9 +457,8 @@ class _Server:
                     finally:
                         sound.close()
                     whole = played.whole and not sound.arriving.broke
-                    if played.error or sound.arriving.broke:
-                        self._send("trouble", f"line {job}: its online sound broke off "
-                                              f"{played.error}".rstrip())  # fmt: skip
+                    if played.error or sound.arriving.broke:  # it ended in a fade
+                        self._send("trouble", f"line {job}: its online sound broke off")
                 else:
                     self._player.play(sound)
                 if follow is not None:  # that was the name: its line is made meanwhile

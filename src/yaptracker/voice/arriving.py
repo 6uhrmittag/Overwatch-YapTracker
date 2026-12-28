@@ -88,10 +88,15 @@ class Kept:
                 self._seconds -= len(old) / 2 / old_rate
 
 
+class BrokeOff(Exception):
+    """An online line ended before its end. Whoever plays it ends the sound in a fade."""
+
+
 class Arriving:
     """An answer's sound (online.Answer), read on its own thread from the moment it is there.
-    Whoever plays it iterates it and gets what came so far, then waits for more. `close` from
-    any thread: nobody wants the rest. `keep(rate, pcm)` is called once it came whole.
+    Whoever plays it iterates it and gets what came so far, then waits for more; after the
+    last piece of a line that broke off, BrokeOff. `close` from any thread: nobody wants the
+    rest. `keep(rate, pcm)` is called once it came whole.
 
     Every piece handed on holds whole samples: the network cuts where it likes, also in the
     middle of one, and a sound that goes on half a sample off is noise."""
@@ -135,7 +140,11 @@ class Arriving:
             with self._changed:
                 while at >= len(self._parts) and not self._over and not self._closed:
                     self._changed.wait(0.5)
-                if self._closed or at >= len(self._parts):
+                if self._closed:
+                    return
+                if at >= len(self._parts):
+                    if self.broke:
+                        raise BrokeOff("the online sound broke off")
                     return
                 part = self._parts[at]
             at += 1
