@@ -23,7 +23,9 @@ VOICES_HINT = "Every yapper gets one of the ticked online voices for a match."
 LAST_ONE = "One online voice has to stay ticked."
 AT_LIMIT = "This month's limit is reached. The PC's voice speaks."
 NOT_NOW = "Read chat aloud has to be on first. It needs its voice and a key."
-PRIVATE_ONLINE = "Online voices send a line's words to OpenRouter. Names stay on your PC."
+PRIVATE_ONLINE = (
+    "The voice on your PC sends nothing. Only you hear it."  # the online row says the rest
+)
 
 
 def _spent() -> float | None:
