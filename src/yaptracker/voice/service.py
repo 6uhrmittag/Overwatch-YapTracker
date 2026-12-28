@@ -25,6 +25,11 @@ CALM_S = 60.0  # after a match nothing is made ahead for this long: its last lin
 GAVE_UP = "The voice stopped twice, so I switched it off. Open logs says more."
 BROKEN = "The voice couldn't start. Delete the voice and download it again."
 NO_PROCESS = "The voice couldn't start. Open logs says more."
+ONLINE_FAILS = 3  # so many online lines in a row without sound: the PC's voice takes over
+ONLINE_PAUSE_S = 300.0  # for this long
+ONLINE_PAUSED = (
+    "Online voices had trouble three times in a row. The PC's voice speaks for 5 minutes."
+)
 
 
 def voice_name(index: int) -> str:
@@ -61,6 +66,11 @@ class ReadAloud:
         self.ready = False  # the model is loaded in the process: a line sounds within a second
         self.problem: str | None = None  # shown in Settings until the switch is flipped again
         self.listeners: list[Callable[..., None]] = []  # every event of the voice's process
+        # Online voices (#1032): the key the process was last given, and how they are doing.
+        self._key_told: tuple | None = None
+        self._online_fails = 0  # in a row
+        self._online_again = 0.0  # until then (monotonic) the PC's voice speaks every line
+        self.online_trouble = ""  # the last failure, in words
 
     # From the app and Settings -------------------------------------------------------------
 
@@ -88,15 +98,26 @@ class ReadAloud:
             elif not wanted and self._child is not None:
                 self._end()
 
-    def say(self, text: str, lang: str, voice: int, before: str = "") -> int | None:
+    def say(self, text: str, lang: str, voice: int, before: str = "",
+            online: tuple[str, str] | None = None) -> int | None:  # fmt: skip
         """One line to the voice, with the volume and speed of Settings. None: it isn't on.
-        before: who is talking ("Noodle says"), a sound of its own in front of the line."""
+        before: who is talking ("Noodle says"), a sound of its own in front of the line.
+        online: (model, voice) of an online voice (#1032) for `text`, and only for it:
+        `before` is always spoken by the PC's voice. The caller decides which lines may go
+        out; while online voices are paused after trouble, the PC's voice speaks anyway."""
         child = self._child
         if child is None:
             return None
+        if online is not None and not self.online_ok():
+            online = None
+        if online is not None:
+            # before the line, on the same pipe: the first line of a new process, or one
+            # right after the switch, must not find the process without its key
+            self._tell_key(child)
         words = (before, text) if before else text
         job = child.say(words, lang.lower(), a_voice(voice), config.read_aloud_speed(),
-                        config.read_aloud_volume() / 100, config.read_aloud_steps())  # fmt: skip
+                        config.read_aloud_volume() / 100, config.read_aloud_steps(),
+                        online)  # fmt: skip
         if job is not None:
             self._said[job] = (lang.lower(), voice, len(text) + len(before))
         return job
@@ -106,6 +127,28 @@ class ReadAloud:
         if child is not None:
             child.hush()
 
+    def online_ok(self) -> bool:
+        """Online voices may be asked right now: not while they are paused after trouble."""
+        return time.monotonic() >= self._online_again
+
+    @property
+    def online_note(self) -> str:
+        """For Settings: why the PC's voice speaks although online voices are on. "": it
+        doesn't."""
+        return "" if self.online_ok() else ONLINE_PAUSED
+
+    def _tell_key(self, child) -> None:
+        """The OpenRouter key goes to the process only while online voices are on, and again
+        to every new process and after every change. Never logged."""
+        key = config.openrouter_key() if config.read_aloud_online() else ""
+        told = self._key_told
+        has = told[1] if told is not None and told[0] is child else ""  # a new one has none
+        if told is not None and told[1] != key:
+            self._online_fails, self._online_again = 0, 0.0  # another key: tried anew
+        self._key_told = (child, key)
+        if key != has:
+            child.key(key)
+
     def tick(self) -> None:
         """A few times a second (the live voice's loop): common phrases are made ahead for the
         ticked voices while no match runs (#1030), and the process is told when one begins.
@@ -113,6 +156,7 @@ class ReadAloud:
         child = self._child
         if child is None or not self.ready:
             return
+        self._tell_key(child)
         voices = tuple(config.read_aloud_voices())
         if config.read_aloud_hero():  # the characters a hero can bring (#1050), ticked or not
             voices += tuple(voice for voice in heroes.USED if voice not in voices)
@@ -218,7 +262,9 @@ class ReadAloud:
             lang, voice, chars = self._said.get(job, ("?", -1, 0))
             kept, parts, *first = more[0] if more else (0, 1)  # #1024, #1028
             how = "made"
-            if first:  # #1035: the line is still made; "joined" says the rest
+            if first == ["online"]:  # #1032: the "online" line before this one says the rest
+                how = "an online voice, handed over"
+            elif first:  # #1035: the line is still made; "joined" says the rest
                 how = "its name sounds first, the line is"
             elif kept:
                 how = (
@@ -241,6 +287,8 @@ class ReadAloud:
                          "ready", made, cpu, ready, wanted)  # fmt: skip
             else:
                 log.info("voice: %d of %d common phrases are ready", ready, wanted)
+        elif kind == "online":
+            self._online(*details)
         elif kind == "trouble":
             log.warning("voice: %s", details[0])
         elif kind == "skipped":
@@ -252,3 +300,30 @@ class ReadAloud:
             self._said.pop(details[0], None)
         for listener in list(self.listeners):
             listener(kind, *details)
+
+    def _online(self, job, how, why, sent, letters, model, voice, first_s, anew) -> None:
+        """What became of a line with an online voice: said in the log, and three in a row
+        without sound pause them. The cost is the caller's to count (it knows the cap)."""
+        from yaptracker.voice import online
+
+        offered = online.MODELS.get(model)
+        named = offered.voice(voice) if offered is not None else None
+        who = f"{offered.name} {named.name}" if named is not None else "?"
+        if how == "failed":
+            self._online_fails += 1
+            self.online_trouble = str(why)
+            log.warning("voice: line %d not online (%s): %s; the PC's voice takes it%s", job, who,
+                        why, ", it was sent" if sent else "")  # fmt: skip
+            if self._online_fails >= ONLINE_FAILS:
+                self._online_fails, self._online_again = 0, time.monotonic() + ONLINE_PAUSE_S
+                log.warning("voice: %d online lines in a row without sound: the PC's voice "
+                            "speaks for %.0f minutes", ONLINE_FAILS,
+                            ONLINE_PAUSE_S / 60)  # fmt: skip
+            return
+        self._online_fails = 0
+        if how == "kept":
+            log.info("voice: line %d online (%s): it came before, costs nothing", job, who)
+        else:
+            log.info("voice: line %d online (%s): first sound after %.2f s on %s connection, "
+                     "%d letters, about $%.5f", job, who, first_s, "a new" if anew else "the kept",
+                     letters, online.cost(model, "x" * int(letters)))  # fmt: skip

@@ -4,6 +4,7 @@ a local server for the download. The process is spawned, as on Windows."""
 
 import hashlib
 import io
+import json
 import os
 import tarfile
 import threading
@@ -194,6 +195,79 @@ def make_player():
     return Silent(seconds=30.0)
 
 
+def make_output():
+    from yaptracker.voice.stream import SilentOutput
+
+    return SilentOutput(seconds=30.0)
+
+
+ASKED = "YAPTRACKER_TEST_ASKED"  # a file: what the fake OpenRouter was asked, a line each
+ONLINE = ("inworld/inworld-tts-2-flash", "Chip")
+
+
+class FakeAnswer:
+    """As online.Answer: sound in pieces cut in the middle of samples."""
+
+    rate, first_s, anew = 24000, 0.2, False
+
+    def __init__(self, seconds):
+        self.pieces = self
+        self.whole = False
+        self._sound = bytes(2 * int(seconds * self.rate))
+
+    def __iter__(self):
+        for at in range(0, len(self._sound), 4097):
+            yield self._sound[at : at + 4097]
+        self.whole = True
+
+    def close(self):
+        pass
+
+
+class FakeSpeech:
+    """OpenRouter for the voice's process: writes down what it was asked, and answers by the
+    words."""
+
+    def ask(self, key, model, voice, text, speed=1.1):
+        from yaptracker.voice import online
+
+        with open(os.environ[ASKED], "a", encoding="utf-8") as file:
+            file.write(json.dumps([key, model, voice, text, speed]) + "\n")
+        if "late" in text:
+            raise online.Late("no sound within 1.5 s", True)
+        if "refused" in text:
+            raise online.Failed("OpenRouter didn't accept the key", False)
+        return FakeAnswer(30.0 if "endless" in text else 0.2)
+
+    def warm(self):
+        pass
+
+    def close(self):
+        pass
+
+
+def make_speech():
+    return FakeSpeech()
+
+
+@pytest.fixture
+def online_child(tmp_path, heard, monkeypatch):
+    """A voice's process with a fake OpenRouter; `asked()` reads what that one was asked."""
+    file = tmp_path / "asked.jsonl"
+    file.write_text("")
+    monkeypatch.setenv(ASKED, str(file))  # the spawned process gets it with the environment
+    child = VoiceChild(tmp_path / "voice", heard, heard.gone.append, make_engine, make_player,
+                       make_output=make_output, make_speech=make_speech)  # fmt: skip
+    child.asked = lambda: [json.loads(line) for line in file.read_text().splitlines()]
+    child.start()
+    yield child
+    child.stop()
+
+
+def online_event(heard, job):
+    return next(e for e in heard.events if e[0] == "online" and e[1] == job)
+
+
 class Heard:
     def __init__(self):
         self.events, self.gone = [], []
@@ -343,6 +417,9 @@ class FakeChild:
     def ahead(self, *plan):
         self.said.append(("ahead", *plan))
 
+    def key(self, key):
+        self.keys = [*getattr(self, "keys", []), key]
+
     def rest(self, yes):
         self.said.append(("rest", yes))
 
@@ -412,7 +489,7 @@ def test_try_it_stops_what_sounds_and_uses_the_settings(service):
     child = FakeChild.made[0]
     child.on_event("ready", 1.2, 300.0, 1.0)
     assert service.ready and service.try_it(3)
-    assert child.hushed == 1 and child.said == [(TRY_IT, "en", 3, 1.3, 0.4, 6)]
+    assert child.hushed == 1 and child.said == [(TRY_IT, "en", 3, 1.3, 0.4, 6, None)]
     heard = []
     service.listeners.append(lambda *event: heard.append(event))
     child.on_event("playing", 1, 0.0, 0.9, 0.8, 3.1)
@@ -738,3 +815,168 @@ def test_the_common_phrases_are_made_ahead_for_a_heros_characters_too(service):
     plan = next(said for said in child.said[1:] if said[0] == "ahead")
     assert {voice for _, _, voice in plan[2]} == {*config.read_aloud_voices(), *characters.IDS}
     assert plan[2] == ahead.phrases((*config.read_aloud_voices(), *heroes.USED))
+
+
+# Online voices (#1032, #1052) --------------------------------------------------------------
+
+
+def test_an_online_line_sends_only_its_own_words_and_never_its_name(online_child, heard):
+    """Name on, nothing kept, a long line: the PC's voice would make "Noodle says: ..." as one
+    sound. The online branch comes before that, and only the line goes out."""
+    online_child.key("sk-test")
+    words = "this is quite a long line of chat for everybody"
+    job = online_child.say(("Noodle says", words), "en", 0, 1.1, 0.8, 8, ONLINE)
+    wait_for(lambda: "done" in heard.kinds(job), "the online line was spoken")
+    assert online_child.asked() == [["sk-test", *ONLINE, words, 1.1]]
+    assert "Noodle" not in json.dumps(online_child.asked())
+    assert online_event(heard, job) == ("online", job, "asked", "", True, len(words), *ONLINE,
+                                        0.2, False)  # fmt: skip
+    kinds = heard.kinds(job)
+    assert kinds == ["online", "playing", "done"]
+    playing = next(e for e in heard.events if e[0] == "playing" and e[1] == job)
+    assert playing[6] == (0, 1, "online")
+    # how long it sounds: the name the PC's voice made (0.05 s and its edges), a gap, the
+    # line: its real length, or a guess from its letters while it still arrives
+    assert playing[5] >= 0.2 + 0.05 + 0.12
+    assert ("done", job, True) in [e[:3] for e in heard.events]
+
+
+def test_an_online_line_said_again_costs_nothing(online_child, heard):
+    online_child.key("sk-test")
+    first = online_child.say("good game", "en", 0, 1.1, 0.8, 8, ONLINE)
+    wait_for(lambda: "done" in heard.kinds(first), "the first time")
+    again = online_child.say("Good  Game!!", "en", 3, 1.1, 0.5, 8, ONLINE)  # another volume
+    other = online_child.say("good game", "en", 0, 1.1, 0.8, 8, (ONLINE[0], "Pixie"))
+    wait_for(lambda: "done" in heard.kinds(other), "the other voice")
+    assert online_event(heard, first)[2] == "asked"
+    assert online_event(heard, again)[2:5] == ("online", again, "kept", "", False)[2:]
+    assert online_event(heard, other)[2] == "asked"  # kept for its model and voice
+    assert [asked[2:4] for asked in online_child.asked()] == [["Chip", "good game"],
+                                                              ["Pixie", "good game"]]  # fmt: skip
+
+
+def test_the_pcs_voice_speaks_when_the_online_voice_cant(online_child, heard):
+    no_key = online_child.say("no key yet", "en", 0, 1.1, 0.8, 8, ONLINE)
+    wait_for(lambda: "done" in heard.kinds(no_key), "a line without a key")
+    assert online_child.asked() == []  # nothing went out
+    assert online_event(heard, no_key)[2:5] == ("failed", "no OpenRouter key", False)
+    online_child.key("sk-test")
+    late = online_child.say(("Noodle says", "a late line"), "en", 0, 1.1, 0.8, 8, ONLINE)
+    refused = online_child.say("a refused line", "en", 0, 1.1, 0.8, 8, ONLINE)
+    unknown = online_child.say("an unknown voice", "en", 0, 1.1, 0.8, 8, ("google/x", "Kore"))
+    wait_for(lambda: "done" in heard.kinds(unknown), "all of them were spoken here")
+    assert online_event(heard, late)[2:5] == ("failed", "no sound within 1.5 s", True)  # billed
+    assert online_event(heard, refused)[2:5] == ("failed", "OpenRouter didn't accept the key",
+                                                 False)  # fmt: skip
+    assert online_event(heard, unknown)[2:5] == ("failed", "not a voice the app offers", False)
+    for job in (no_key, late, refused, unknown):  # each one made and played by the PC's voice
+        playing = next(e for e in heard.events if e[0] == "playing" and e[1] == job)
+        assert "online" not in playing[6] and ("done", job, True) in [e[:3] for e in heard.events]
+    assert [asked[3] for asked in online_child.asked()] == ["a late line", "a refused line"]
+    online_child.key("")  # switched off: nothing goes out any more
+    off = online_child.say("after the switch", "en", 0, 1.1, 0.8, 8, ONLINE)
+    wait_for(lambda: "done" in heard.kinds(off), "a line after the key was taken away")
+    assert len(online_child.asked()) == 2
+
+
+def test_hush_cuts_an_online_line_at_once(online_child, heard):
+    online_child.key("sk-test")
+    long = online_child.say("an endless online line", "en", 0, 1.1, 0.8, 8, ONLINE)
+    waiting = online_child.say("the next one", "en", 0, 1.1, 0.8, 8, ONLINE)
+    wait_for(lambda: "playing" in heard.kinds(long), "the long line sounds")
+    started = time.monotonic()
+    online_child.hush()
+    wait_for(lambda: "done" in heard.kinds(long), "the cut line's end is told")
+    wait_for(lambda: "skipped" in heard.kinds(waiting), "the waiting line is dropped")
+    assert time.monotonic() - started < 20  # not the 30 s the line lasts
+    assert ("done", long, False) in [e[:3] for e in heard.events]
+    assert "playing" not in heard.kinds(waiting)
+    after = online_child.say("and on it goes", "en", 0, 1.1, 0.8, 8, ONLINE)
+    wait_for(lambda: "done" in heard.kinds(after), "a line after the hush")
+    assert ("done", after, True) in [e[:3] for e in heard.events]
+
+
+def test_a_name_without_a_line_never_goes_out_as_the_line(online_child, heard):
+    """The process is the last gate: the line is taken by its place, not as "the last part
+    that isn't empty" (the review's finding)."""
+    online_child.key("sk-test")
+    for words in (("Noodle says", ""), ("Noodle says", "   "), ""):
+        job = online_child.say(words, "en", 0, 1.1, 0.8, 8, ONLINE)
+        wait_for(lambda job=job: {"done", "skipped", "failed"} & set(heard.kinds(job)),
+                 "the line without words was dealt with")  # fmt: skip
+        assert online_event(heard, job)[2:5] == ("failed", "no line to speak", False)
+    assert online_child.asked() == []
+
+
+def test_the_first_online_line_of_a_new_process_finds_its_key(service):
+    """The key goes down the pipe before the line, not only with the next tick: a line handed
+    over while the model loads would fail with "no key" and count as a failure."""
+    put_voice_on_disk(service)
+    config.save_openrouter_key("sk-mine")
+    config.save_read_aloud_online(True)
+    service.switch(True)
+    child = FakeChild.made[0]  # not ready yet, and no tick so far
+    seen = []
+    child.key = lambda key: seen.append(("key", key))
+    say = child.say
+    child.say = lambda *line: (seen.append(("say", line[0])), say(*line))[1]
+    assert service.say("gg", "en", 2, online=ONLINE)
+    assert seen == [("key", "sk-mine"), ("say", "gg")]
+    service.say("wp", "en", 2, online=ONLINE)
+    child.on_event("ready", 1.0, 300.0, 0.5)
+    service.tick()
+    assert [kind for kind, _ in seen] == ["key", "say", "say"]  # told once
+
+
+def test_the_key_goes_to_the_process_only_while_online_voices_are_on(service):
+    put_voice_on_disk(service)
+    service.switch(True)
+    child = FakeChild.made[0]
+    child.on_event("ready", 1.0, 300.0, 0.5)
+    config.save_openrouter_key("sk-mine")
+    service.tick()
+    assert not hasattr(child, "keys")  # a key alone: online voices are off
+    config.save_read_aloud_online(True)
+    service.tick()
+    service.tick()
+    assert child.keys == ["sk-mine"]  # once
+    config.save_openrouter_key("sk-other")
+    service.tick()
+    config.save_read_aloud_online(False)
+    service.tick()
+    assert child.keys == ["sk-mine", "sk-other", ""]
+    job = service.say("gg", "en", 2, "Noodle says", online=ONLINE)
+    assert child.said[-1] == (("Noodle says", "gg"), "en", 2, 1.1, 0.8, 6, ONLINE) and job
+
+
+def test_three_online_lines_in_a_row_without_sound_pause_the_online_voices(service, caplog):
+    put_voice_on_disk(service)
+    service.switch(True)
+    child = FakeChild.made[0]
+    child.on_event("ready", 1.0, 300.0, 0.5)
+    heard = []
+    service.listeners.append(lambda *event: heard.append(event))
+
+    def failed(job, why="no sound within 1.5 s", sent=True):
+        child.on_event("online", job, "failed", why, sent, 9, *ONLINE, 0.0, False)
+
+    with caplog.at_level("INFO"):
+        failed(1)
+        failed(2)
+        child.on_event("online", 3, "asked", "", True, 9, *ONLINE, 0.31, False)  # one got through
+        failed(4)
+        failed(5)
+        assert service.online_ok() and service.online_note == ""
+        failed(6, "OpenRouter answered 500")
+    assert not service.online_ok() and "5 minutes" in service.online_note
+    assert service.online_trouble == "OpenRouter answered 500"
+    service.say("gg", "en", 2, online=ONLINE)
+    assert child.said[-1][-1] is None  # the PC's voice speaks it
+    assert "line 3 online (Inworld Chip): first sound after 0.31 s on the kept connection" in (
+        caplog.text)  # fmt: skip
+    assert "line 6 not online (Inworld Chip): OpenRouter answered 500" in caplog.text
+    assert "3 online lines in a row without sound" in caplog.text
+    assert [event[0] for event in heard].count("online") == 6  # listeners hear every one
+    service._online_again = 0.0  # five minutes later
+    service.say("gg", "en", 2, online=ONLINE)
+    assert child.said[-1][-1] == ONLINE and service.online_note == ""
