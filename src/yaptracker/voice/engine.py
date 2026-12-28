@@ -16,7 +16,9 @@ from pathlib import Path
 import numpy as np
 
 VOICES = 10  # 0-4 higher, 5-9 lower
-STEPS = 8  # 4 lost a word in the first test (#982); measured again in #986
+# 4 lost a word in the first test (#982). 6 since #1035: about 20 % less CPU than 8, and of 40
+# lines (10 voices x 4) a speech recognizer heard one word differently, none lost one.
+STEPS = 6
 LANGUAGES = ("en", "de", "es", "fr", "pl", "pt", "it", "nl")  # of its 31: the ones chat is told in
 LOUDEST = 0.9  # a line's highest sample at full volume
 MAX_CHARS = 300  # a chat line is shorter; a pasted wall of text isn't read out
@@ -108,16 +110,19 @@ def trimmed(audio: np.ndarray, rate: int) -> np.ndarray:
     return (audio[max(0, loud[0] - edge) : loud[-1] + 1 + edge] / peak).astype(np.float32)
 
 
-def joined(parts: list[np.ndarray], rate: int) -> np.ndarray:
-    """The trimmed parts of one line as one sound, a short gap between them."""
+def joined(parts: list[np.ndarray], rate: int, lead: float = LEAD_S,
+           tail: float = TAIL_S) -> np.ndarray:  # fmt: skip
+    """The trimmed parts of one line as one sound, a short gap between them. lead, tail: the
+    silence around it; a name that sounds before its line is made (#1035) ends in the gap, and
+    the line then needs no lead."""
     parts = [part for part in parts if len(part)]
     if not parts:
         return np.zeros(0, np.float32)
     gap = np.zeros(int(GAP_S * rate), np.float32)
-    pieces = [np.zeros(int(LEAD_S * rate), np.float32)]
+    pieces = [np.zeros(int(lead * rate), np.float32)]
     for index, part in enumerate(parts):
         pieces += ([gap] if index else []) + [part.astype(np.float32)]
-    return np.concatenate([*pieces, np.zeros(int(TAIL_S * rate), np.float32)])
+    return np.concatenate([*pieces, np.zeros(int(tail * rate), np.float32)])
 
 
 def wav(audio: np.ndarray, rate: int, volume: float = 1.0) -> bytes:

@@ -104,8 +104,10 @@ class LiveVoice:
         now: Callable[[], float] = time.time,
         clock: Callable[[], float] = time.monotonic,
         settle_s: float = SETTLE_S,
+        timing: Callable[[int], tuple | None] = lambda message_id: None,
     ) -> None:
         self._service, self._store, self._paused = service, store, paused
+        self._timing = timing  # the reader's times for a stored line (#1035), for the log
         self._now, self._clock, self._settle_s = now, clock, settle_s
         self._lock = threading.RLock()
         self._stop = threading.Event()
@@ -392,7 +394,8 @@ class LiveVoice:
 
     def _event(self, kind: str, *details) -> None:
         with self._lock:
-            if kind == "skipped" and details and details[0] == self._sounding:
+            cut = kind == "skipped" and bool(details) and details[0] == self._sounding
+            if cut:
                 self._sounding = None  # it began and then the sound failed: nobody heard it
                 self._counts["spoken"] -= 1
                 self._counts["cut"] += 1
@@ -412,12 +415,33 @@ class LiveVoice:
                     line.changes, line.changed - line.arrived,
                     delay - (self._clock() - line.settled), sent - line.settled, details[2],
                 )  # fmt: skip
+                self._log_reader(job, line)
+            elif kind == "joined":  # its name sounded first (#1035): now the line's length is known
+                self._ends = self._clock() + details[4]
             elif kind == "done":
                 self._job = None
             elif kind == "skipped":
                 self._job = None
-                why = details[1] if details[1] in ("nothing to say", "too late") else "cut"
-                self._counts[why] += 1
+                if not cut:  # counted above already: only its name sounded (#1035)
+                    why = details[1] if details[1] in ("nothing to say", "too late") else "cut"
+                    self._counts[why] += 1
+
+    def _log_reader(self, job: int, line: _Line) -> None:
+        """Where "stored after" went (#1035), from the reader's own times. The frame a line is
+        first read in is the newest one when the reader is free again: the line may have been
+        on screen since the first frame that waited meanwhile, which "stored after" (counted
+        from the frame that was read) doesn't show."""
+        times = self._timing(line.id)
+        if times is None:
+            return
+        since, frame, taken, read, stored = times
+        log.info(
+            "voice: line %d stored after %.1f s: its frame waited %.1f s for the reader "
+            "(frames waited since %.1f s before it), OCR %.1f s, storing %.1f s, the voice saw "
+            "it %.1f s later; first read %.1f s before the read that stored it", job,
+            line.stored_after, taken - frame, frame - since, read - taken, stored - read,
+            line.seen + line.stored_after - stored, max(0.0, frame - line.seen),
+        )  # fmt: skip
 
     # Per match -----------------------------------------------------------------------------
 

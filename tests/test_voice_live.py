@@ -367,8 +367,8 @@ def test_the_hidden_steps_setting_takes_only_what_was_measured():
 
     from yaptracker import paths
 
-    assert config.read_aloud_steps() == 8
-    for saved, steps in ((6, 6), (4, 4), (5, 8), ("6", 8), (True, 8)):
+    assert config.read_aloud_steps() == 6  # #1035: about 20 % less CPU than 8
+    for saved, steps in ((8, 8), (4, 4), (5, 6), ("8", 6), (True, 6)):
         paths.config_file().parent.mkdir(parents=True, exist_ok=True)
         paths.config_file().write_text(json.dumps({"read_aloud_steps": saved}))
         config.forget()
@@ -564,3 +564,34 @@ def test_a_name_the_voice_cant_say_is_not_announced(rig):
     rig.line("hi all", who="Tl")
     rig.wait(1)
     assert rig.texts() == ["hello", "Tl says: hi all"]
+
+
+def test_a_name_that_sounds_first_counts_once_and_the_line_sets_the_end(rig):
+    """#1035: the name sounds while its line is made; "joined" brings the line's real length,
+    and a line that never follows its name is one cut line, not two."""
+    rig.line("a line whose name sounds first")
+    rig.wait(2.5)
+    rig.voice.tell("playing", 1, 0.0, 0.0, 0.0, 1.5, (1, 2, "name first"))
+    rig.line("I like apples", who="Lena")
+    rig.voice.tell("joined", 1, 0.2, 1.0, 0.8, 9.0)
+    rig.wait(5)
+    assert len(rig.voice.said) == 1  # 9 s of sound from "joined" on, not the guessed 1.5 s
+    rig.voice.tell("skipped", 1, "failed: ValueError: bad text")
+    assert rig.live._counts["spoken"] == 0 and rig.live._counts["cut"] == 1
+
+
+def test_the_log_says_where_the_time_until_a_line_was_stored_went(tmp_path, caplog):
+    """#1035: the reader's own times, so "stored after" can be told apart."""
+    rig = Rig(tmp_path)
+    times = {}
+    rig.live._timing = times.get
+    number = rig.line("where did the time go", ago=3.0)
+    #         a frame waits since, the frame, taken, OCR done, stored
+    times[number] = (rig.t - 4.0, rig.t - 3.0, rig.t - 1.5, rig.t - 0.3, rig.t - 0.2)
+    rig.wait(2.5)
+    with caplog.at_level("INFO"):
+        rig.voice.finish()
+    said = next(r.getMessage() for r in caplog.records if "its frame waited" in r.getMessage())
+    assert "stored after 3.2 s: its frame waited 1.5 s for the reader" in said
+    assert "since 1.0 s before it), OCR 1.2 s, storing 0.1 s, the voice saw it 0.4 s later" in said
+    rig.store.close()

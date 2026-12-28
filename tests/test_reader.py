@@ -140,6 +140,35 @@ def test_if_ocr_falls_behind_only_the_newest_frame_waits(store):
     assert len(read) == 2 and read[0] is first and read[1] is newest  # never `skipped`
 
 
+def test_a_live_lines_times_are_kept_for_the_voices_log(store):
+    """#1035: since when a frame waited, the frame's time, taken, OCR done, stored."""
+    first, skipped, newest = (np.zeros((40, 80, 3), np.uint8) for _ in range(3))
+    reading, release = threading.Event(), threading.Event()
+    clock = iter(range(100, 200))
+
+    def ocr(image):
+        if image is first:
+            reading.set()
+            release.wait(5)
+            return []
+        return [line("[Noodle]: hello there")]
+
+    tracker = MatchTracker(store, Pause())
+    tracker.capture_alive(100.0)
+    reader = ChatReader(ocr, store, tracker, clock=lambda: float(next(clock)))
+    reader.start()
+    reader.offer(first)
+    assert reading.wait(5)
+    reader.offer(skipped)  # the line is on screen from here on ...
+    reader.offer(newest)  # ... and read from this frame
+    release.set()
+    reader.stop()
+    (stored,) = [m for m in store.lines_since(0) if m.text == "hello there"]
+    since, frame, taken, read, kept = reader.timing(stored.id)
+    assert since < frame == stored.ts < taken < read < kept
+    assert reader.timing(stored.id + 1) is None
+
+
 def test_a_failing_ocr_is_logged_and_the_chat_still_counts_for_the_match(store, caplog):
     def broken(image):
         raise RuntimeError("no OCR today")
