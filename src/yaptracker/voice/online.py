@@ -30,6 +30,7 @@ FIRST_S = 1.5  # no first sound by then: the PC's voice takes the line, the answ
 STALL_S = 5.0  # no more sound for this long in the middle of a line: it ends there
 FRESH_S = 30.0  # a connection that did nothing for this long isn't trusted: a new one is opened
 PIECE = 8192
+RATE = 24000  # what both models send
 # A voice's loudest sample is brought to this, measured on its three sample lines of #1036. Not
 # the PC's voice's 0.9: that one is measured on every line, here a line can be louder than the
 # samples were, and what goes past full scale would crackle.

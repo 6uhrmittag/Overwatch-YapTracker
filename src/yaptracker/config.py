@@ -711,6 +711,19 @@ def save_read_aloud_own(on: bool, path: Path | None = None) -> None:
     _save(path, data)
 
 
+def read_aloud_online(path: Path | None = None) -> bool:
+    """Online voices for Read chat aloud (#1032): lines are spoken by a voice at OpenRouter,
+    with the user's own key. Off unless switched on; without a key it does nothing."""
+    return _load(path or paths.config_file()).get("read_aloud_online") is True
+
+
+def save_read_aloud_online(on: bool, path: Path | None = None) -> None:
+    path = path or paths.config_file()
+    data = _load(path)
+    data["read_aloud_online"] = bool(on)
+    _save(path, data)
+
+
 def read_aloud_hero(path: Path | None = None) -> bool:
     """Voice fits the hero (#1050): a yapper whose hero is known speaks as the character of
     its kind. Off unless switched on."""

@@ -10,7 +10,12 @@ chat aloud" is on, and it ends when the parent says so or goes (its pipe closes,
 the parent is killed). Two one-way pipes: lines to say go down one, what happened to them
 comes up the other.
 
-Down: ("say", id, text, lang, voice, speed, volume, steps) | ("hush",) | None (end).
+Down: ("say", id, text, lang, voice, speed, volume, steps, online) | ("hush",) | None (end).
+      online: None, or (model, voice) for an online voice (#1032, voice/online.py): the line's
+      own words are asked of OpenRouter and play while they arrive; its name is made here and
+      goes in front. No first sound in time, an error, no key: the line is made here, as ever.
+      ("key", key): the user's OpenRouter key, or "" (online voices are off). Only over this
+      pipe: never an argument or in the environment, where other programs could read it.
       ("ahead", folder, [(words, lang, voice)], speed, steps): sounds to have ready (#1030),
       loaded from the folder or made and saved there, one at a time while no line waits;
       ("rest", yes): a match runs, nothing is made ahead (the start: yes).
@@ -33,6 +38,12 @@ Up:   ("ready", load_s, mb, cpu) | ("broken", reason) once, after the model load
       ("trouble", what)                           something failed that no line waits for
       ("skipped", id, why)                        never sounded: hushed first, nothing to say,
                                                   or "too late" (making it took too long)
+      ("online", id, how, why, sent, letters, model, voice, first_s, anew)
+                                                  before "playing", for a line with an online
+                                                  voice. how: "asked" (it comes from
+                                                  OpenRouter), "kept" (it came before: free),
+                                                  "failed" (why; the line is made here). sent:
+                                                  its words went out, so it is billed.
 """
 
 import contextlib
@@ -65,6 +76,8 @@ NAME_TAIL_S = 0.1  # sound.TAIL_S: the player waits this long after a sound's la
 PACE_WEIGHT = 0.3  # how much the newest line counts in that guess
 FOLLOW_S = 60.0  # the line after a name never comes (it can't happen): the sound thread goes on
 FOLLOW_LOOK_S = 0.05  # how often a hush is looked for while the line after a name is made
+WARM_S = 5.0  # in a match, this often it is seen to that a connection for online voices is open
+ONLINE_NAME = 0.8  # of full scale: a name in front of an online line, as loud as that line
 
 
 def real_engine(folder: Path):
@@ -77,6 +90,18 @@ def real_player():
     from yaptracker.voice import sound
 
     return sound.player()
+
+
+def real_output():
+    from yaptracker.voice import stream
+
+    return stream.output()
+
+
+def real_speech():
+    from yaptracker.voice.online import Speech
+
+    return Speech()
 
 
 def memory_mb() -> float:
@@ -114,11 +139,18 @@ class _Server:
     still sounds (#986: making takes about as long as a short line lasts, and lines in a burst
     waited behind both). Never more than one finished line waits to be played."""
 
-    def __init__(self, down, up, folder: Path, make_engine, make_player,
-                 late_s: float = 0.0) -> None:  # fmt: skip
+    def __init__(self, down, up, folder: Path, make_engine, make_player, late_s: float = 0.0,
+                 make_output=real_output, make_speech=real_speech) -> None:  # fmt: skip
+        from yaptracker.voice.arriving import Kept
+
         self._down, self._up, self._folder = down, up, folder
         self._late_s = late_s or LATE_S
         self._make_engine, self._player = make_engine, make_player()
+        # Online voices (#1032): where their sound comes out as it arrives, who asks for it,
+        # and the lines that came whole.
+        self._output, self._speech, self._kept = make_output(), make_speech(), Kept()
+        self._key = ""  # the user's OpenRouter key; "": no line goes online
+        self._warmed = 0.0
         self._jobs: queue.Queue = queue.Queue()
         self._sounds: queue.Queue = queue.Queue(maxsize=1)
         self._lock = threading.Lock()
@@ -157,6 +189,11 @@ class _Server:
             elif request[0] == "rest":
                 with self._lock:
                     self._resting = bool(request[1])
+            elif request[0] == "key":
+                with self._lock:
+                    self._key = str(request[1] or "")
+                if not request[1]:
+                    self._speech.close()
         self._hush()
 
     def _hush(self) -> None:
@@ -170,6 +207,7 @@ class _Server:
                     return
             with contextlib.suppress(Exception):
                 self._player.stop()
+                self._output.stop()  # an online line plays through this one
             time.sleep(0.02)
 
     def _make(self) -> None:
@@ -192,17 +230,22 @@ class _Server:
             except queue.Empty:  # nobody waits: one sound of the list, then look again
                 with self._lock:
                     plan, self._plan, resting = self._plan, None, self._resting
+                self._warm(resting)
                 try:
                     ahead.step(plan, resting)
                 except Exception as error:  # never in the way of a line, but said in the log
                     self._send("trouble", f"making phrases ahead: {type(error).__name__}: {error}")
                 continue
-            round_, asked, job, text, lang, voice, speed, volume, steps = line
+            round_, asked, job, text, lang, voice, speed, volume, steps, online = line
             if round_ != self._round:
                 self._send("skipped", job, "hushed")
                 continue
             wall, cpu = time.monotonic(), time.thread_time()
             texts = [text] if isinstance(text, str) else [part for part in text if part]
+            # An online voice first, before anything joins a name to its line below: only
+            # the line's own words may go out.
+            if online is not None and self._online(engine, sounds, line, texts):
+                continue
             name = None  # a name to make afterwards, for the next time
             follow = None  # the name sounds already: the line goes to the sound thread here
             try:
@@ -266,6 +309,91 @@ class _Server:
                     key = key_of(name, lang, voice, speed, steps)
                     sounds.put(key, spoken(engine, name, lang, voice, speed, steps))  # fmt: skip
 
+    def _warm(self, in_match: bool) -> None:
+        """A match runs and online voices are on: a connection is open before a line needs
+        one. On a thread of its own: connecting can take seconds, and a line must not wait."""
+        with self._lock:
+            wanted = bool(self._key) and in_match
+        if not wanted or time.monotonic() - self._warmed < WARM_S:
+            return
+        self._warmed = time.monotonic()
+        threading.Thread(target=self._speech.warm, name="voice warm", daemon=True).start()
+
+    def _online(self, engine, sounds, line: tuple, texts: list[str]) -> bool:
+        """An online voice speaks the line. True: it is on its way to the sound thread (or it
+        was hushed). False: the PC's voice makes it, as if nobody had asked.
+
+        What goes out is the line's own words, `texts[-1]`, and nothing else. Its name
+        ("Noodle says") is made here meanwhile and goes in front of the line's sound."""
+        from yaptracker.voice import online as net
+        from yaptracker.voice.arriving import Arriving, Line, kept, key_of, name_pcm
+        from yaptracker.voice.cache import key_of as local_key
+        from yaptracker.voice.engine import spoken
+
+        round_, asked, job, _, lang, voice, speed, volume, steps, (model, voice_id) = line
+        words, wall, cpu = texts[-1] if texts else "", time.monotonic(), time.thread_time()
+        offered = net.MODELS.get(model)
+        who = offered.voice(voice_id) if offered is not None else None
+        with self._lock:
+            key = self._key
+
+        def told(how: str, why: str = "", sent: bool = False, first: float = 0.0,
+                 anew: bool = False) -> None:  # fmt: skip
+            self._send("online", job, how, why, sent, len(words), model, voice_id, first, anew)
+
+        if who is None or not key or not 1 <= len(texts) <= 2 or not words.strip():
+            told("failed", "not a voice the app offers" if who is None else "no OpenRouter key")
+            return False
+        kept_key = key_of(model, voice_id, words, speed)
+        found = self._kept.get(kept_key)
+        box: dict = {}
+        asking = None
+        if found is None:
+
+            def ask() -> None:
+                try:
+                    box["answer"] = self._speech.ask(key, model, voice_id, words, speed)
+                except Exception as error:
+                    box["error"] = error
+
+            asking = threading.Thread(target=ask, name="voice asks", daemon=True)
+            asking.start()
+        head = b""
+        if len(texts) == 2:  # the name: kept, or made while the answer is on its way
+            try:
+                name_key = local_key(texts[0], lang, voice, speed, steps)
+                name = sounds.get(name_key)
+                if name is None:
+                    name = spoken(engine, texts[0], lang, voice, speed, steps)
+                    sounds.put(name_key, name)
+                if len(name):
+                    head = name_pcm(name, engine.rate, net.RATE, ONLINE_NAME * volume)
+            except Exception as error:  # the line still sounds, without its name
+                self._send("trouble", f"a name for an online line: {type(error).__name__}")
+        if asking is not None:
+            asking.join()  # FIRST_S at the latest: `ask` gives up by itself
+            error = box.get("error")
+            if error is not None:
+                told("failed", str(error) or type(error).__name__, bool(getattr(error, "sent", 0)))
+                return False
+            answer = box["answer"]
+            arriving = Arriving(answer, lambda rate, pcm: self._kept.put(kept_key, rate, pcm))
+            told("asked", "", True, answer.first_s, answer.anew)
+        else:
+            arriving = kept(*found)
+            told("kept")
+        if arriving.rate != net.RATE and head:  # never yet: the name would be at the wrong rate
+            head = b""
+        sound = Line(arriving, head, who.gain * min(1.0, max(0.0, volume)), len(words))
+        if round_ != self._round:
+            sound.close()
+            self._send("skipped", job, "hushed")
+            return True
+        made = (wall - asked, time.monotonic() - wall, time.thread_time() - cpu,
+                sound.seconds(), (int(found is not None), 1, "online"))  # fmt: skip
+        self._sounds.put((round_, job, sound, made, None))  # waits while one waits already
+        return True
+
     def _paced(self, text: str, took: float, sound_s: float) -> None:
         """How long a line takes to make and to say, for each letter: the newest lines count
         most, since a match that fills every core makes the next one slow too."""
@@ -307,6 +435,8 @@ class _Server:
             follow.put(why)
 
     def _play(self) -> None:
+        from yaptracker.voice.arriving import Line
+
         while True:
             round_, job, sound, made, follow = self._sounds.get()
             with self._lock:
@@ -314,11 +444,24 @@ class _Server:
                 if wanted:
                     self._sounding = round_
             if not wanted:
+                if isinstance(sound, Line):
+                    sound.close()
                 self._send("skipped", job, "hushed")
                 continue
             self._send("playing", job, *made)
+            whole = True
             try:
-                self._player.play(sound)
+                if isinstance(sound, Line):  # an online line: it plays while it arrives
+                    try:
+                        played = self._output.play(sound.chunks(), sound.rate)
+                    finally:
+                        sound.close()
+                    whole = played.whole and not sound.arriving.broke
+                    if played.error or sound.arriving.broke:
+                        self._send("trouble", f"line {job}: its online sound broke off "
+                                              f"{played.error}".rstrip())  # fmt: skip
+                else:
+                    self._player.play(sound)
                 if follow is not None:  # that was the name: its line is made meanwhile
                     ended = time.monotonic()
                     with self._lock:  # nothing sounds while the line is waited for: a hush
@@ -347,7 +490,8 @@ class _Server:
             except Exception as error:  # no sound device: the line is lost, the voice lives
                 self._send("skipped", job, f"no sound: {type(error).__name__}: {error}")
             else:
-                self._send("done", job, round_ == self._round, memory_mb(), time.process_time())
+                self._send("done", job, whole and round_ == self._round, memory_mb(),
+                           time.process_time())  # fmt: skip
             finally:
                 with self._lock:
                     self._sounding = None
@@ -427,11 +571,13 @@ class _Ahead:
             os.replace(part, self._folder / file_of(key))
 
 
-def _main(down, up, folder, make_engine, make_player, late_s: float = 0.0) -> None:
+def _main(down, up, folder, make_engine, make_player, late_s: float = 0.0,
+          make_output=real_output, make_speech=real_speech) -> None:  # fmt: skip
     """The child's whole life."""
     priority.brakes(False)  # normal priority, efficiency mode off by name (#998)
     try:
-        _Server(down, up, Path(folder), make_engine, make_player, late_s).serve()
+        _Server(down, up, Path(folder), make_engine, make_player, late_s, make_output,
+                make_speech).serve()  # fmt: skip
     finally:
         os._exit(0)  # not through the worker's teardown: it may be in the middle of a line
 
@@ -449,8 +595,11 @@ class VoiceChild:
         make_engine: Callable = real_engine,
         make_player: Callable = real_player,
         late_s: float = 0.0,
+        make_output: Callable = real_output,
+        make_speech: Callable = real_speech,
     ) -> None:
         self._folder, self._make_engine, self._make_player = folder, make_engine, make_player
+        self._make_output, self._make_speech = make_output, make_speech
         self._late_s = late_s
         self.on_event, self.on_gone = on_event, on_gone
         self._lock = threading.Lock()
@@ -469,7 +618,7 @@ class VoiceChild:
         process = context.Process(
             target=_main, name="voice child", daemon=True,
             args=(down_theirs, up_theirs, str(self._folder), self._make_engine,
-                  self._make_player, self._late_s),
+                  self._make_player, self._late_s, self._make_output, self._make_speech),
         )  # fmt: skip
         os.environ[CHILD_ENV] = "1"
         try:
@@ -496,13 +645,22 @@ class VoiceChild:
         return process is not None and process.is_alive()
 
     def say(self, text: str | tuple[str, ...], lang: str, voice: int, speed: float,
-            volume: float, steps: int) -> int | None:  # fmt: skip
-        """Its id for the events to come; None when the child isn't there."""
+            volume: float, steps: int,
+            online: tuple[str, str] | None = None) -> int | None:  # fmt: skip
+        """Its id for the events to come; None when the child isn't there. online: (model,
+        voice) of an online voice for the line; `voice` then speaks its name, and the line
+        too when the online voice can't."""
         with self._lock:
             self._ids += 1
             job = self._ids
-            sent = self._tell(("say", job, text, lang, voice, speed, volume, steps))
+            sent = self._tell(("say", job, text, lang, voice, speed, volume, steps, online))
             return job if sent else None
+
+    def key(self, key: str) -> None:
+        """The user's OpenRouter key for online voices, or "": none of them. Over the pipe
+        only."""
+        with self._lock:
+            self._tell(("key", key))
 
     def hush(self) -> None:
         """Silence at once: the line that sounds is cut, the ones waiting are forgotten."""
