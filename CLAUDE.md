@@ -381,8 +381,23 @@ of view, like OBS or the Snipping Tool.
   and GitHub's release CDN it redirects to; 128,774,318 bytes, SHA-256
   `82fa96f91c4ef8abaae3a14a3f4153facf88bed821d1f7331cec2700f432c427`, checked before unpacking
   into the data folder. Nothing is sent but the request. The voice itself runs on the PC
-  (`voice/`, its own process): **no chat text ever leaves the PC for the voice**. Tests block the
-  download (`conftest.py`) and use a fake engine and a fake player.
+  (`voice/`, its own process): no chat text leaves the PC for this voice (online voices are their
+  own exception, next). Tests block the download (`conftest.py`) and use a fake engine and a
+  fake player.
+  Built exception (#1032, Marv 2026-12-28): **online voices** for Read chat aloud
+  (`openrouter.ai/api/v1/audio/speech`), with the user's own OpenRouter key, off by default
+  (Settings → Read chat aloud → Voices: On this PC / Online). What goes out: the text of the line
+  to be spoken, already spelled out for the voice (`voice/words.py`), other players' lines
+  included. Never names, pictures or ids, never a flagged line, and never a line with a known
+  name in it: the PC's voice speaks those, and "Noodle says" too. Same routing as the AI
+  translation (`zdr: true`, `data_collection: "deny"`, `ignore: ["google-vertex"]`), the shared
+  monthly cap and spend file. Only a fixed list of models, none of Google's:
+  `inworld/inworld-tts-2-flash` and `mistralai/voxtral-mini-tts-3-1`. Checked 2026-12-28 with
+  requests that had to be refused (#1036): `zdr`, `only` and `ignore` are applied to speech
+  requests (a model without a no-retention endpoint answers 404); for `data_collection` alone
+  there was nothing to test it against, so `zdr` is what the rule stands on. No answer in time,
+  no key, an error or the cap: the PC's voice speaks the line. Tests use a fake client; no real
+  calls in tests or CI.
   Decided for later: the rest of the **OpenRouter bridge** (#326, parked). The app must work
   identically without it.
 - **The repo is public.** Never commit screenshots or real chat logs — they
