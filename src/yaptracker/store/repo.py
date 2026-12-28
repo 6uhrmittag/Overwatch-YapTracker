@@ -1171,7 +1171,8 @@ class Store:
             "SELECT DISTINCT 'match', speaker_raw, NULL, '' FROM chat_messages "
             "WHERE speaker_raw IS NOT NULL AND channel != 'system' AND hero IS NULL "
             "UNION ALL SELECT channel, speaker_raw, hero, COALESCE(text, '') FROM chat_messages "
-            "WHERE channel = 'system' OR hero IS NOT NULL"
+            "WHERE channel = 'system' OR hero IS NOT NULL "
+            "OR text LIKE '%switched to%'"  # a hero switch glued onto a yap names somebody
         )
 
     def lines_since(self, ts: float) -> list[Message]:

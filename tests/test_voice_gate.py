@@ -50,6 +50,15 @@ def test_ordinary_lines_are_clear(line):
     (["Zoë", "Sue", "Chloe"], ["zoee", "sueee nice", "chloeee"]),
     (["Bjørn", "Łukasz", "Ærin"], ["gj bjorn", "gj lukasz", "gj aerin"]),
     (["小猫"], ["gg 小猫nice", "小猫好厉害"]),
+    # the second review of #1062
+    (["Bill"], ["gj BiII", "gj blll"]), (["BiII"], ["gj bill"]), (["IIIari"], ["gj illari"]),
+    (["WiIIiam", "SkiIIissue"], ["gj william", "gj skillissue"]),
+    (["K1ll", "W1ll", "Sk1ll", "L1ly"], ["gj kill", "hi will", "nice skill", "hi lily"]),
+    (["Dr_Rex", "Mc_Cat", "Bob_Bo"], ["ty dr rex", "ty mc cat", "ty bob bo", "ty drrex"]),
+    (["DrRex"], ["ty dr rex"]),
+    (["Kettle", "Noodle", "Tomas"], ["gj kettl", "gj noodl", "gj tmas", "gj toms"]),
+    (["Bobby", "Queen", "Coffee", "Jimmy"],
+     ["xXbobbyXx", "tybobby", "queengg", "tycoffee", "jimmygg"]),
 ])  # fmt: skip
 def test_names_that_are_hard_to_recognise(names, lines):
     known = Names(names)
@@ -103,6 +112,12 @@ def test_names_can_be_added_later():
     ("gg wp Kettle's group wants to stay as a team", "a game row glued on"),
     ("gg wp You endorsed Kettle", "a game row glued on"),
     ("gg Kettle started playing Overwatch. lol", "a game row glued on"),
+    ("gg Kettle (Ana) wants to stop the robot!", "a game row glued on"),
+    ("gg Kettle (Ana) Hello!", "two people's lines in one"),
+    ("nice Kettle (Ana) : Hello!", "two people's lines in one"),
+    ("gg IKettlel : hi", "two people's lines in one"),
+    ("gg Kettle : hi all", "two people's lines in one"),
+    ("somebody wants to stop the robot", "a game row glued on"),
     ("gg wp", ""), ("we are #1", ""), ("rank #3 today", ""), ("nice \u25c7 play", ""),
     (":) nice", ""), ("gg :D", ""), ("lol :3", ""), ("nice [icon:heal] thanks", ""),
 ])  # fmt: skip

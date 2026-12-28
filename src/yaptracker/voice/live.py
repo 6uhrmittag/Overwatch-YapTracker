@@ -69,6 +69,8 @@ PIECE = 4  # letters from which the start or end of the line before counts as a 
 KNOWN = ("friend", "fun", "neutral")
 SAYS = {"en": "{name} says", "de": "{name} sagt"}  # a sound of its own before the line
 NAMED_AGAIN_S = 900.0  # rows this new are asked for their names again: put right in place
+EVENING_S = 6 * 3600.0  # and every few minutes the evening's rows: the tidy-up after a
+EVENING_AGAIN_S = 300.0  # long match puts rows right much later
 
 
 @dataclass
@@ -123,6 +125,7 @@ class LiveVoice:
         # Names only rows hold (who spoke, whom a game row names): never online (gate.py).
         self._speakers: set[str] = set()
         self._rows_read = False  # every stored row's names, read once (and after a pause)
+        self._evening_read = float("-inf")  # when the evening's rows were last read again
         self._named: set[str] = set()  # the rows' names that are among the known ones already
         self._names: tuple[tuple, gate.Names] | None = None  # (what they were made of, keys)
         self._online: Counter = Counter()  # this match: "asked", "kept", and why the PC spoke
@@ -456,7 +459,10 @@ class LiveVoice:
             for row in store.rows_with_names():  # a friend who "started playing"
                 self._name_row(yapped._Row(*row))
             self._rows_read = True
-        for message in store.lines_since(self._now() - NAMED_AGAIN_S):
+        back = NAMED_AGAIN_S
+        if self._clock() - self._evening_read >= EVENING_AGAIN_S:
+            back, self._evening_read = EVENING_S, self._clock()
+        for message in store.lines_since(self._now() - back):
             self._name_row(message)  # a row put right in place names somebody else now
         rows, me = store.player_names(), config.identity()
         made_of = (rows, tuple(me.me), tuple(me.crew))

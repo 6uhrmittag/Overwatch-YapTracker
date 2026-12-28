@@ -38,13 +38,15 @@ _EDGE_DIGITS = re.compile(r"^\d+|\d+$")  # "K1ng77": the number at its end is no
 
 _TAG = re.compile(r"\S\s*#\s*[\dIlOo]{3,}")  # Name#12345, also "Name #1234", "Name#I234"
 _HANDLE = re.compile(r"@\s?\w")  # @somebody
-_SPEAKER = re.compile(r"[\w)\]][:：;]")  # "Name:", "(Hero):": a row's speaker, a wheel line
+# "Name:", "(Hero):", also "Name : hi" as the reader spaces it; ":)" and ":3" are neither
+_SPEAKER = re.compile(r"[\w)\]][:：;]|[\w)\]]\s+[:：;]\s")
+_WHEEL = re.compile(r"\w\s*\([^()]+\)")  # "Name (Hero) Hello!": a wheel line without its colon
 _GAME_ROW = re.compile(
     r"\bendorsed\b|\bstarted (?:playing|spectating)\b|\bstopped playing\b|\bswitched to\b"
     r"|\bl?eft the (?:game|group)\b|\bjoined the (?:game|group)\b|\bjoined a group\b"
     r"|\bis now (?:online|offline|the group leader)\b|\binvited (?:you|to the group)\b"
     r"|\b(?:accepted|declined) your\b|\bwants to stay as a team\b|\bplaying overwatch\b"
-    r"|\(was \w",
+    r"|\(was \w|\bwants to stop\b",
     re.IGNORECASE,
 )
 
@@ -55,21 +57,23 @@ def _letters(text: str) -> str:
     return "".join(ch for ch in text if not unicodedata.combining(ch))
 
 
-def _squash(letters: str) -> str:
-    """Letters as one way to write them: repeats collapsed, an umlaut spelled out as the
-    plain letter, l for i (the reader mixes I and l)."""
-    return _SPELLED.sub(r"\1", word_key(letters)).replace("i", "l")
+def _forms(letters: str) -> tuple[str, str]:
+    """Letters as one way to write them, in two orders: repeats collapsed, an umlaut spelled
+    out as the plain letter, l for i (the reader mixes I and l). Collapsing first keeps
+    "Lili" apart from "l"; l for i first makes "BiII", "blll" and "Bill" one."""
+    late = _SPELLED.sub(r"\1", word_key(letters)).replace("i", "l")
+    early = _SPELLED.sub(r"\1", word_key(letters.replace("i", "l")))
+    return late, early
 
 
-def fold(text: str) -> str:
-    """The text's words, split at everything that is no letter, each as `_squash` has it."""
-    plain = "".join(ch if ch.isalpha() else " " for ch in _letters(text))
-    return " ".join(_squash(word) for word in plain.split())
+def _words(text: str) -> list[str]:
+    """The text's words as plain letters, split at everything that is no letter."""
+    return "".join(ch if ch.isalpha() else " " for ch in _letters(text)).split()
 
 
 def key(name: str) -> str:
-    """A name as it is compared, in one piece ("Pixel Panda" = "pixel_panda99")."""
-    return _squash("".join(ch for ch in _letters(name) if ch.isalpha()))
+    """A name in one piece ("Pixel Panda" = "pixel_panda99"), in the first of its forms."""
+    return _forms("".join(_words(name)))[0]
 
 
 def _ways(text: str) -> tuple[str, ...]:
@@ -81,7 +85,7 @@ def _ways(text: str) -> tuple[str, ...]:
 
 def keys(name: str) -> set[str]:
     """Every key of a name or of one typed word. Never ""."""
-    return {key(way) for way in _ways(name)} - {""}
+    return {form for way in _ways(name) for form in _forms("".join(_words(way)))} - {""}
 
 
 def raw(text: str) -> str:
@@ -97,11 +101,12 @@ def shape(text: str) -> str:
         return "a BattleTag in it"
     if _HANDLE.search(text):
         return "a handle in it"
-    if "[" in text or "]" in text or ai_correct.two_lines(text) or _SPEAKER.search(text):
-        return "two people's lines in one"
     plain = " ".join(text.replace(glyphs.GLYPH, " ").split())
     if _GAME_ROW.search(plain) or auto_translate.outgoing(text) != plain:
         return "a game row glued on"
+    if ("[" in text or "]" in text or ai_correct.two_lines(text) or _SPEAKER.search(text)
+            or _WHEEL.search(text)):  # fmt: skip
+        return "two people's lines in one"
     return ""
 
 
@@ -114,6 +119,7 @@ class Names:
         self._mid: list[str] = []  # keys of 5 to 7 letters: one slip
         self._long: list[str] = []  # 8 and more: two slips, and looked for inside
         self._unspaced: list[str] = []  # in a script without spaces: looked for inside
+        self._typed_long: list[str] = []  # as typed, 5 and more: inside ("xXbobbyXx")
         self.add(names)
 
     def add(self, names: Iterable[str]) -> None:
@@ -122,8 +128,10 @@ class Names:
             if typed in NOBODY or not typed:
                 continue
             found = {k for k in keys(name) if len(k) >= 2 and k not in NOBODY}
-            if len(typed) >= 2:  # one letter or digit names nobody
+            if len(typed) >= 2 and typed not in self._raw:  # one letter or digit: nobody
                 self._raw.add(typed)
+                if len(typed) >= WHOLE_NAME:  # its key may be shorter: "Bobby" is "boby"
+                    self._typed_long.append(typed)
             for k in found - self._keys:
                 self._keys.add(k)
                 if any(ord(ch) > 0x24F for ch in k):
@@ -145,15 +153,18 @@ class Names:
         typed |= {raw(word) for word in re.split(r"[^\w]+|_", text)}
         if typed & self._raw:
             return False
+        if any(name in raw(text) for name in self._typed_long):
+            return False
         words: set[str] = set()
         wholes: set[str] = set()
         for way in _ways(text):
-            parts = fold(way).split()
-            for n in range(1, NEIGHBOURS + 1):  # each word, and neighbours as one
-                words |= {"".join(parts[i : i + n]) for i in range(len(parts) - n + 1)}
-            wholes.add(key(way))
+            parts = _words(way)
+            for n in range(1, NEIGHBOURS + 1):  # each word, and neighbours as one: joined
+                for i in range(len(parts) - n + 1):  # before collapsing ("dr rex" = "DrRex")
+                    words.update(_forms("".join(parts[i : i + n])))
+            wholes.update(_forms("".join(parts)))
             for word in way.split():  # as typed between spaces: "mr_x" is one word
-                words.add(key(word))
+                words.update(_forms("".join(_words(word))))
         words |= {word[:-1] for word in words if word.endswith("s")}
         words.discard("")
         if words & self._keys:
@@ -165,7 +176,7 @@ class Names:
                     whole, self._long, scorer=fuzz.partial_ratio, score_cutoff=INSIDE):  # fmt: skip
                 return False
         for word in words:
-            if len(word) < WHOLE_NAME:
+            if len(word) < WHOLE_NAME - 1:  # "kettl" is "ketl": a letter short of a name
                 continue
             if self._mid and process.extractOne(
                     word, self._mid, scorer=OSA.distance, score_cutoff=1):  # fmt: skip

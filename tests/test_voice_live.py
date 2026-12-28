@@ -746,6 +746,15 @@ def test_names_from_older_evenings_and_rows_put_right_are_known(rig):
     assert spoken_online(rig, "what a play that was")[0] == INWORLD  # the gate has looked
     rig.store.update_message(row, channel="system", text="You endorsed KettleBlack!")
     assert spoken_online(rig, "ty kettleblack") is None
+    # a hero switch glued onto somebody's yap, from before the voice looked
+    rig.line("gg Crumble switched to Ana (was Mercy).", who="Lena", ago=1200)
+    old = rig.line("left the game.", who="Kett", channel="system", ago=1200, player_id=None)
+    rig.live._forget()  # as after a pause: every row is read again
+    assert spoken_online(rig, "ty crumble") is None
+    # a row put right long after it was on screen (the tidy-up after a long match)
+    rig.store.update_message(old, channel="system", text="left the game.", speaker_raw="Teacup")
+    rig.t += 400
+    assert spoken_online(rig, "bye teacup") is None
 
 
 def test_a_name_added_in_settings_counts_for_the_very_next_line(rig):
