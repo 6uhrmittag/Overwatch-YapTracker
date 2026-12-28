@@ -41,7 +41,9 @@ class Sounds:
     def put(self, key: tuple, audio: np.ndarray) -> None:
         if not len(audio) or len(audio) > self._longest or key in self._sounds:
             return
-        self._sounds[key] = (np.clip(audio, -1, 1) * 32767).astype(np.int16)
+        # Whole, not clipped: a peak above 1 is brought down, the loudness is set when it plays.
+        loudest = max(1.0, float(np.abs(audio).max()))
+        self._sounds[key] = (audio / loudest * 32767).astype(np.int16)
         self._samples += len(audio)
         while self._samples > self._most:
             _, old = self._sounds.popitem(last=False)

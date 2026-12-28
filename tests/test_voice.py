@@ -541,3 +541,5 @@ def test_sounds_kept_are_the_newest_and_never_the_long_ones():
     sounds.put("c", one)
     sounds.put("d", one)
     assert sounds.get("b") is None and sounds.get("a") is not None and len(sounds) == 3
+    sounds.put("loud", np.array([0.5, -2.0, 1.0], np.float32))  # brought down, not clipped
+    assert np.allclose(sounds.get("loud"), [0.25, -1.0, 0.5], atol=1e-4)
