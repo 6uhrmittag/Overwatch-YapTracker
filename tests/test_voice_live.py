@@ -5,6 +5,7 @@ import pytest
 
 from yaptracker import config
 from yaptracker.store.repo import Store
+from yaptracker.voice import heroes
 from yaptracker.voice.cast import Cast, key_of, own_voice
 from yaptracker.voice.live import MAX_AGE_S, LiveVoice, language, speakable
 
@@ -54,10 +55,10 @@ class Rig:
         self.players: dict[str, int] = {}
 
     def line(self, text, who="Ana", ago=0.0, match="same", **more):
-        if who not in self.players:
+        if who is not None and who not in self.players:
             self.players[who] = self.store.add_player(who, self.t)
         more.setdefault("channel", "match")
-        more.setdefault("player_id", self.players[who])
+        more.setdefault("player_id", self.players.get(who))
         return self.store.add_message(
             ts=self.t - ago, text=text, speaker_raw=who,
             match_id=self.match if match == "same" else match, **more,
@@ -595,3 +596,31 @@ def test_the_log_says_where_the_time_until_a_line_was_stored_went(tmp_path, capl
     assert "stored after 3.2 s: its frame waited 1.5 s for the reader" in said
     assert "since 1.0 s before it), OCR 1.2 s, storing 0.1 s, the voice saw it 0.4 s later" in said
     rig.store.close()
+
+
+def test_a_yapper_whose_hero_is_known_speaks_as_its_character(rig):
+    """Only with the switch on, and a voice picked on the profile still wins."""
+    rig.line("Group up with me!", who="Noodle", hero="Reinhardt")  # a callout: never spoken
+    rig.line("hello there everybody", who="Noodle")
+    rig.wait(2.5)
+    assert rig.voice.said[-1][2] in config.read_aloud_voices()  # the switch is off
+    rig.voice.finish()
+    config.save_read_aloud_hero(True)
+    rig.line("push the cart with me", who="Noodle")
+    rig.wait(2.5)
+    assert rig.voice.said[-1][2] == heroes.KNIGHT
+    rig.voice.finish()
+    rig.line("Noodle switched to Bastion (was Reinhardt).", who=None, channel="system",
+             player_id=None)  # fmt: skip
+    rig.line("beep boop my friends", who="Noodle")
+    rig.wait(2.5)
+    assert rig.voice.said[-1][2] == heroes.MACHINE
+    rig.voice.finish()
+    rig.line("who am i playing now", who="Lena")  # nobody knows her hero: a normal voice
+    rig.wait(2.5)
+    assert rig.voice.said[-1][2] in config.read_aloud_voices()
+    rig.voice.finish()
+    rig.store.set_voice(rig.players["Noodle"], 3)
+    rig.line("my own voice is back", who="Noodle")
+    rig.wait(2.5)
+    assert rig.voice.said[-1][2] == 3

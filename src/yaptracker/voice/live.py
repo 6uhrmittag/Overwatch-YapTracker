@@ -34,6 +34,7 @@ from dataclasses import dataclass
 from rapidfuzz import fuzz
 
 from yaptracker import config, glyphs, languages
+from yaptracker.voice import heroes
 from yaptracker.voice.cast import Cast, key_of
 from yaptracker.voice.words import for_voice, sayable
 
@@ -124,6 +125,7 @@ class LiveVoice:
         self._was_paused = False
         self._match: int | None = None
         self._cast = Cast()
+        self._heroes = heroes.Heroes()  # who plays what, for "Voice fits the hero" (#1050)
         self._counts: Counter = Counter()
         self._delays: list[float] = []
         self._languages: OrderedDict[int, str] = OrderedDict()  # a speaker's last clear one
@@ -200,6 +202,7 @@ class LiveVoice:
             self._taken[message.id] = message.ts
             if len(self._taken) > REMEMBER:
                 self._taken.popitem(last=False)
+            self._heroes.note(message)  # callouts and hero switches say who plays what
             if not self._typed_by_others(message):
                 continue
             if self._now() - message.ts > MAX_AGE_S:
@@ -364,6 +367,8 @@ class LiveVoice:
                 # a name the voice can say; one in another script would only be a noise
                 before = SAYS.get(lang, "{name}").format(name=line.speaker)
             picked = store.voice_of(line.player_id) if line.player_id is not None else None
+            if picked is None and config.read_aloud_hero():  # the profile's pick wins
+                picked = heroes.character(self._heroes.hero(line.speaker))
             voice = self._cast.voice(key, config.read_aloud_voices(), picked)  # on the profile
             job = self._service.say(text, lang, voice, before)
             if job is None:  # the voice just went away

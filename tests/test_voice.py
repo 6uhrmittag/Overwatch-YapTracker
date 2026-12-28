@@ -16,7 +16,7 @@ import pytest
 
 from yaptracker import config
 from yaptracker.update_download import CDN
-from yaptracker.voice import model, sound
+from yaptracker.voice import ahead, characters, heroes, model, sound
 from yaptracker.voice.child import VoiceChild
 from yaptracker.voice.engine import GAP_S, LEAD_S, LOUDEST, TAIL_S, wav
 from yaptracker.voice.model import FILES, NAME, URL, VoiceModel
@@ -723,3 +723,18 @@ def test_the_service_has_phrases_made_only_outside_a_match(tmp_path):
     assert child.said[3][0] == "ahead" and len(child.said[3][2]) < len(plan[2])
     (tmp_path / "voice" / "ready").mkdir()
     assert service.delete_voice() and not (tmp_path / "voice" / "ready").exists()
+
+
+def test_the_common_phrases_are_made_ahead_for_a_heros_characters_too(service):
+    put_voice_on_disk(service)
+    service.switch(True)
+    child = FakeChild.made[0]
+    child.on_event("ready", 1.0, 300.0, 0.5)
+    assert not config.read_aloud_hero()  # off by default
+    service.tick()
+    assert {voice for _, _, voice in child.said[0][2]} == set(config.read_aloud_voices())
+    config.save_read_aloud_hero(True)
+    service.tick()
+    plan = next(said for said in child.said[1:] if said[0] == "ahead")
+    assert {voice for _, _, voice in plan[2]} == {*config.read_aloud_voices(), *characters.IDS}
+    assert plan[2] == ahead.phrases((*config.read_aloud_voices(), *heroes.USED))
