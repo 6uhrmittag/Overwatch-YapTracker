@@ -13,7 +13,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from yaptracker import config
-from yaptracker.voice import ahead, characters
+from yaptracker.voice import ahead, characters, heroes
 from yaptracker.voice.child import VoiceChild
 from yaptracker.voice.engine import VOICES
 from yaptracker.voice.model import VoiceModel
@@ -113,7 +113,9 @@ class ReadAloud:
         child = self._child
         if child is None or not self.ready:
             return
-        voices = config.read_aloud_voices()
+        voices = tuple(config.read_aloud_voices())
+        if config.read_aloud_hero():  # the characters a hero can bring (#1050), ticked or not
+            voices += tuple(voice for voice in heroes.USED if voice not in voices)
         speed, steps = config.read_aloud_speed(), config.read_aloud_steps()
         plan = (child, voices, speed, steps)
         if plan != self._ahead:

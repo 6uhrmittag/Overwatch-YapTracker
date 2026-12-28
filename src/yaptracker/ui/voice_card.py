@@ -20,6 +20,10 @@ SWITCH_HINT = "A voice on your PC reads new chat lines from others. No callouts.
 WHOSE = {"everybody": "Everybody", "known": "People I know and my crew"}
 WHOSE_HINT = "People I know: yappers with a sticker (not Nope) or notes."
 NAMES_HINT = "Says the name first whenever somebody else starts talking."
+HERO_HINT = (
+    "A yapper whose hero I know speaks as the character of its kind. "
+    "I know a hero from a callout or a hero switch. A voice from their profile wins."
+)
 OWN_HINT = "What you type yourself is read out as well, without your name."
 TRANSLATION_HINT = (
     "A line with a translation is read in your language. I wait 3 s for it at most. "
@@ -127,6 +131,9 @@ def read_aloud_card() -> None:  # noqa: C901 - a card builder: its handlers need
             switch("Say who is talking", config.read_aloud_names(),
                    lambda on: (config.save_read_aloud_names(on), saved()),
                    hint=NAMES_HINT).mark("voice-names-switch")  # fmt: skip
+            switch("Voice fits the hero", config.read_aloud_hero(),
+                   lambda on: (config.save_read_aloud_hero(on), saved()),
+                   hint=HERO_HINT).mark("voice-hero-switch")  # fmt: skip
             switch("Read my own lines too", config.read_aloud_own(),
                    lambda on: (config.save_read_aloud_own(on), saved()),
                    hint=OWN_HINT).mark("voice-own-switch")  # fmt: skip
