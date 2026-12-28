@@ -7,7 +7,8 @@ from yaptracker.voice import gate
 from yaptracker.voice.gate import Names
 
 KNOWN = Names(["Ana", "Kiri", "Marv", "Void", "PixelPanda", "Jäger", "Zoë", "MoonPebbIe",
-               "Noodle", "pixel_panda99", "Straße"])  # fmt: skip
+               "Noodle", "pixel_panda99", "Straße", "K1ng", "Mr_X", "T0m", "A-Z", "x_ana",
+               "L33tSn1per", "Bo2"])  # fmt: skip
 
 
 @pytest.mark.parametrize("line", [
@@ -18,6 +19,10 @@ KNOWN = Names(["Ana", "Kiri", "Marv", "Void", "PixelPanda", "Jäger", "Zoë", "M
     "nice moonpebble", "moonpebbie again", "moonpeble is cracked",  # the reader's l for I
     "pixelpamda carried", "moonpebbel is on fire",  # a slip in a longer name
     "strasse was great", "noodles everywhere",
+    # a short name with a digit or a sign inside it (#1062), typed as it is or read as letters
+    "gj k1ng", "gj king", "gj K1NG!!", "ty mr_x", "ty mrx", "hi t0m", "hi tom", "tom's ult",
+    "hi a-z", "x_ana pls", "xana pls", "(k1ng)", "k1ng,pls", "nice leetsniper", "l33tsn1per gg",
+    "bo2 on point", "ty noodle2", "p1xelpanda carried",
 ])  # fmt: skip
 def test_a_line_with_a_known_name_is_not_clear(line):
     assert not KNOWN.clear(line), line
@@ -34,7 +39,7 @@ def test_ordinary_lines_are_clear(line):
 
 def test_you_and_single_letters_are_nobody():
     """A row once read as "You", or one letter: no name, or nearly nothing would go online."""
-    names = Names(["You", "YOU", "U", "u", "", "  ", "99", "Ok"])
+    names = Names(["You", "YOU", "U", "u", "", "  ", "99", "Ok", "1", "0_0"])
     assert len(names) == 1  # "Ok" is somebody's name; the rest is nobody
     assert names.clear("thank you") and names.clear("can u help")
     assert not names.clear("ok then")  # a name that is an everyday word stays on the PC
@@ -45,6 +50,8 @@ def test_names_can_be_added_later():
     assert names.clear("gj kettle")
     names.add(["Kettle", "Kettle"])
     assert not names.clear("gj kettle") and len(names) == 2
+    names.add(["K1ng"])  # two ways to write it: without its digit, and with it as a letter
+    assert len(names) == 4 and not names.clear("gj king") and not names.clear("gj k1ng")
 
 
 @pytest.mark.parametrize(("text", "why"), [

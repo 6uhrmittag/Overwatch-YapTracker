@@ -7,7 +7,8 @@ where the local voice speaks it. Nothing is lost by that but an online voice for
   another speaker's row glued in, a game row glued on. Asked of the text as it is stored.
 - `Names`: every name the app has, as keys that forgive what people and the reader do to a
   name: case, digits and signs, repeated letters, accents and umlauts ("Jäger" = "jager" =
-  "jaeger"), l for I, and a slip or two in a longer name.
+  "jaeger"), l for I, digits typed for letters ("K1ng" = "king"), and a slip or two in a
+  longer name.
 """
 
 import re
@@ -25,6 +26,7 @@ NOBODY = {"you"}  # a row read as "You": no name, and "thank you" would never go
 _TAG = re.compile(r"\S#\d{3,}")  # Name#12345: a name and an id by its shape alone
 _UMLAUTS = str.maketrans({"ä": "a", "ö": "o", "ü": "u", "ß": "ss"})
 _SPELLED = re.compile(r"([aou])e")  # "jaeger": an umlaut typed without its dots
+_DIGITS = str.maketrans("013457", "oleast")  # "K1ng", "T0m", "L33t": digits read as letters
 
 
 def fold(text: str) -> str:
@@ -39,6 +41,12 @@ def fold(text: str) -> str:
 def key(name: str) -> str:
     """A name as it is compared: `fold`, in one piece ("Pixel Panda" = "pixel_panda99")."""
     return word_key(fold(name).replace(" ", ""))
+
+
+def keys(name: str) -> set[str]:
+    """Every way a name or a typed word counts: with its digits dropped ("panda99" is
+    "panda") and with them read as letters ("K1ng" is "king"). Never ""."""
+    return {key(name), key(name.translate(_DIGITS))} - {""}
 
 
 def shape(text: str) -> str:
@@ -63,28 +71,32 @@ class Names:
 
     def add(self, names: Iterable[str]) -> None:
         for name in names:
-            found = key(name or "")
-            # one letter names nobody; "you" is nobody
-            if len(found) < 2 or found in NOBODY or found in self._keys:
-                continue
-            self._keys.add(found)
-            if len(found) >= WHOLE_NAME:
-                self._long.append(found)
+            for found in keys(name or ""):
+                # one letter names nobody; "you" is nobody
+                if len(found) < 2 or found in NOBODY or found in self._keys:
+                    continue
+                self._keys.add(found)
+                if len(found) >= WHOLE_NAME:
+                    self._long.append(found)
 
     def __len__(self) -> int:
         return len(self._keys)
 
     def clear(self, text: str) -> bool:
         """True: no known name in the text. Not as a word between any signs ("ana/kiri",
-        "marv,pls", "name's", "@name99"), not a longer name inside or across words
-        ("xXnameXx", "pixel panda"), and not one with a slip in it."""
-        words = set(fold(text).split())
+        "marv,pls", "name's", "@name99"), not as a whole typed word with its signs and
+        digits ("k1ng", "mr_x"), not a longer name inside or across words ("xXnameXx",
+        "pixel panda"), and not one with a slip in it."""
+        words = set(fold(text).split()) | set(fold(text.translate(_DIGITS)).split())
+        for typed in text.split():  # as it was typed, between spaces: "mr_x" is one word
+            words |= keys(typed)
         words |= {word[:-1] for word in words if word.endswith("s")}
         if words & self._keys:
             return False
-        whole = word_key("".join(fold(text).split()))
-        if any(name in whole for name in self._long):
-            return False
+        for way in (text, text.translate(_DIGITS)):
+            whole = word_key("".join(fold(way).split()))
+            if any(name in whole for name in self._long):
+                return False
         for word in words:
             if len(word) >= WHOLE_NAME and process.extractOne(
                     word, self._long, scorer=fuzz.ratio, score_cutoff=NEAR_NAME):  # fmt: skip
