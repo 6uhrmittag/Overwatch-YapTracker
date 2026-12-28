@@ -110,6 +110,10 @@ class ReadAloud:
             return None
         if online is not None and not self.online_ok():
             online = None
+        if online is not None:
+            # before the line, on the same pipe: the first line of a new process, or one
+            # right after the switch, must not find the process without its key
+            self._tell_key(child)
         words = (before, text) if before else text
         job = child.say(words, lang.lower(), a_voice(voice), config.read_aloud_speed(),
                         config.read_aloud_volume() / 100, config.read_aloud_steps(),
@@ -133,15 +137,9 @@ class ReadAloud:
         doesn't."""
         return "" if self.online_ok() else ONLINE_PAUSED
 
-    def tick(self) -> None:
-        """A few times a second (the live voice's loop): common phrases are made ahead for the
-        ticked voices while no match runs (#1030), and the process is told when one begins.
-        Told again when the voices or the speed change."""
-        child = self._child
-        if child is None or not self.ready:
-            return
-        # The OpenRouter key goes to the process only while online voices are on, and again
-        # to every new process and after every change. Never logged.
+    def _tell_key(self, child) -> None:
+        """The OpenRouter key goes to the process only while online voices are on, and again
+        to every new process and after every change. Never logged."""
         key = config.openrouter_key() if config.read_aloud_online() else ""
         told = self._key_told
         has = told[1] if told is not None and told[0] is child else ""  # a new one has none
@@ -150,6 +148,15 @@ class ReadAloud:
         self._key_told = (child, key)
         if key != has:
             child.key(key)
+
+    def tick(self) -> None:
+        """A few times a second (the live voice's loop): common phrases are made ahead for the
+        ticked voices while no match runs (#1030), and the process is told when one begins.
+        Told again when the voices or the speed change."""
+        child = self._child
+        if child is None or not self.ready:
+            return
+        self._tell_key(child)
         voices = tuple(config.read_aloud_voices())
         if config.read_aloud_hero():  # the characters a hero can bring (#1050), ticked or not
             voices += tuple(voice for voice in heroes.USED if voice not in voices)
