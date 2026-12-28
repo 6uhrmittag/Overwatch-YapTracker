@@ -2,6 +2,7 @@
 
 import http.client
 import json
+import socket
 import threading
 import time
 
@@ -307,15 +308,65 @@ def test_closing_never_waits_for_a_read_and_the_reader_lets_go_afterwards():
     assert say(voice, "next").anew  # it was not kept
 
 
-def test_a_line_that_broke_off_is_not_whole_and_its_connection_isnt_kept():
+def test_a_line_that_broke_off_says_so_is_not_whole_and_its_connection_isnt_kept():
+    """Whoever plays it must hear of it: the sound output ends a broken line in a fade."""
     cut = Link([Reply(length=4000)])  # an answer with a length that ended early
     broke = Link([Reply(error=http.client.IncompleteRead(b""))])  # a chunked one, cut
     voice = speech(cut, broke, Link([Reply()]))
-    for link in (cut, broke):
+    for link, error in ((cut, Failed), (broke, http.client.IncompleteRead)):
         answer = say(voice)
-        assert b"".join(answer.pieces) == SOUND  # what came is played
+        got = []
+        with pytest.raises(error):
+            for piece in answer.pieces:
+                got.append(piece)
+        assert b"".join(got) == SOUND  # what came is played
         assert not answer.pieces.whole and link.closed  # but it is no sound to keep
+        assert list(answer.pieces) == []  # and it is over
     assert say(voice).anew and len(Link.made) == 3
+
+
+def test_a_kept_connection_the_server_dropped_is_noticed_before_a_line_goes_into_it():
+    """A line written into a closed connection seems to go out, and only the answer fails:
+    then it counts as sent and can't be sent again (the third review's finding)."""
+    ours, theirs = socket.socketpair()
+    try:
+        first, second = Link([Reply(), Reply()]), Link([Reply()])
+        voice = speech(first, second)
+        b"".join(say(voice, "one").pieces)
+        first.sock = ours  # a real socket, so it can be asked
+        answer = say(voice, "two")  # still open on both sides: used again
+        assert not answer.anew and b"".join(answer.pieces) == SOUND
+        first.sock = ours
+        theirs.close()  # the server lets go of it while nothing happens
+        answer = say(voice, "three")
+        assert answer.anew and first.closed and b"".join(answer.pieces) == SOUND
+        assert [sent[2]["input"] for sent in first.sent] == ["one", "two"]
+        assert [sent[2]["input"] for sent in second.sent] == ["three"]  # sent once, and spoken
+    finally:
+        ours.close()
+        theirs.close()
+    assert online._dropped(Link([]))  # never opened
+    ours.close()
+    link = Link([])
+    link.sock = ours
+    assert online._dropped(link)  # closed on our side
+
+
+def test_a_key_that_cant_go_into_a_request_never_counts_as_sent():
+    for key in ("sk-with\u200ba-hidden-letter", "sk-line\nbreak", "sk with a space", "sk-ü"):
+        link = Link([Reply()])
+        with pytest.raises(Failed) as failed:
+            speech(link).ask(key, DEFAULT_MODEL, "Chip", "gg")
+        assert not failed.value.sent and "key" in str(failed.value) and Link.made == []
+
+    class Picky(Link):  # whatever else a request can't take: not sent, and the link is closed
+        def request(self, *args):
+            raise ValueError("Invalid header value")
+
+    link = Picky([Reply()])
+    with pytest.raises(Failed) as failed:
+        say(speech(link))
+    assert not failed.value.sent and link.closed
 
 
 def test_two_lines_at_once_each_have_their_own_connection():
