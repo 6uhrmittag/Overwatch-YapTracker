@@ -530,6 +530,7 @@ def test_sounds_kept_are_the_newest_and_never_the_long_ones():
     assert key_of("GG  wp!", "EN", 3, 1.1, 8) == key_of("gg wp", "en", 3, 1.1, 8)
     assert key_of("gg?", "en", 3, 1.1, 8) != key_of("gg", "en", 3, 1.1, 8)  # a question
     assert key_of("gg", "en", 3, 1.1, 8) != key_of("gg", "en", 3, 1.3, 8)  # another speed
+    assert key_of("in Maßen", "de", 3, 1.1, 8) != key_of("in Massen", "de", 3, 1.1, 8)
     sounds = Sounds(rate=100, kept_s=3.0, longest_s=1.5)
     one, two = np.full(100, 0.5, np.float32), np.full(100, -0.25, np.float32)
     sounds.put("a", one)

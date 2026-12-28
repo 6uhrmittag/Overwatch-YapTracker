@@ -16,7 +16,7 @@ LONGEST_S = 6.0  # a longer line is a sentence of its own: it won't come again
 
 def key_of(text: str, lang: str, voice: int, speed: float, steps: int) -> tuple:
     """The same words by the same voice: "GG!" and "gg" are one sound. A question stays one."""
-    words = " ".join(text.split()).casefold().rstrip(" .!")
+    words = " ".join(text.split()).lower().rstrip(" .!")  # not casefold: "Maßen" isn't "Massen"
     return words, lang.lower(), int(voice), round(float(speed), 2), int(steps)
 
 
