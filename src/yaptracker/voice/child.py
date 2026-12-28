@@ -11,9 +11,12 @@ the parent is killed). Two one-way pipes: lines to say go down one, what happene
 comes up the other.
 
 Down: ("say", id, text, lang, voice, speed, volume, steps) | ("hush",) | None (end).
+      text: the line, or its parts ("Noodle says", "nice"): each is a sound of its own, kept by
+      itself and joined into one before it plays (#1028).
 Up:   ("ready", load_s, mb, cpu) | ("broken", reason) once, after the model loaded (or not)
-      ("playing", id, wait_s, make_s, cpu_s, sound_s, kept)   the line starts to sound now;
-                                                  kept: its sound was made before (#1024)
+      ("playing", id, wait_s, make_s, cpu_s, sound_s, (kept, parts))   the line starts to
+                                                  sound now; kept: how many of its parts
+                                                  were made before (#1024)
       ("done", id, whole, mb, cpu)                it ended; whole=False: cut by a hush
 `cpu`: the process's CPU seconds so far, for the app's "whole app" numbers; `mb`: its memory.
       ("skipped", id, why)                        never sounded: hushed first, nothing to say,
@@ -140,7 +143,7 @@ class _Server:
 
     def _make(self) -> None:
         from yaptracker.voice.cache import Sounds, key_of
-        from yaptracker.voice.engine import wav
+        from yaptracker.voice.engine import joined, trimmed, wav
 
         started = time.monotonic()
         try:
@@ -157,13 +160,28 @@ class _Server:
                 self._send("skipped", job, "hushed")
                 continue
             wall, cpu = time.monotonic(), time.thread_time()
-            key = key_of(text, lang, voice, speed, steps)
+            texts = [text] if isinstance(text, str) else [part for part in text if part]
+            name = None  # a name to make afterwards, for the next time
             try:
-                audio = sounds.get(key)  # the same words by the same voice: made before
-                kept = audio is not None
-                if not kept:
-                    audio = engine.say(text, lang, voice, speed, steps)
-                    sounds.put(key, audio)
+                parts, kept = [], 0
+                if len(texts) == 2 and key_of(texts[0], lang, voice, speed, steps) not in sounds:
+                    # A name nobody said yet: name and line as one sound, as before #1028. Two
+                    # makings would cost this line about half a second of CPU more; the name
+                    # alone is made once the line is on its way.
+                    name, texts = texts[0], [f"{texts[0]}: {texts[1]}"]
+                    whole = trimmed(engine.say(texts[0], lang, voice, speed, steps), engine.rate)
+                    parts, texts = [whole], []
+                for part in texts:
+                    key = key_of(part, lang, voice, speed, steps)
+                    audio = sounds.get(key)  # the same words by the same voice: made before
+                    if audio is None:
+                        audio = trimmed(engine.say(part, lang, voice, speed, steps), engine.rate)
+                        sounds.put(key, audio)
+                    else:
+                        kept += 1
+                    parts.append(audio)
+                # the last part is the line itself: without it there is nothing to say
+                audio = joined(parts if parts and len(parts[-1]) else [], engine.rate)
                 sound = wav(audio, engine.rate, volume) if len(audio) else b""
             except Exception as error:
                 self._send("skipped", job, f"failed: {type(error).__name__}: {error}")
@@ -180,8 +198,13 @@ class _Server:
             if took - worked > self._late_s:
                 self._send("skipped", job, "too late")
                 continue
-            made = (wall - asked, took, worked, len(audio) / engine.rate, kept)
+            made = (wall - asked, took, worked, len(audio) / engine.rate, (kept, len(parts)))
             self._sounds.put((round_, job, sound, made))  # waits while one is waiting already
+            if name and self._jobs.empty():  # nobody waits: the name for this speaker's next line
+                with contextlib.suppress(Exception):
+                    key = key_of(name, lang, voice, speed, steps)
+                    sounds.put(key, trimmed(engine.say(name, lang, voice, speed, steps),
+                                            engine.rate))  # fmt: skip
 
     def _play(self) -> None:
         while True:
@@ -273,8 +296,8 @@ class VoiceChild:
         process = self._process
         return process is not None and process.is_alive()
 
-    def say(self, text: str, lang: str, voice: int, speed: float, volume: float,
-            steps: int) -> int | None:  # fmt: skip
+    def say(self, text: str | tuple[str, ...], lang: str, voice: int, speed: float,
+            volume: float, steps: int) -> int | None:  # fmt: skip
         """Its id for the events to come; None when the child isn't there."""
         with self._lock:
             self._ids += 1

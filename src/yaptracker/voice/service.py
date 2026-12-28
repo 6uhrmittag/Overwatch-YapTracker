@@ -73,15 +73,17 @@ class ReadAloud:
             elif not wanted and self._child is not None:
                 self._end()
 
-    def say(self, text: str, lang: str, voice: int) -> int | None:
-        """One line to the voice, with the volume and speed of Settings. None: it isn't on."""
+    def say(self, text: str, lang: str, voice: int, before: str = "") -> int | None:
+        """One line to the voice, with the volume and speed of Settings. None: it isn't on.
+        before: who is talking ("Noodle says"), a sound of its own in front of the line."""
         child = self._child
         if child is None:
             return None
-        job = child.say(text, lang.lower(), voice % VOICES, config.read_aloud_speed(),
+        words = (before, text) if before else text
+        job = child.say(words, lang.lower(), voice % VOICES, config.read_aloud_speed(),
                         config.read_aloud_volume() / 100, config.read_aloud_steps())  # fmt: skip
         if job is not None:
-            self._said[job] = (lang.lower(), voice, len(text))
+            self._said[job] = (lang.lower(), voice, len(text) + len(before))
         return job
 
     def hush(self) -> None:
@@ -172,7 +174,12 @@ class ReadAloud:
         elif kind == "playing":
             job, waited, made, cpu, sound, *more = details
             lang, voice, chars = self._said.get(job, ("?", -1, 0))
-            how = "made before, ready" if more and more[0] else "made"  # #1024
+            kept, parts = more[0] if more else (0, 1)  # #1024, #1028
+            how = "made"
+            if kept:
+                how = (
+                    "made before, ready" if kept == parts else f"{kept} of {parts} parts kept, made"
+                )
             log.info(
                 "voice: line %d (%s, %s, %d chars) waited %.2f s, %s in %.2f s (%.2f s CPU), "
                 "%.1f s of sound", job, voice_name(voice), lang, chars, waited, how, made, cpu,

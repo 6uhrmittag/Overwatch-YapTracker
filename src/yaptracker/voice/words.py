@@ -121,6 +121,11 @@ def _plain(ch: str) -> bool:
     return ch.isalnum() and ord(ch) < 0x250
 
 
+def sayable(name: str) -> bool:
+    """A name has a letter or digit the voice can say; one in another script is only a noise."""
+    return any(_plain(ch) for ch in name)
+
+
 def _face(token: str) -> bool:
     """ "d(^_^)b", "(>_<)": brackets with at least as many signs as letters in them."""
     for inner in _BRACKETS.findall(token):

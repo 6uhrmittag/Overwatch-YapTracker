@@ -87,6 +87,39 @@ class Supertonic:
         return np.ravel(self._vocoder.run(None, {"latent": x})[0])[:samples]
 
 
+QUIET = 0.01  # of a sound's peak: below it is the silence around the words
+EDGE_S = 0.08  # kept before the first and after the last sound: no clipped start, no cut fade
+GAP_S = 0.12  # between the parts of a line ("Noodle says" + the line)
+# Silence put before and after what plays. The lead lets a sound output wake up, the tail is as
+# long as the model's own was: a stop that comes a little early falls into it (#1017).
+LEAD_S, TAIL_S = 0.15, 0.3
+HUM = 0.02  # a sound that never gets louder than this is no speech (as in `wav`)
+
+
+def trimmed(audio: np.ndarray, rate: int) -> np.ndarray:
+    """Without the silence the model puts around every sound (about 0.3 s on each side, #1028),
+    its loudest sample at 1: parts of one line then sound alike."""
+    level = np.abs(audio)
+    peak = float(level.max()) if len(audio) else 0.0
+    if peak <= HUM:
+        return audio[:0]
+    loud = np.nonzero(level > QUIET * peak)[0]
+    edge = int(EDGE_S * rate)
+    return (audio[max(0, loud[0] - edge) : loud[-1] + 1 + edge] / peak).astype(np.float32)
+
+
+def joined(parts: list[np.ndarray], rate: int) -> np.ndarray:
+    """The trimmed parts of one line as one sound, a short gap between them."""
+    parts = [part for part in parts if len(part)]
+    if not parts:
+        return np.zeros(0, np.float32)
+    gap = np.zeros(int(GAP_S * rate), np.float32)
+    pieces = [np.zeros(int(LEAD_S * rate), np.float32)]
+    for index, part in enumerate(parts):
+        pieces += ([gap] if index else []) + [part.astype(np.float32)]
+    return np.concatenate([*pieces, np.zeros(int(TAIL_S * rate), np.float32)])
+
+
 def wav(audio: np.ndarray, rate: int, volume: float = 1.0) -> bytes:
     """A whole WAV file in memory (16 bit, mono), the volume (0..1) already in its samples.
     Every line is brought to the same loudness first: the voices differ a lot (peaks from 0.25
