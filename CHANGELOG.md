@@ -4,6 +4,14 @@ What changed in YapTracker, newest first, in plain words. Every merge is a pre-r
 
 ## v1.4: on the way to v1.4.0
 
+### 2026-12-28 · Online voices: the evening's cost in the log (#1060)
+- Behind the scenes: the match's log line also says what online voices cost since the app started.
+
+### 2026-12-28 · Online voices for Read chat aloud (#1055)
+- Read chat aloud can use online voices: Settings → Read chat aloud → Voices → Online (OpenRouter), with your own key. Off by default.
+- Sixteen voices from two makers, each with "Try it". About 4 cents per 100 lines, inside the AI's monthly limit.
+- Names never leave your PC: a line with a known name in it, and "Noodle says", are spoken by the PC's voice.
+
 ### 2026-12-28 · Online voices: which lines go online (#1053)
 - Behind the scenes: with online voices on, a line without a known name in it is spoken by an online voice; the rest stays with the PC's voice. The row in Settings comes next.
 
