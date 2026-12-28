@@ -4,6 +4,9 @@ What changed in YapTracker, newest first, in plain words. Every merge is a pre-r
 
 ## v1.4: on the way to v1.4.0
 
+### 2026-12-29 · Online voices: short names with a digit or sign in them (#1062)
+- Fixed: a line with a short known name like "K1ng" or "Mr_X" in it stays on your PC too.
+
 ### 2026-12-28 · Online voices: the evening's cost in the log (#1060)
 - Behind the scenes: the match's log line also says what online voices cost since the app started.
 
