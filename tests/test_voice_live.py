@@ -815,6 +815,7 @@ def test_what_a_sent_line_costs_goes_to_the_months_spending_and_the_log_says_it(
     summary = next(r.message for r in caplog.records if "voice: match" in r.message)
     assert "5 spoken" in summary
     assert "online voices: 4 (1 of them said before, free), first sound typically 0.35 s" in summary
-    assert "about $0.0016" in summary
+    assert "about $0.0016 ($0.0016 since the app started)" in summary
     assert "the PC's voice instead: 1 a name in it, 1 the online voice failed" in summary
     assert rig.live._online == {} and rig.live._cost == 0.0  # a new match counts anew
+    assert rig.live._cost_evening == pytest.approx(105 * 15 / 1e6)  # the evening goes on
