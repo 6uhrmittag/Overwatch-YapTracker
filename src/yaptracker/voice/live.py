@@ -126,7 +126,8 @@ class LiveVoice:
         self._names: tuple[tuple, gate.Names] | None = None  # (what they were made of, keys)
         self._online: Counter = Counter()  # this match: "asked", "kept", and why the PC spoke
         self._first_sounds: list[float] = []
-        self._cost = 0.0
+        self._cost = 0.0  # of this match's online lines
+        self._cost_evening = 0.0  # and of all since the app started
         self._timing = timing  # the reader's times for a stored line (#1035), for the log
         self._now, self._clock, self._settle_s = now, clock, settle_s
         self._lock = threading.RLock()
@@ -468,6 +469,7 @@ class LiveVoice:
         if sent and model in online.MODELS:
             cost = online.cost(model, "x" * int(letters))
             self._cost += cost
+            self._cost_evening += cost
             spend = self._spend()
             if spend is not None:
                 spend.add(cost)
@@ -579,5 +581,6 @@ class LiveVoice:
         again = f" ({kept} of them said before, free)" if kept else ""
         pc = ", ".join(f"{n} {why}" for why, n in sorted(self._online.items())
                        if why not in ("asked", "kept"))  # fmt: skip
-        return (f"; online voices: {asked + kept}{again}{fast}, about ${self._cost:.4f}; "
+        return (f"; online voices: {asked + kept}{again}{fast}, about ${self._cost:.4f} "
+                f"(${self._cost_evening:.4f} since the app started); "
                 f"the PC's voice instead: {pc or 'none'}")  # fmt: skip
