@@ -15,10 +15,7 @@ ABOUT = (
     f"The voice is a {voice_model.SIZE / 1e6:.0f} MB download from GitHub ({voice_model.SOURCE})."
 )
 PRIVATE = "It runs on your PC. No chat text is sent anywhere. Only you hear it."
-SWITCH_HINT = (
-    "A voice on your PC reads new chat lines from others. No callouts. "
-    "Mute is in Live."
-)
+SWITCH_HINT = "A voice on your PC reads new chat lines from others. No callouts. Mute is in Live."
 WHOSE = {"everybody": "Everybody", "known": "People I know and my crew"}
 WHOSE_HINT = "People I know: yappers with a sticker (not Nope) or notes."
 NAMES_HINT = "Says the name first whenever somebody else starts talking."
