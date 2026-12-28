@@ -24,6 +24,9 @@ class FakeChild:
     def hush(self):
         self.hushed += 1
 
+    def key(self, key):
+        self.keys = [*getattr(self, "keys", []), key]
+
     def stop(self):
         pass
 
@@ -156,3 +159,95 @@ async def test_characters_are_ticked_and_tried_like_the_other_voices(user: User,
     assert knight in config.read_aloud_voices()
     user.find(marker=f"voice-try-{knight + 1}").click()
     assert service._child.said[-1][2] == knight  # the character itself, not one of the ten
+
+
+# Online voices (#1032, #1055) --------------------------------------------------------------
+
+
+class Spend:
+    def __init__(self, usd=0.0):
+        self.usd = usd
+
+    def used(self):
+        return self.usd
+
+
+async def open_settings(user: User) -> None:
+    config.save_setup_state("done")
+    await user.open("/")
+    user.find(marker="nav-settings").click()
+    await user.should_see("Voices on this PC")
+
+
+async def test_voices_are_on_this_pc_until_online_is_chosen(user: User, service):
+    await open_settings(user)
+    await user.should_see("On this PC")
+    await user.should_see("Online (OpenRouter)")
+    await user.should_see("Online: a line's words go to OpenRouter, with your key.")  # what is sent
+    await user.should_see("No chat text is sent anywhere.")
+    await user.should_not_see("About 4 cents per 100 lines.")  # nothing of it while it is off
+    assert not config.read_aloud_online()
+    user.find(marker="voice-where-online").click()
+    assert config.read_aloud_online()
+    await user.should_see("About 4 cents per 100 lines.")
+    await user.should_see("Online needs an OpenRouter key.")  # and where to put it
+    await user.should_see("The voice on your PC sends nothing. Only you hear it.")
+    await user.should_not_see("No chat text is sent anywhere.")  # no longer true
+    user.find(marker="voice-where-pc").click()
+    assert not config.read_aloud_online()
+    await user.should_see("No chat text is sent anywhere.")
+
+
+async def test_the_model_and_its_voices_to_tick(user: User, service):
+    config.save_read_aloud_online(True)
+    config.save_openrouter_key("sk-mine")
+    await open_settings(user)
+    await user.should_not_see("Online needs an OpenRouter key.")
+    await user.should_see("Hades")
+    await user.should_see("Pixie")
+    user.find(marker="voice-online-use-Pixie").click()
+    assert "Pixie" not in config.read_aloud_online_voices("inworld/inworld-tts-2-flash")
+    assert len(config.read_aloud_online_voices("inworld/inworld-tts-2-flash")) == 7
+    user.find(marker="voice-online-model-mistralai/voxtral-mini-tts-3-1").click()
+    assert config.read_aloud_online_model() == "mistralai/voxtral-mini-tts-3-1"
+    await user.should_see("Low 1")
+    await user.should_not_see("Hades")
+    for voice in config.read_aloud_online_voices("mistralai/voxtral-mini-tts-3-1"):
+        user.find(marker=f"voice-online-use-{voice}").click()
+    assert len(config.read_aloud_online_voices("mistralai/voxtral-mini-tts-3-1")) == 1
+    await user.should_see("One online voice has to stay ticked.")
+
+
+async def test_try_an_online_voice_counts_like_a_line_and_stops_at_the_limit(
+        user: User, service, monkeypatch):  # fmt: skip
+    config.save_read_aloud_online(True)
+    config.save_openrouter_key("sk-mine")
+    spend = Spend(0.25)
+    monkeypatch.setattr(runtime, "ai_spend", spend)
+    put_voice_on_disk(service)
+    service.switch(True)
+    await open_settings(user)
+    await user.should_see("AI: $0.25 of $1.00 used this month.")
+    user.find(marker="voice-online-try-Chip").click()
+    child = service._child
+    said = child.said[-1]
+    assert child.hushed == 1 and said[-1] == ("inworld/inworld-tts-2-flash", "Chip")
+    assert said[0] == "Good game, well played! Thanks for the heals."  # the fixed line, no name
+    spend.usd = 1.0  # the month's limit
+    user.find(marker="voice-online-try-Chip").click()
+    assert len(child.said) == 1
+    await user.should_see("This month's limit is reached. The PC's voice speaks.")
+
+
+async def test_the_card_says_when_the_pcs_voice_took_over(user: User, service, monkeypatch):
+    config.save_read_aloud_online(True)
+    config.save_openrouter_key("sk-mine")
+    monkeypatch.setattr(runtime, "ai_spend", Spend())
+    put_voice_on_disk(service)
+    service.switch(True)
+    for job in (1, 2, 3):
+        service._event(service._child, "online", job, "failed", "no sound within 1.5 s", True, 9,
+                       "inworld/inworld-tts-2-flash", "Chip", 0.0, False)  # fmt: skip
+    await open_settings(user)
+    await user.should_see("The PC's voice speaks for 5 minutes.")
+    await user.should_see("Last: no sound within 1.5 s.")
