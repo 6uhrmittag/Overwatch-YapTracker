@@ -4,6 +4,9 @@ What changed in YapTracker, newest first, in plain words. Every merge is a pre-r
 
 ## v1.4: on the way to v1.4.0
 
+### 2026-12-28 · Online voices: the voice's process speaks a line online (#1052)
+- Behind the scenes: the voice's process can speak a line with an online voice, and the PC's voice takes over when that one can't. Nothing switches it on yet.
+
 ### 2026-12-28 · Online voices: asking OpenRouter for a line's sound (#1048)
 - Behind the scenes: the part that asks OpenRouter for a voice, with a fixed list of models and voices; nothing uses it yet.
 
