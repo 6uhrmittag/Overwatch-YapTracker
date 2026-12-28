@@ -4,6 +4,9 @@ What changed in YapTracker, newest first, in plain words. Every merge is a pre-r
 
 ## v1.4: on the way to v1.4.0
 
+### 2026-12-28 · Online voices: which lines go online (#1053)
+- Behind the scenes: with online voices on, a line without a known name in it is spoken by an online voice; the rest stays with the PC's voice. The row in Settings comes next.
+
 ### 2026-12-28 · Online voices: the voice's process speaks a line online (#1052)
 - Behind the scenes: the voice's process can speak a line with an online voice, and the PC's voice takes over when that one can't. Nothing switches it on yet.
 
