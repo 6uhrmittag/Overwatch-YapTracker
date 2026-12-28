@@ -4,6 +4,9 @@ What changed in YapTracker, newest first, in plain words. Every merge is a pre-r
 
 ## v1.4: on the way to v1.4.0
 
+### 2026-12-28 · Read chat aloud: common phrases are ready before anybody types them (#1030)
+- Read chat aloud: "gg", "gg wp", "glhf", "ty", "hi" and about 20 more common lines are made ahead for every ticked voice, outside a match, and kept beside the voice (about 22 MB). In a match they start at once and cost the PC nothing.
+
 ### 2026-12-28 · Read chat aloud: the name is its own sound (#1028)
 - Read chat aloud: with "Say who is talking", the name and the line are now two sounds played as one. A short word after a name gets its full length, and a line that was said before is ready at once whoever says it.
 
