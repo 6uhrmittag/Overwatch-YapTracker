@@ -330,8 +330,11 @@ class _Server:
         from yaptracker.voice.cache import key_of as local_key
         from yaptracker.voice.engine import spoken
 
-        round_, asked, job, _, lang, voice, speed, volume, steps, (model, voice_id) = line
-        words, wall, cpu = texts[-1] if texts else "", time.monotonic(), time.thread_time()
+        round_, asked, job, text, lang, voice, speed, volume, steps, (model, voice_id) = line
+        # The line by its place, never "the last part that isn't empty": with an empty line
+        # that would be the name, and a name never goes out.
+        words = text if isinstance(text, str) else (text[-1] if text else "")
+        wall, cpu = time.monotonic(), time.thread_time()
         offered = net.MODELS.get(model)
         who = offered.voice(voice_id) if offered is not None else None
         with self._lock:
@@ -341,7 +344,10 @@ class _Server:
                  anew: bool = False) -> None:  # fmt: skip
             self._send("online", job, how, why, sent, len(words), model, voice_id, first, anew)
 
-        if who is None or not key or not 1 <= len(texts) <= 2 or not words.strip():
+        if not isinstance(words, str) or not words.strip() or not 1 <= len(texts) <= 2:
+            told("failed", "no line to speak")
+            return False
+        if who is None or not key:
             told("failed", "not a voice the app offers" if who is None else "no OpenRouter key")
             return False
         kept_key = key_of(model, voice_id, words, speed)
@@ -389,8 +395,11 @@ class _Server:
             sound.close()
             self._send("skipped", job, "hushed")
             return True
+        seconds = sound.seconds()
+        if found is not None:  # all there: its length is known, whatever its thread is at
+            seconds = len(head) / 2 / net.RATE + len(found[1]) / 2 / found[0]
         made = (wall - asked, time.monotonic() - wall, time.thread_time() - cpu,
-                sound.seconds(), (int(found is not None), 1, "online"))  # fmt: skip
+                seconds, (int(found is not None), 1, "online"))  # fmt: skip
         self._sounds.put((round_, job, sound, made, None))  # waits while one waits already
         return True
 
