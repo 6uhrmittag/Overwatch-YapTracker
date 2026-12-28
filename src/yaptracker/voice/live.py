@@ -150,6 +150,7 @@ class LiveVoice:
         while not self._stop.wait(POLL_S):
             try:
                 self.step()
+                self._service.tick()  # common phrases made ahead, outside a match (#1030)
             except Exception:  # never takes the app down; tried again in a moment
                 log.exception("voice: looking at new lines failed")
         with self._lock:

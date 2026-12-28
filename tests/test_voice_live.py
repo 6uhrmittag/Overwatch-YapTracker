@@ -25,6 +25,9 @@ class FakeVoice:
     def hush(self):
         self.hushed += 1
 
+    def tick(self):
+        pass
+
     def tell(self, kind, *details):
         for listener in self.listeners:
             listener(kind, *details)
