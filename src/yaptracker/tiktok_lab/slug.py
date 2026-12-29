@@ -104,7 +104,7 @@ def usable(page: dict, night) -> list[Part] | None:
     """The page's parts, or None when it may not be in a video: a name in it, or a quoted line
     the lab doesn't show (flagged, deleted, with a name, a Nope player's, about the result)."""
     text = str(page.get("text") or "")
-    if not text.strip() or not night.nameless(text):
+    if not text.strip() or not night.names_nobody_here(text):
         return None
     if _MARKS.sub("", _QUOTE.sub("", text)) != _QUOTE.sub("", text):
         return None  # a quote mark without its partner: a page cut inside a quoted line
