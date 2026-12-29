@@ -4,6 +4,16 @@ What changed in YapTracker, newest first, in plain words. Every merge is a pre-r
 
 ## v1.4: on the way to v1.4.0
 
+### 2026-12-29 · Star sign of the night (#1065)
+- A day with 3 or more matches in Sessions has a new button, **Star sign of the night**: every match lights up as a star with its map and one line you typed, then the stars join and the night gets a silly name.
+- It is there while the Star map is on (Settings → Experimental). Click the sky to skip to the end.
+
+### 2026-12-29 · Private-names check trips on a common word (#1069)
+- Behind the scenes: the local check for real names treats one more common word as the word it is.
+
+### 2026-12-29 · Videos can have sound (#1066)
+- Behind the scenes: a video can carry a sound track now, made by Windows' own encoder, and YapTracker can make simple notes and noises for it by itself. Nothing uses it yet; the TikTok Lab's videos will.
+
 ### 2026-12-29 · Online voices: short names with a digit or sign in them (#1062)
 - Fixed: a line with a short known name like "K1ng" or "Mr_X" in it stays on your PC too.
 
