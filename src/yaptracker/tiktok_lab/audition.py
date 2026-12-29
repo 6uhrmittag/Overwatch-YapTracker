@@ -77,7 +77,7 @@ def plan(night, pick: int) -> Plan | None:
     return Plan(HOOK, CAPTIONS[(int(line.ts) + pick) % len(CAPTIONS)], tuple(says),
                 lambda takes: film(line, four, takes),
                 shown=(f"{line.who}:", *(voice.name for voice, _ in four)),
-                score=2.2, mood="chaotic")  # fmt: skip
+                score=1.2, mood="chaotic")  # fmt: skip
 
 
 def _stage() -> Image.Image:
