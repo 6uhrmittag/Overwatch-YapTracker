@@ -68,7 +68,9 @@ def made_up(now: float) -> str:
         for k, (who, text) in enumerate(lines):
             if who not in players:
                 players[who] = store.add_player(who, start)
-            store.add_message(ts=start + 60 + 25 * k, channel="match", text=text, speaker_raw=who,
+            late = 70 if k and place == "Midtown" else 0  # an answer that took its time
+            store.add_message(ts=start + 60 + 25 * k + late, channel="match", text=text,
+                              speaker_raw=who,
                               match_id=match, hero=None, role=ROLE.get(who),
                               player_id=players[who])  # fmt: skip
         store.end_match(match, start + 600, "victory")

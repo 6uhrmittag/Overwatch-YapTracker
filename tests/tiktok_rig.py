@@ -44,6 +44,8 @@ def evening(rig, matches: int = 4) -> Night:
         rig.store.set_flag(rig.say(ME, FLAGGED, ago=ago + 230), "manual")
         rig.store.delete_message(rig.say(ME, DELETED, ago=ago + 220), 1.0)
         rig.say("", "PixelPanda started playing Overwatch.", channel="system", ago=ago + 210)
+        rig.say(ME, "does anyone else hear a duck", ago=ago + 200)
+        rig.say(STRANGER, "quack", ago=ago + 120)  # 80 s later: a long wait for an answer
         rig.end(ago=ago)
     return Night(days.day_of(rig.tracker.match_started_at))
 
