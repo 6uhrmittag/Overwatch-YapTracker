@@ -137,12 +137,18 @@ def _folder(root: Path, idea: str, now: float) -> Path:
     return folder
 
 
-def safe(plan: Plan, night: Night) -> bool:
-    """Everything this plan shows and says may be in a video: no known name, nothing about
-    the result or how somebody played. Ideas get only safe lines from `night`; this is the
-    lab's own last look, also at what an AI answered."""
-    texts = [plan.hook, plan.caption, *plan.shown, *(say.shown for say in plan.says)]
-    return all(night.nameless(text) and slug.calm(text) for text in texts if text.strip())
+def _texts(plan: Plan) -> list[str]:
+    return [plan.hook, plan.caption, *plan.shown, *(say.shown for say in plan.says)]
+
+
+def safe(done: Plan, plan: Plan, night: Night) -> bool:
+    """What the slow part (an AI's answer) added to a plan may be in a video: no known name,
+    nothing about the result or how somebody played. The lab's own last look; when it fails,
+    the plan as it was before is filmed. (What a plan has from the start are the idea's own
+    words and lines from `night`, which are checked there.)"""
+    before = set(_texts(plan))
+    new = [text for text in _texts(done) if text not in before and text.strip()]
+    return all(night.nameless(text) and slug.calm(text) for text in new)
 
 
 def make(idea: Idea, night: Night, pick: int = 0, sound: str = "all", root: Path | None = None,
@@ -158,10 +164,7 @@ def make(idea: Idea, night: Night, pick: int = 0, sound: str = "all", root: Path
         return None
     if plan.finish is not None:
         done = plan.finish()
-        plan = done if safe(done, night) else plan
-    if not safe(plan, night):
-        log.warning("tiktok lab: %s wanted to show something it may not; no video", idea.id)
-        return None
+        plan = done if safe(done, plan, night) else plan
     _voice.stop_when = stop
     try:
         made = takes(plan, sound, speak)

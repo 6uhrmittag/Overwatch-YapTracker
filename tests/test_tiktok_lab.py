@@ -641,20 +641,33 @@ def test_names_that_cannot_be_read_mean_no_line_at_all(rig, monkeypatch):
     assert night.lines() == [] and not night.nameless("hello")
 
 
-def test_a_finished_plan_that_may_not_be_shown_falls_back_and_an_unsafe_plan_makes_nothing(
-    rig, tmp_path
-):
+def test_a_finished_plan_that_may_not_be_shown_falls_back(rig, tmp_path):
     from dataclasses import replace
 
     night = tiktok_rig.evening(rig, 1)
     plan = DEMO.plan(night, 0)
     bad = replace(plan, caption=f"thanks {tiktok_rig.STRANGER}")
-    assert _make.safe(plan, night) and not _make.safe(bad, night)
-    assert not _make.safe(replace(plan, hook="we lost that Overwatch match"), night)
+    assert _make.safe(plan, plan, night) and not _make.safe(bad, plan, night)
+    assert not _make.safe(replace(plan, hook="we lost that Overwatch match"), plan, night)
+    assert _make.safe(replace(plan, caption="the soup was never found"), plan, night)
     falls_back = replace(DEMO, plan=lambda n, p: replace(plan, finish=lambda: bad))
     draft = make(falls_back, night, tmp_path)
     assert draft is not None and tiktok_rig.STRANGER not in draft.caption
-    assert make(replace(DEMO, plan=lambda n, p: bad), night, tmp_path) is None
+
+
+def test_a_diary_page_is_checked_against_the_names_of_that_evening_only(rig):
+    from yaptracker.silly import _files
+
+    night = tiktok_rig.evening(rig, 1)
+    rig.start("Ilios", ago=90000)  # another day: somebody called like an ordinary word
+    rig.say("leaf", "hello", ago=89990)
+    rig.end(ago=89000)
+    texts = ["dear diary. i ate a leaf.", f"dear diary. {tiktok_rig.STRANGER} was loud."]
+    _files.save("slug", {"pages": [{"match": night.matches[0].id, "day": night.day,
+                                    "at": float(n), "text": text, "asked": True}
+                                   for n, text in enumerate(texts)]})  # fmt: skip
+    assert not night.nameless(texts[0]), "against every name ever, her prose never passes"
+    assert [page["text"] for page in night.slug_pages()] == [texts[0]]
 
 
 def test_overwatch_starting_stops_a_video_and_it_waits_for_the_game_to_close(
