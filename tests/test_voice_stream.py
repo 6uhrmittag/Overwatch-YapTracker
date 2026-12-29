@@ -229,3 +229,21 @@ def test_lines_at_two_rates_keep_an_output_each_and_say_when_they_began_and_ende
     assert mm.closes == 2
     silent = SilentOutput(seconds=0.05).play([tone(1.0)], RATE)
     assert silent.started <= silent.ended and silent.whole
+
+
+def test_a_sound_windows_never_finishes_is_given_up_and_the_next_line_plays(monkeypatch):
+    """#1078: the output went away in the middle and Windows never calls the blocks done.
+    The sound thread must not wait for good (PlaySound's player gave up too, #1011)."""
+    from yaptracker.voice import stream
+
+    monkeypatch.setattr(stream, "LATE_S", 0.3)
+    mm = FakeMm()
+    mm._done = lambda header: None  # never done
+    out = WaveOut(mm)
+    began = time.monotonic()
+    with pytest.raises(OSError, match="never finished"):
+        out.play([tone(0.2)], RATE)
+    assert 0.4 <= time.monotonic() - began < 10.0  # its length and LATE_S, not for ever
+    assert mm.closes == 1 and mm.resets >= 1  # let go of: the next line opens it anew
+    del mm._done
+    assert out.play([tone(0.1)], RATE).whole and mm.opens == 2
