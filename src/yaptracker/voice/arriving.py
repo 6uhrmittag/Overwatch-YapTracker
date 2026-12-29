@@ -5,8 +5,7 @@ on a thread of their own, so the answer never waits in the network while the lin
 sounds, and played from memory as far as they are there (voice/stream.py). A line that came
 whole is kept for its model and voice: said again, it costs nothing and is there at once.
 
-In front of the line goes its name ("Noodle says"), made by the PC's voice: a name never leaves
-the PC. It is brought to the line's rate and loudness here.
+A line comes with its name ("Noodle says: nice"), as one sound in one voice (#1077).
 """
 
 import threading
@@ -19,7 +18,6 @@ from yaptracker.voice import cache
 
 KEPT_S = 300.0  # seconds of online sound kept at most: about 14 MB at 24 kHz
 LONGEST_S = 6.0  # a longer line is a sentence of its own: it won't come again (as cache.py)
-GAP_S = 0.12  # between the name and its line (engine.GAP_S)
 KNEE = 0.8  # of full scale: what goes above it is bent, never cut
 LETTER_S = 0.07  # a letter of a line sounds about this long: a guess until the line is all there
 
@@ -35,23 +33,6 @@ def louder(pcm: bytes, gain: float) -> bytes:
         bent = KNEE + (1 - KNEE) * np.tanh((level[over] - KNEE) / (1 - KNEE))
         sound[over] = np.sign(sound[over]) * bent
     return (sound * 32767.0).astype("<i2").tobytes()
-
-
-def at_rate(audio: np.ndarray, rate: int, new: int) -> np.ndarray:
-    """A sound at another rate: the name the PC's voice made (44.1 kHz) for an online line
-    (24 kHz). Through its spectrum, so nothing above the new rate's reach folds back as noise."""
-    if rate == new or not len(audio):
-        return audio.astype(np.float32)
-    size = round(len(audio) * new / rate)
-    spectrum = np.fft.rfft(audio)[: size // 2 + 1]
-    return (np.fft.irfft(spectrum, size) * (size / len(audio))).astype(np.float32)
-
-
-def name_pcm(name: np.ndarray, rate: int, new: int, loudness: float) -> bytes:
-    """A name as engine.spoken gives it (its loudest sample at 1), ready to go in front of an
-    online line: at the line's rate, `loudness` of full scale, the gap behind it."""
-    sound = np.clip(at_rate(name, rate, new) * loudness, -1.0, 1.0)
-    return (sound * 32767.0).astype("<i2").tobytes() + bytes(2 * int(GAP_S * new))
 
 
 def key_of(model: str, voice: str, text: str, speed: float) -> tuple:
@@ -191,16 +172,14 @@ def kept(rate: int, pcm: bytes) -> Arriving:
 
 
 class Line:
-    """What the sound thread plays for an online line: its name first (made on the PC), then
-    the line as it arrives, as loud as the volume says."""
+    """What the sound thread plays for an online line: the sound as it arrives, as loud as
+    the volume says."""
 
-    def __init__(self, arriving: Arriving, head: bytes, gain: float, letters: int) -> None:
+    def __init__(self, arriving: Arriving, gain: float, letters: int) -> None:
         self.arriving, self.rate = arriving, arriving.rate
-        self._head, self._gain, self._letters = head, gain, letters
+        self._gain, self._letters = gain, letters
 
     def chunks(self) -> Iterator[bytes]:
-        if self._head:
-            yield self._head
         for piece in self.arriving:
             yield louder(piece, self._gain)
 
@@ -208,9 +187,7 @@ class Line:
         """How long it will sound: known once it is all there, a guess from its letters
         before."""
         line = self.arriving.seconds()
-        return len(self._head) / 2 / self.rate + (
-            line if line is not None else self._letters * LETTER_S
-        )
+        return line if line is not None else self._letters * LETTER_S
 
     def close(self) -> None:
         self.arriving.close()
