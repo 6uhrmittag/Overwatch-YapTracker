@@ -26,6 +26,7 @@ class Info:
     fps: float
     seconds: float
     audio: bool
+    audio_seconds: float = 0.0  # how long the sound track is; 0 without one
 
     @property
     def faststart(self) -> bool:
@@ -72,13 +73,14 @@ def _info(data: bytes) -> Info:
         raise ValueError("not an MP4: no index or no pictures")
     _, _, body, stop = next(b for b in top if b[0] == b"moov")
     codec, profile, width, height, frames, fps, seconds, audio = "", "", 0, 0, 0, 0.0, 0.0, False
-    scale, video = 0, False
+    scale, video, sound, heard = 0, False, False, 0.0
     for kind, _, at, _end in _walk(data, body, stop):
         if kind == b"mdhd":  # the track's clock: ticks a second
             scale = struct.unpack_from(">I", data, at + (20 if data[at] == 1 else 12))[0]
         elif kind == b"hdlr":
             video = data[at + 8 : at + 12] == b"vide"
-            audio = audio or data[at + 8 : at + 12] == b"soun"
+            sound = data[at + 8 : at + 12] == b"soun"
+            audio = audio or sound
         elif kind == b"stsd" and video:
             entry = at + 8  # one sample entry: size, type, 78 bytes of picture facts, then boxes
             codec = data[entry + 4 : entry + 8].decode("latin-1")
@@ -94,7 +96,15 @@ def _info(data: bytes) -> Info:
             ticks = sum(count * each for count, each in runs)
             seconds = ticks / scale if scale else 0.0
             fps = frames / seconds if seconds else 0.0
-    return Info(order, codec, profile, width, height, frames, fps, seconds, audio)
+        elif kind == b"stts" and sound and scale:
+            heard = (
+                sum(
+                    _u32(data, at + 8 + 8 * i) * _u32(data, at + 12 + 8 * i)
+                    for i in range(_u32(data, at + 4))
+                )
+                / scale
+            )
+    return Info(order, codec, profile, width, height, frames, fps, seconds, audio, heard)
 
 
 def _u32(data: bytes | bytearray, at: int) -> int:

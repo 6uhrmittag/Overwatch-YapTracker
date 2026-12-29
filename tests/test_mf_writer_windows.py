@@ -52,3 +52,57 @@ def test_a_wrong_sized_frame_is_refused(tmp_path):
         pytest.skip(f"no H.264 encoder on this machine: {error}")
     with video, pytest.raises(ValueError, match="bytes"):
         video.write(b"too short")
+
+
+def test_a_clip_with_sound_has_both_tracks_equally_long(tmp_path):
+    """Sound next to the pictures (#1064): AAC, interleaved, and the index move keeps it."""
+    import math
+    import struct
+    import threading
+
+    from yaptracker import mp4
+    from yaptracker.clip_video import BITRATE, VideoUnavailable, windows_writer, write_mp4
+
+    try:
+        windows_writer(tmp_path / "probe.mp4", W, H, 30, BITRATE, sound=True).close()
+    except VideoUnavailable as error:
+        pytest.skip(f"no H.264 or AAC encoder on this machine: {error}")
+    path, frames = tmp_path / "video.mp4", 75
+    tone = b"".join(
+        struct.pack("<hh", value, value)
+        for value in (int(9000 * math.sin(2 * math.pi * 440 * n / 44_100))
+                      for n in range(44_100 * frames // 30))
+    )  # fmt: skip
+    picture = frame((0, 0, 255), (255, 0, 0))
+    done: list = []
+
+    def work() -> None:  # in a thread: an encoder that waits for the other stream fails, not hangs
+        try:
+            done.append(write_mp4(path, (picture for _ in range(frames)), W, H, count=frames,
+                                  sound=tone))  # fmt: skip
+        except BaseException as error:
+            done.append(error)
+
+    worker = threading.Thread(target=work, daemon=True)
+    worker.start()
+    worker.join(120)
+    assert done, "the encoder never finished"
+    was = done[0]
+    assert isinstance(was, mp4.Info), was
+    assert was.audio and was.codec == "avc1" and was.frames == frames
+    assert was.seconds == pytest.approx(2.5, abs=0.05)
+    assert abs(was.audio_seconds - was.seconds) < 0.1
+    assert was.faststart and path.stat().st_size < 3 * 1024 * 1024
+    silent = write_mp4(tmp_path / "silent.mp4", (picture for _ in range(15)), W, H, count=15)
+    assert not silent.audio and silent.audio_seconds == 0
+
+
+def test_sound_for_a_video_opened_without_it_is_refused(tmp_path):
+    from yaptracker.mf_writer import EncoderError, MfWriter
+
+    try:
+        video = MfWriter(tmp_path / "video.mp4", W, H)
+    except EncoderError as error:
+        pytest.skip(f"no H.264 encoder on this machine: {error}")
+    with video, pytest.raises(ValueError, match="without sound"):
+        video.sound(bytes(4))
