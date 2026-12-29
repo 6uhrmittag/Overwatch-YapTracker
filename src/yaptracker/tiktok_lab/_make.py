@@ -17,9 +17,11 @@ from PIL import Image, ImageDraw, ImageStat
 from yaptracker import clip_kit, config, paths, tiktok
 from yaptracker.clip import HEIGHT, SAFE, WIDTH, Frames
 from yaptracker.clip_video import Opener, VideoUnavailable, windows_writer, write_mp4
+from yaptracker.silly import slug
 from yaptracker.snaps import _font
 from yaptracker.tiktok_lab import Idea, Plan, Take, _voice, _words
 from yaptracker.tiktok_lab._night import Night
+from yaptracker.tiktok_lab._voice import Stopped
 
 log = logging.getLogger(__name__)
 __all__ = ["VideoUnavailable"]
@@ -86,8 +88,9 @@ class Footed(Frames):
     (the voice model's license asks for generated content to be marked), also when the
     YapTracker line is off."""
 
-    def __init__(self, inner: Frames, voiced: bool, credit: bool = True) -> None:
-        self._inner, self.frames = inner, inner.frames
+    def __init__(self, inner: Frames, voiced: bool, credit: bool = True,
+                 stop: Callable[[], bool] | None = None) -> None:  # fmt: skip
+        self._inner, self.frames, self._stop = inner, inner.frames, stop
         self.words = " \u00b7 ".join(part for part, on in ((AI_VOICE, voiced), (CREDIT, credit))
                                       if on)  # fmt: skip
 
@@ -108,6 +111,8 @@ class Footed(Frames):
         return (left, _FOOT_Y, left + mask.width, _FOOT_Y + mask.height)
 
     def image(self, frame: int) -> Image.Image:
+        if self._stop is not None and frame % 30 == 0 and self._stop():
+            raise Stopped("Overwatch started: the video waits")  # asked once a second of film
         picture = self._inner.image(frame).convert("RGB")
         if not self.words:
             return picture
@@ -132,21 +137,42 @@ def _folder(root: Path, idea: str, now: float) -> Path:
     return folder
 
 
+def safe(plan: Plan, night: Night) -> bool:
+    """Everything this plan shows and says may be in a video: no known name, nothing about
+    the result or how somebody played. Ideas get only safe lines from `night`; this is the
+    lab's own last look, also at what an AI answered."""
+    texts = [plan.hook, plan.caption, *plan.shown, *(say.shown for say in plan.says)]
+    return all(night.nameless(text) and slug.calm(text) for text in texts if text.strip())
+
+
 def make(idea: Idea, night: Night, pick: int = 0, sound: str = "all", root: Path | None = None,
          speak: Speak = _voice.make, opener: Opener = windows_writer,
-         now: float | None = None) -> Draft | None:  # fmt: skip
+         now: float | None = None,
+         stop: Callable[[], bool] | None = None) -> Draft | None:  # fmt: skip
     """A draft of this idea for this evening, or None when it has nothing tonight. Raises
-    what the idea or the encoder raises; nothing half-made stays behind."""
+    what the idea or the encoder raises; nothing half-made stays behind. `stop`: asked again
+    and again while the voice works and the pictures are drawn; True (Overwatch started) ends
+    the job with `Stopped`."""
     plan = idea.plan(night, pick)
     if plan is None:
         return None
     if plan.finish is not None:
-        plan = plan.finish()
-    made = takes(plan, sound, speak)
+        done = plan.finish()
+        plan = done if safe(done, night) else plan
+    if not safe(plan, night):
+        log.warning("tiktok lab: %s wanted to show something it may not; no video", idea.id)
+        return None
+    _voice.stop_when = stop
+    try:
+        made = takes(plan, sound, speak)
+    finally:
+        _voice.stop_when = None
+    if stop is not None and stop():
+        raise Stopped("Overwatch started: the video waits")
     film = plan.film(made)
     voiced = sound != "none" and any(take.sound is not None for take in made)
     credit = config.clip_choices().get("wordmark", True) is not False
-    frames = Footed(film.frames, voiced, credit)
+    frames = Footed(film.frames, voiced, credit, stop)
     track = None
     if sound != "none" and film.mix is not None:
         track = film.mix.pcm(("voice",) if sound == "voice" else None)

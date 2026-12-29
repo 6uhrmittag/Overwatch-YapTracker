@@ -51,6 +51,7 @@ class Worker:
         self._thread: threading.Thread | None = None
         self._wake = threading.Event()
         self._played, self._closed_at = False, None  # Overwatch was open; since when it isn't
+        self._day: str | None = None  # the day Overwatch was last seen running on
         self.notes: dict[str, str] = {}  # idea -> what to say about its last job
         self.unseen = 0  # drafts made since the tab was last open
         self.done = 0  # up with every finished job: an open tab draws again
@@ -74,22 +75,21 @@ class Worker:
         self.unseen = 0
 
     def _needed(self) -> bool:
-        with self._lock:
-            if self._queue:
-                return True
-        return _state.evening() and bool(_state.on())
+        """Call with the lock held: a queued job, or an evening to wait for."""
+        return bool(self._queue) or (_state.evening() and bool(_state.active()))
 
     def sync(self) -> None:
-        """Start the thread when there is work or an evening to wait for. It ends by itself."""
+        """Start the thread when there is work or an evening to wait for. It ends by itself,
+        and says so under the lock (`_thread = None`), so a job queued in that moment always
+        finds a thread or starts one."""
         with self._lock:
-            alive = self._thread is not None and self._thread.is_alive()
-        if alive:
-            self._wake.set()
-        elif self._needed():
-            thread = threading.Thread(target=self._loop, name="tiktok lab", daemon=True)
-            with self._lock:
-                self._thread = thread
-            thread.start()
+            if self._thread is not None and self._thread.is_alive():
+                self._wake.set()
+                return
+            if not self._needed():
+                return
+            self._thread = threading.Thread(target=self._loop, name="tiktok lab", daemon=True)
+            self._thread.start()
 
     def stop(self) -> None:
         with self._lock:
@@ -101,7 +101,13 @@ class Worker:
 
     def _loop(self) -> None:
         me = threading.current_thread()
-        while self._thread is me and self._needed():
+        while True:
+            with self._lock:
+                if self._thread is not me:
+                    return
+                if not self._needed():
+                    self._thread = None
+                    return
             try:
                 self.step()
             except Exception:
@@ -113,6 +119,7 @@ class Worker:
         """One look: make a queued video, or the evening's draft when its time has come."""
         if self._runs():
             self._played, self._closed_at = True, None
+            self._day = today(self._clock())  # the evening that is being played
             return
         with self._lock:
             self._now = self._queue.pop(0) if self._queue else None
@@ -138,7 +145,13 @@ class Worker:
         if idea is None or idea.id not in _state.on():
             return None
         try:
-            draft = self._make(idea, Night(job.day), job.pick, job.sound)
+            draft = self._make(idea, Night(job.day), job.pick, job.sound, stop=self._runs)
+        except _make.Stopped:  # Overwatch started: again when it is closed
+            with self._lock:
+                if not any(queued.idea == job.idea for queued in self._queue):
+                    self._queue.insert(0, job)
+            self.notes[idea.id] = AFTER_GAME
+            return None
         except _make.VideoUnavailable as error:  # the encoder, not the idea
             log.warning("tiktok lab: %s: %s", idea.id, error)
             self.notes[idea.id] = str(error)
@@ -158,7 +171,7 @@ class Worker:
     def evening_draft(self) -> _make.Draft | None:
         """One draft with the idea that has the best material tonight; last time's idea only
         when no other has any."""
-        night = Night(today(self._clock()))
+        night = Night(self._day or today(self._clock()))  # the evening played, not "now"
         if not night.matches:
             return None
         last, scored = _state.last_idea(), []
