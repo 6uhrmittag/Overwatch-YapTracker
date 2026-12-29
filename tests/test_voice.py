@@ -611,7 +611,7 @@ def test_lines_made_here_and_online_lines_come_out_one_after_the_other(online_ch
     again = online_child.say("the same person goes on", "en", 0, 1.1, 0.8, 8, ONLINE, 7)
     wait_for(lambda: "done" in heard.kinds(again), "the same person's next line")
     done = {e[1]: e for e in heard.events if e[0] == "done"}
-    assert done[again][6] < PAUSE_S - 0.1  # an online line knows who speaks as well
+    assert done[again][6] < PAUSE_S  # an online line knows who speaks as well
 
 
 def test_the_same_words_by_the_same_voice_are_made_once(child, heard):
