@@ -751,3 +751,43 @@ def test_the_evenings_draft_is_for_the_day_that_was_played(rig, monkeypatch):
     clock["now"] += 20 * 3600  # the PC slept: the five minutes end on another day
     worker.step()
     assert days_made == [night.day]
+
+
+def test_the_names_of_an_evening_are_more_than_who_typed(rig):
+    import sqlite3
+
+    from yaptracker import paths
+    from yaptracker.silly import _files
+    from yaptracker.tiktok_lab._night import Night
+
+    night = tiktok_rig.evening(rig, 1)
+    match = night.matches[0].id
+    conn = sqlite3.connect(paths.db_file())
+    conn.execute("INSERT INTO chat_messages (match_id, ts, channel, speaker_raw, text) VALUES "
+                 "(?, ?, 'system', 'Quillfeather', 'You endorsed Quillfeather!')",
+                 (match, night.matches[0].started_at + 5))  # fmt: skip
+    conn.execute(
+        "INSERT INTO chat_messages (match_id, ts, channel, speaker_raw, text) VALUES "
+        "(?, ?, 'match', 'You', 'hello')",
+        (match, night.matches[0].started_at + 6),
+    )
+    conn.execute(
+        "INSERT INTO players (display_name, verdict, notes, first_seen, last_seen) "
+        "VALUES ('Marmotte', 'fun', '', 1, 1)"
+    )
+    conn.commit()
+    conn.close()
+    night = Night(night.day)
+    assert not night.names_nobody_here("i do not know a quillfeather.")  # only the game named her
+    assert not night.names_nobody_here("marmotte was here once.")  # met before, has a sticker
+    assert night.names_nobody_here("thank you, said the leaf.")  # "You" is nobody
+    pages = [
+        ("dear diary. i ate a leaf.", match),
+        ("dear diary. we lost the leaf.", match),
+        ("dear diary. a leaf from another match.", match + 999),
+    ]
+    book = [{"match": m, "day": night.day, "at": float(n), "text": text, "asked": True}
+            for n, (text, m) in enumerate(pages)]  # fmt: skip
+    _files.save("slug", {"pages": book})
+    assert [page["text"] for page in night.slug_pages()] == [pages[0][0]]
+    assert not Night("1999-01-01").names_nobody_here("a leaf")  # no match read: can't check
