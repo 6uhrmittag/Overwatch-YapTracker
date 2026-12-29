@@ -9,6 +9,8 @@ from yaptracker.silly import _files
 from yaptracker.tiktok_lab import SLUG, _make, _state, slug
 from yaptracker.tiktok_lab._night import Night
 
+pytestmark = pytest.mark.usefixtures("midday")
+
 
 def texts(plan) -> list[str]:
     return [say.shown for say in plan.says]
