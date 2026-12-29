@@ -83,3 +83,23 @@ def test_a_voice_made_at_another_rate_keeps_its_length():
     assert (
         vs.at_rate(one_second, vs.RATE) is not None and len(vs.at_rate(one_second[:0], 24_000)) == 0
     )
+
+
+@pytest.mark.parametrize("seconds", [0.01, 0.05, 0.1, 0.17, 0.2])
+def test_a_very_short_track_with_a_voice_is_mixed_too(seconds):
+    mix = vs.Mix(seconds).add(0, voice(seconds), kind="voice").add(0, vs.pop(), kind="music")
+    assert len(mix.pcm()) == round(seconds * vs.RATE) * 4
+
+
+@pytest.mark.parametrize("frames", [123, 245, 246, 247, 490, 600])
+def test_the_track_and_the_mouth_are_as_long_as_the_pictures(frames):
+    mix = vs.Mix(frames / 30)
+    assert len(mix.loudness(30)) == frames and len(mix.pcm()) == frames * 1470 * 4
+
+
+def test_a_sound_that_starts_before_the_video_is_cut_at_its_start():
+    ramp = np.linspace(0.1, 0.5, vs.RATE)  # one second, getting louder
+    track = vs.Mix(2.0).add(-0.5, ramp).mixed()
+    half = vs.RATE // 2
+    assert track[0] == pytest.approx(np.tanh(ramp[half] * 1.1), abs=1e-3), "its second half first"
+    assert np.abs(track[half + 10 : half + 2000]).max() == 0, "and nothing after it"

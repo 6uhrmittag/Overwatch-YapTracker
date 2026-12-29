@@ -37,7 +37,7 @@ NO_VOICE = (
     "music and text only."
 )
 NO_KEY = "No OpenRouter key yet, so it uses its house version."
-AI_LABEL = "TikTok asks for its AI label when a voice sounds real: switch it on when posting."
+AI_LABEL = "TikTok asks for its AI label when a voice sounds real. Switch it on when posting."
 EMPTY = "Nothing here yet. Preview makes a draft from the evening you picked."
 MORE_DAYS = 7  # evenings to pick besides tonight
 _served = [False]
@@ -45,7 +45,7 @@ _served = [False]
 
 def shown() -> bool:
     """The tab is in the menu: an idea is on."""
-    return bool(_state.on())
+    return bool(_state.active())
 
 
 def unseen() -> int:
@@ -123,7 +123,8 @@ def page() -> None:
     worker.seen()
     tonight = today(time.time())
     older = [day for day in evenings(MORE_DAYS + 1) if day != tonight][:MORE_DAYS]
-    state = {"day": tonight, "seen": (worker.done, _state.version()), "picks": {}}
+    state = {"day": tonight, "seen": (worker.done, _state.version()), "picks": {},
+             "drawn": {}, "notes": {}, "shelf": None}  # fmt: skip
     with ui.element("div").classes("yt-view yt-tiktok").mark("tiktok-page"):
         with ui.element("div").classes("yt-header"):
             ui.label("TikTok").classes("yt-h1")
@@ -139,6 +140,7 @@ def page() -> None:
                 pass
         cards = ui.element("div").classes("yt-tiktok-cards")
         shelf = ui.element("div")
+        state["dialogs"] = ui.element("div")  # never cleared: an open dialog survives a redraw
 
     def seg(row: ui.element, items: dict[str, str], chosen: str, pick: Callable[[str], None],
             marker: str) -> None:  # fmt: skip
@@ -167,17 +169,35 @@ def page() -> None:
         seg(day_row, names, state["day"], pick_day, "tiktok-day")
         seg(sound_row, _state.SOUNDS, _state.sound(), pick_sound, "tiktok-sound")
         made = _make.drafts()
-        cards.clear()
-        with cards:
-            for idea in _state.active():
-                newest = next((d for d in made if d.idea == idea.id and d.day == state["day"]),
-                              None)  # fmt: skip
-                _card(idea, newest, state, draw)
-        shelf.clear()
-        with shelf:
-            _shelf(made, draw)
+        active = _state.active()
+        drawn: dict = state["drawn"]
+        if list(drawn) != [idea.id for idea in active]:
+            cards.clear()
+            drawn.clear()
+            with cards:
+                for idea in active:
+                    drawn[idea.id] = [None, ui.element("div")]
+        for idea in active:  # only a card whose draft changed is built again: a video that
+            newest = next((d for d in made if d.idea == idea.id and d.day == state["day"]),
+                          None)  # fmt: skip
+            sign = (state["day"], newest.folder if newest else "")  # plays in another goes on
+            if drawn[idea.id][0] != sign:
+                drawn[idea.id][0] = sign
+                drawn[idea.id][1].clear()
+                with drawn[idea.id][1]:
+                    _card(idea, newest, state)
+        kept = [draft.folder for draft in made]
+        if state["shelf"] != kept:
+            state["shelf"] = kept
+            shelf.clear()
+            with shelf:
+                _shelf(made, state)
 
     def tick() -> None:
+        for idea, label in state["notes"].items():
+            said = worker.notes.get(idea)
+            if said is not None and label.text != said and not label.is_deleted:
+                label.set_text(said)
         if state["seen"] != (worker.done, _state.version()):
             worker.seen()
             draw()
@@ -186,7 +206,7 @@ def page() -> None:
     ui.timer(1.0, tick)
 
 
-def _card(idea: Idea, draft: _make.Draft | None, state: dict, draw: Callable[[], None]) -> None:
+def _card(idea: Idea, draft: _make.Draft | None, state: dict) -> None:
     def ask(step: int) -> None:
         picks = state["picks"]
         key = (idea.id, state["day"])
@@ -201,11 +221,12 @@ def _card(idea: Idea, draft: _make.Draft | None, state: dict, draw: Callable[[],
                 _player(draft)
             said = worker.notes.get(idea.id, "") or ("" if draft else EMPTY)
             note = ui.label(said).classes("yt-hint").mark(f"tiktok-note-{idea.id}")
+            state["notes"][idea.id] = note
             with ui.element("div").classes("yt-tiktok-actions"):
                 if draft is None:
                     button("Preview", lambda: ask(0), "primary").mark(f"tiktok-preview-{idea.id}")
                 else:
-                    button("Make the video", lambda: _post(draft), "primary").mark(
+                    button("Make the video", lambda: _post(draft, state), "primary").mark(
                         f"tiktok-make-{idea.id}"
                     )
                     button("Another one", lambda: ask(1)).mark(f"tiktok-another-{idea.id}")
@@ -227,7 +248,7 @@ def _player(draft: _make.Draft) -> None:
     ).mark(f"tiktok-video-{draft.idea}")
 
 
-def _shelf(made: list[_make.Draft], draw: Callable[[], None]) -> None:
+def _shelf(made: list[_make.Draft], state: dict) -> None:
     """Every kept draft, newest first: the evening's own draft waits here too."""
     if not made:
         return
@@ -244,12 +265,16 @@ def _shelf(made: list[_make.Draft], draw: Callable[[], None]) -> None:
                         f"{days.title(draft.day, '%a, %b %d')} \u00b7 {round(draft.seconds)} s"
                     ).classes("yt-meta")
                     ui.element("div").classes("yt-grow")
-                    button("Play", lambda d=draft: _play(d), "quiet")
-                    button("Make the video", lambda d=draft: _post(d), "quiet")
+                    button("Play", lambda d=draft: _play(d, state), "quiet")
+                    button("Make the video", lambda d=draft: _post(d, state), "quiet")
 
 
-def _play(draft: _make.Draft) -> None:
-    with ui.dialog() as dialog, ui.element("section").classes("yt-card yt-tiktok-dialog"):
+def _play(draft: _make.Draft, state: dict) -> None:
+    with (
+        state["dialogs"],
+        ui.dialog() as dialog,
+        ui.element("section").classes("yt-card yt-tiktok-dialog"),
+    ):
         with ui.element("div").classes("yt-card-body"):
             _player(draft)
             button("Close", dialog.close, "quiet")
@@ -257,14 +282,18 @@ def _play(draft: _make.Draft) -> None:
     dialog.open()
 
 
-async def _post(draft: _make.Draft) -> None:
+async def _post(draft: _make.Draft, state: dict) -> None:
     """The draft into the Videos folder, then the done screen every clip has."""
     try:
         kit = await run.io_bound(_make.post, draft)
     except OSError as error:
         ui.notify(f"The video couldn't be copied to your Videos folder: {error}.")
         return
-    with ui.dialog() as dialog, ui.element("section").classes("yt-card yt-tiktok-dialog"):
+    with (
+        state["dialogs"],
+        ui.dialog() as dialog,
+        ui.element("section").classes("yt-card yt-tiktok-dialog"),
+    ):
         with ui.element("div").classes("yt-card-body").mark("tiktok-done"):
             done_screen(kit)
             if draft.voiced:
