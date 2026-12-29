@@ -7,6 +7,7 @@ rows. Names never come out: a line is by "me", "my duo" or "somebody". Results d
 """
 
 import contextlib
+import logging
 import sqlite3
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -19,6 +20,7 @@ from yaptracker.identity import Identity
 from yaptracker.silly import _files, slug
 from yaptracker.silly._ai import OwnLine, lab_ai
 
+log = logging.getLogger(__name__)
 ME, DUO, SOMEBODY = "me", "my duo", "somebody"
 _PLAYED = ("(m.outcome IS NOT NULL OR EXISTS "
            "(SELECT 1 FROM live_messages l WHERE l.match_id = m.id))")  # fmt: skip
@@ -88,16 +90,20 @@ class Night:
     @cached_property
     def _keys(self) -> set[str]:
         """Every name anybody has here, the user's and their crew's too."""
-        try:
-            with contextlib.closing(yapped.open_read_only(self._db)) as conn:
-                names = yapped.names(conn)
-        except sqlite3.OperationalError:
-            names = set()
+        with contextlib.closing(yapped.open_read_only(self._db)) as conn:
+            names = yapped.names(conn)
         names |= {*self._identity.me, *self._identity.crew}
         return {yapped.name_key(name) for name in names} - {""}
 
     def nameless(self, text: str) -> bool:
-        return yapped_ai.names_nobody(text, self._keys)
+        """No known name in it. The names can't be read (a locked database): nothing is
+        nameless, so nothing is shown; never the other way round."""
+        try:
+            keys = self._keys
+        except sqlite3.Error:
+            log.warning("tiktok lab: the names can't be read, so no line is used")
+            return False
+        return yapped_ai.names_nobody(text, keys)
 
     @cached_property
     def _all(self) -> list[Line]:
@@ -161,8 +167,9 @@ class Night:
         """The pages the slug wrote on this evening (Silly Lab, #912), oldest first, each with
         its number in her whole diary ("page")."""
         book = slug.diary(_files.load("slug").get("pages"))
-        return [{**page, "page": number} for number, page in enumerate(book, 1)
+        mine = [{**page, "page": number} for number, page in enumerate(book, 1)
                 if page.get("day") == self.day]  # fmt: skip
+        return [page for page in mine if self.nameless(str(page.get("text") or ""))]
 
 
 def evenings(limit: int = 30, db: Path | None = None) -> list[str]:

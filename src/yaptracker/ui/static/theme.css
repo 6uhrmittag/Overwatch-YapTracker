@@ -117,7 +117,7 @@ html, body { background: var(--yt-night); }
   .yt-tiktok-choice { display: flex; align-items: center; gap: 12px; }
   .yt-tiktok-choice .yt-seg-item { white-space: nowrap; }
   .yt-tiktok-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 16px; align-items: start; }
-  .yt-tiktok-video { display: block; width: 100%; max-width: 300px; aspect-ratio: 9 / 16; margin: 0 auto 10px; border-radius: var(--yt-radius-tile); background: #000; }
+  .yt-tiktok-video { display: block; width: 100%; max-width: 300px; aspect-ratio: 9 / 16; margin: 0 auto 10px; border-radius: var(--yt-radius-tile); background: var(--yt-panel-inset); }
   .yt-tiktok-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 10px; }
   .yt-tiktok-more { margin-top: 12px; }
   .yt-tiktok-more summary { cursor: pointer; font-weight: 800; color: var(--yt-muted); }

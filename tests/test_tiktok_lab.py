@@ -36,6 +36,8 @@ ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT / "src" / "yaptracker" / "tiktok_lab"
 TASK = "Say one dry sentence about the talk."
 
+pytestmark = pytest.mark.usefixtures("midday")
+
 
 class Plain(Frames):
     """A second of one colour: enough of a video for the lab's own tests."""
@@ -284,9 +286,9 @@ def test_with_the_yaptracker_line_off_ai_voice_still_shows(rig, tmp_path, monkey
     asked = []
     real = _make.Footed
 
-    def footed(inner, voiced, credit=True):
+    def footed(inner, voiced, credit=True, stop=None):
         asked.append((voiced, credit))
-        return real(inner, voiced, credit)
+        return real(inner, voiced, credit, stop)
 
     monkeypatch.setattr(_make, "Footed", footed)
     make(DEMO, tiktok_rig.evening(rig), tmp_path)
@@ -394,9 +396,9 @@ def test_every_idea_draws_its_hook_on_the_first_frame_inside_the_safe_zone(idea,
 
 
 def worker_for(tmp_path, runs, clock=time.time):
-    def made(idea, night, pick, sound):
+    def made(idea, night, pick, sound, stop=None):
         return _make.make(idea, night, pick, sound, root=tmp_path / "drafts",
-                          speak=tiktok_rig.speak, opener=tiktok_rig.Encoder)  # fmt: skip
+                          speak=tiktok_rig.speak, opener=tiktok_rig.Encoder, stop=stop)  # fmt: skip
 
     return _worker.Worker(runs=runs, clock=clock, make=made, tick_s=0.01)
 
@@ -412,10 +414,11 @@ def test_all_off_means_no_thread_and_nothing_to_wait_for(rig, monkeypatch, tmp_p
     _state.switch("demo", True)
     worker.sync()
     assert worker._thread is not None and worker._thread.is_alive()
+    thread = worker._thread
     _state.all_off()
     worker._wake.set()
-    worker._thread.join(5)
-    assert not worker._thread.is_alive() and not _state.evening()
+    thread.join(5)
+    assert not thread.is_alive() and worker._thread is None and not _state.evening()
 
 
 def test_a_click_during_a_game_waits_and_is_made_after_it(rig, monkeypatch, tmp_path):
@@ -619,3 +622,114 @@ def test_the_hints_are_plain(monkeypatch):
         assert problems(text) == [], text
     assert json.dumps(config.tiktok_lab()) == "{}"
     assert DUO and ME
+
+
+# --- what the review found (#1067) --------------------------------------------------------
+
+
+def test_names_that_cannot_be_read_mean_no_line_at_all(rig, monkeypatch):
+    import sqlite3
+
+    from yaptracker import yapped
+
+    night = tiktok_rig.evening(rig, 1)
+
+    def locked(conn):
+        raise sqlite3.OperationalError("database is locked")
+
+    monkeypatch.setattr(yapped, "names", locked)
+    assert night.lines() == [] and not night.nameless("hello")
+
+
+def test_a_finished_plan_that_may_not_be_shown_falls_back_and_an_unsafe_plan_makes_nothing(
+    rig, tmp_path
+):
+    from dataclasses import replace
+
+    night = tiktok_rig.evening(rig, 1)
+    plan = DEMO.plan(night, 0)
+    bad = replace(plan, caption=f"thanks {tiktok_rig.STRANGER}")
+    assert _make.safe(plan, night) and not _make.safe(bad, night)
+    assert not _make.safe(replace(plan, hook="we lost that Overwatch match"), night)
+    falls_back = replace(DEMO, plan=lambda n, p: replace(plan, finish=lambda: bad))
+    draft = make(falls_back, night, tmp_path)
+    assert draft is not None and tiktok_rig.STRANGER not in draft.caption
+    assert make(replace(DEMO, plan=lambda n, p: bad), night, tmp_path) is None
+
+
+def test_overwatch_starting_stops_a_video_and_it_waits_for_the_game_to_close(
+    rig, tmp_path, monkeypatch
+):
+    night = tiktok_rig.evening(rig, 1)
+    asked = []
+
+    def stop():
+        asked.append(1)
+        return len(asked) > 3
+
+    with pytest.raises(_make.Stopped):
+        make(DEMO, night, tmp_path, stop=stop)
+    assert not list((tmp_path / "drafts").glob("*/video.mp4")), "nothing half-made stays"
+
+    running = {"on": False}
+
+    def stopped(idea, night, pick, sound, stop=None):
+        running["on"] = True
+        raise _make.Stopped("Overwatch started")
+
+    install(monkeypatch, DEMO)
+    _state.switch(DEMO.id, True)
+    worker = _worker.Worker(runs=lambda: running["on"], make=stopped)
+    worker._queue.append(_worker.Job(DEMO.id, night.day, 0, "all"))
+    worker.step()
+    assert worker.notes[DEMO.id] == _worker.AFTER_GAME and worker.busy(DEMO.id), (
+        "it is queued again"
+    )
+
+
+def test_a_thread_that_ended_never_leaves_a_job_waiting(rig, monkeypatch):
+    install(monkeypatch, DEMO)
+    _state.switch(DEMO.id, True)
+    made = []
+    worker = _worker.Worker(
+        runs=lambda: False, make=lambda *a, **k: made.append(a) or None, tick_s=0.01
+    )
+    for pick in range(5):
+        worker.ask(DEMO.id, "2001-01-01", pick, "all")
+        deadline = time.monotonic() + 10
+        while len(made) <= pick and time.monotonic() < deadline:
+            time.sleep(0.01)
+        assert len(made) == pick + 1
+        deadline = time.monotonic() + 10
+        while worker._thread is not None and time.monotonic() < deadline:
+            time.sleep(0.01)
+        assert worker._thread is None, "it ends by itself, and says so"
+    worker.stop()
+
+
+def test_an_idea_that_no_longer_exists_keeps_no_tab_and_no_thread(rig):
+    from yaptracker import config
+
+    config.save_tiktok_lab({"on": ["gone"], "evening": True})
+    assert not tiktok_ui.shown()
+    worker = _worker.Worker(runs=lambda: False)
+    worker.sync()
+    assert worker._thread is None
+
+
+def test_the_evenings_draft_is_for_the_day_that_was_played(rig, monkeypatch):
+    night = tiktok_rig.evening(rig, 2)
+    clock = {"now": time.time(), "runs": True}
+    days_made = []
+    worker = _worker.Worker(runs=lambda: clock["runs"], clock=lambda: clock["now"],
+                    make=lambda idea, night, *a, **k: days_made.append(night.day))  # fmt: skip
+    monkeypatch.setattr(_state, "active", lambda: [DEMO])
+    monkeypatch.setattr(_state, "by_id", lambda idea: DEMO)
+    monkeypatch.setattr(_state, "on", lambda: [DEMO.id])
+    monkeypatch.setattr(_state, "evening", lambda: True)
+    worker.step()
+    clock["runs"] = False
+    worker.step()
+    clock["now"] += 20 * 3600  # the PC slept: the five minutes end on another day
+    worker.step()
+    assert days_made == [night.day]
