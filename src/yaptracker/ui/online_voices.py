@@ -19,7 +19,10 @@ SENT_HINT = (
 )
 PRICE_HINT = "About 5 cents per 100 lines. It counts into the AI's monthly limit."
 NO_KEY = "Online needs an OpenRouter key. Put it in under Translate chat, AI."
-VOICES_HINT = "Every yapper gets one of the ticked online voices for a match."
+VOICES_HINT = (
+    "Every yapper gets one of the ticked online voices for a match. A hero changes nothing. "
+    "A voice from their profile stays one on this PC."
+)
 LAST_ONE = "One online voice has to stay ticked."
 AT_LIMIT = "This month's limit is reached. The PC's voice speaks."
 NOT_NOW = "Read chat aloud has to be on first. It needs its voice and a key."

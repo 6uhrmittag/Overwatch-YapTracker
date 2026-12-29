@@ -1,6 +1,10 @@
 """Settings -> Read chat aloud (#982): off by default. The voice is a download the user starts
 (its size and source are on the button's line), it runs on this PC in its own process, and it
 can be deleted again. Ten voices, each to try and to tick: only ticked ones are given to players.
+
+Only the voices in use are shown (#1079): with online voices on and a key set, the PC's voices,
+the characters and "Voice fits the hero" are hidden. What was ticked stays, and deals the
+backup voice.
 """
 
 from nicegui import ui
@@ -88,17 +92,21 @@ def read_aloud_card() -> None:  # noqa: C901 - a card builder: its handlers need
             ui.label(ABOUT).classes("yt-hint")
             private = ui.label().classes("yt-hint").mark("voice-private")
             # where the voices come from (#1032): this PC, or OpenRouter with the user's key
-            online_refresh = online_voices(lambda: saved(), lambda: show_private())
-            ui.label("Voices on this PC").classes("yt-setting-name")
-            ui.label(
-                "Every yapper gets one of the ticked voices and keeps it. Voice 1 to 5 are "
-                "higher, 6 to 10 are lower."
-            ).classes("yt-hint")
+            online_refresh = online_voices(lambda: saved(), lambda: show_where())
+            # shown only while the PC's voices are the ones in use (#1079)
+            pc_only = [
+                ui.label("Voices on this PC").classes("yt-setting-name"),
+                ui.label(
+                    "Every yapper gets one of the ticked voices and keeps it. Voice 1 to 5 are "
+                    "higher, 6 to 10 are lower."
+                ).classes("yt-hint"),
+            ]
             tries, ticks = [], {}
 
             def voice_rows(voices, mark: str, named: bool = False) -> None:
                 wide = " yt-voices--named" if named else ""
-                with ui.element("div").classes("yt-voices" + wide).mark(mark):
+                with ui.element("div").classes("yt-voices" + wide).mark(mark) as rows:
+                    pc_only.append(rows)
                     for index in voices:
                         with ui.element("div").classes("yt-voice-row"):
                             ui.label(voice_name(index)).classes("yt-switch-label")
@@ -114,10 +122,11 @@ def read_aloud_card() -> None:  # noqa: C901 - a card builder: its handlers need
                             ticks[index] = tick
 
             voice_rows(range(VOICES), "voices")
-            ui.label("Characters").classes("yt-setting-name")
-            ui.label(CHARACTERS_HINT).classes("yt-hint")
+            pc_only.append(ui.label("Characters").classes("yt-setting-name"))
+            pc_only.append(ui.label(CHARACTERS_HINT).classes("yt-hint"))
             voice_rows(characters.IDS, "voice-characters", named=True)
             last_one = ui.label().classes("yt-hint").mark("voice-last-one")
+            pc_only.append(last_one)
             with ui.element("div").classes("yt-row yt-cap"):
                 loud = ui.label().classes("yt-switch-label").mark("voice-volume-label")
                 volume = ui.slider(min=0, max=100, step=5, value=config.read_aloud_volume())
@@ -135,9 +144,11 @@ def read_aloud_card() -> None:  # noqa: C901 - a card builder: its handlers need
             switch("Say who is talking", config.read_aloud_names(),
                    lambda on: (config.save_read_aloud_names(on), saved()),
                    hint=NAMES_HINT).mark("voice-names-switch")  # fmt: skip
-            switch("Voice fits the hero", config.read_aloud_hero(),
-                   lambda on: (config.save_read_aloud_hero(on), saved()),
-                   hint=HERO_HINT).mark("voice-hero-switch")  # fmt: skip
+            with ui.element("div").mark("voice-hero") as hero_row:  # the switch and its hint
+                switch("Voice fits the hero", config.read_aloud_hero(),
+                       lambda on: (config.save_read_aloud_hero(on), saved()),
+                       hint=HERO_HINT).mark("voice-hero-switch")  # fmt: skip
+            pc_only.append(hero_row)
             switch("Read my own lines too", config.read_aloud_own(),
                    lambda on: (config.save_read_aloud_own(on), saved()),
                    hint=OWN_HINT).mark("voice-own-switch")  # fmt: skip
@@ -149,7 +160,7 @@ def read_aloud_card() -> None:  # noqa: C901 - a card builder: its handlers need
                 ui.element("div").classes("yt-grow")
                 button("Delete the voice", lambda: delete(), "quiet").mark("voice-delete")
 
-    shown: dict = {"state": None, "can_try": None}
+    shown: dict = {"state": None, "can_try": None, "online": None}
 
     def saved() -> None:
         status.clear()
@@ -159,9 +170,16 @@ def read_aloud_card() -> None:  # noqa: C901 - a card builder: its handlers need
     def show(element: ui.element, on: bool) -> None:
         element.classes(add="" if on else "yt-hidden", remove="yt-hidden" if on else "")
 
-    def show_private() -> None:
-        """ "No chat text is sent anywhere" only while that is true."""
+    def show_where() -> None:
+        """ "No chat text is sent anywhere" only while that is true, and the PC's voices only
+        while they are the ones in use: not with online voices on and a key set. Their ticks
+        and the hero switch stay as they are (the ticked ones deal the backup voice)."""
         private.set_text(PRIVATE_ONLINE if config.read_aloud_online() else PRIVATE)
+        online = config.read_aloud_online() and bool(config.openrouter_key().strip())
+        if online != shown["online"]:
+            shown["online"] = online
+            for element in pc_only:
+                show(element, not online)
 
     def show_ticks() -> None:
         chosen = config.read_aloud_voices()
@@ -194,6 +212,7 @@ def read_aloud_card() -> None:  # noqa: C901 - a card builder: its handlers need
 
     def refresh() -> None:
         online_refresh()
+        show_where()  # a key put in or taken out elsewhere in Settings counts at once
         state = service.model.state
         if state == "downloading":
             progress = service.model.progress()
@@ -269,7 +288,7 @@ def read_aloud_card() -> None:  # noqa: C901 - a card builder: its handlers need
     speed.on_value_change(show_sliders)
     volume.on("change", save_volume)
     speed.on("change", save_speed)
-    show_private()
+    show_where()
     show_ticks()
     show_whose()
     show_sliders()
