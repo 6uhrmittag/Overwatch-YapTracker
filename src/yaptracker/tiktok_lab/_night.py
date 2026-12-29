@@ -120,8 +120,8 @@ class Night:
     def names_nobody_here(self, text: str) -> bool:
         """For words that are not a chat line (a page of the slug's diary): no name of
         anybody who typed that evening is in it. Her prose is full of words that somebody,
-        some day, had as a name ("a", "big"); against every name ever, `nameless`, no page
-        would pass. Names can't be read: False."""
+        some day, had as a name (the commonest little words); against every name ever,
+        `nameless`, no page would pass. Names can't be read: False."""
         try:
             return yapped_ai.names_nobody(text, self._tonight)
         except sqlite3.Error:
