@@ -106,6 +106,28 @@ class Night:
         return yapped_ai.names_nobody(text, keys)
 
     @cached_property
+    def _tonight(self) -> set[str]:
+        """The names of everybody who typed that evening (3 letters or more: a shorter
+        "name" is a misread and names nobody), and the user's and their crew's."""
+        ids = [match.id for match in self.matches]
+        with contextlib.closing(yapped.open_read_only(self._db)) as conn:
+            rows = conn.execute(
+                "SELECT DISTINCT speaker_raw FROM chat_messages WHERE channel != 'system' AND "
+                f"match_id IN ({','.join('?' * len(ids))})", tuple(ids)).fetchall()  # fmt: skip
+        names = {row[0] or "" for row in rows} | {*self._identity.me, *self._identity.crew}
+        return {key for key in map(yapped.name_key, names) if len(key) >= 3}
+
+    def names_nobody_here(self, text: str) -> bool:
+        """For words that are not a chat line (a page of the slug's diary): no name of
+        anybody who typed that evening is in it. Her prose is full of words that somebody,
+        some day, had as a name ("a", "big"); against every name ever, `nameless`, no page
+        would pass. Names can't be read: False."""
+        try:
+            return yapped_ai.names_nobody(text, self._tonight)
+        except sqlite3.Error:
+            return False
+
+    @cached_property
     def _all(self) -> list[Line]:
         ids = [match.id for match in self.matches]
         if not ids:
@@ -165,11 +187,13 @@ class Night:
 
     def slug_pages(self) -> list[dict]:
         """The pages the slug wrote on this evening (Silly Lab, #912), oldest first, each with
-        its number in her whole diary ("page")."""
+        its number in her whole diary ("page"). A page with the name of somebody of that
+        evening in it is left out; the lines she quotes are the idea's to check against
+        `lines` (a flagged or deleted one since she wrote)."""
         book = slug.diary(_files.load("slug").get("pages"))
         mine = [{**page, "page": number} for number, page in enumerate(book, 1)
                 if page.get("day") == self.day]  # fmt: skip
-        return [page for page in mine if self.nameless(str(page.get("text") or ""))]
+        return [page for page in mine if self.names_nobody_here(str(page.get("text") or ""))]
 
 
 def evenings(limit: int = 30, db: Path | None = None) -> list[str]:
