@@ -40,14 +40,17 @@ def sayable(text: str) -> bool:
 
 
 def waits(night) -> list[tuple]:
-    """(my line, the answer), the longest wait first; my lines before my duo's."""
+    """(my line, the answer), the longest wait first; my lines before my duo's. Only a wait
+    in which really nothing was typed and nothing went unrecorded (`night.quiet`): a line the
+    videos never show (flagged, deleted, with a name) was an answer too."""
     found = []
     for match in night.matches:
         lines = night.lines(match=match.id)
         for line, answer in zip(lines, lines[1:], strict=False):
             if (line.own and answer.speaker != line.speaker and answer.ts - line.ts >= LEAST_S
                     and all(sayable(x.text) and len(x.text) <= LONGEST_LINE
-                            for x in (line, answer))):  # fmt: skip
+                            for x in (line, answer))
+                    and night.quiet(line.ts, answer.ts)):  # fmt: skip
                 found.append((line, answer))
     return sorted(found, key=lambda pair: (pair[0].speaker, pair[0].ts - pair[1].ts))
 

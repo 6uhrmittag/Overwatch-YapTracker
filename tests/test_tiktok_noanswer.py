@@ -12,6 +12,8 @@ from yaptracker.tiktok_lab._night import Night
 
 FLIP = "(╯°□°)╯︵ ┻━┻"
 
+pytestmark = pytest.mark.usefixtures("midday")
+
 
 def talk(rig, lines, ago=3000.0) -> Night:
     """One match with these (who, text, seconds after its start)."""
@@ -109,3 +111,17 @@ def test_everything_stays_in_the_safe_zone_and_over_the_footer(rig):
 def test_the_hint_and_the_empty_evening_say_it_plainly():
     assert not noanswer.IDEA.ai and noanswer.IDEA.hint.endswith("Nothing is sent.")
     assert noanswer.IDEA.nothing.count(".") == 1 and "45 seconds" in noanswer.IDEA.nothing
+
+
+def test_a_line_the_videos_never_show_was_an_answer_too(rig):
+    lines = [(ME, "does anyone hear a duck", 10), (STRANGER, tiktok_rig.WITH_NAME, 40),
+             (DUO, "quack", 130)]  # fmt: skip
+    assert noanswer.waits(talk(rig, lines)) == [], "somebody did answer after 30 s"
+
+
+def test_a_hole_in_the_recording_is_not_a_wait(rig):
+    night = talk(rig, [(ME, "does anyone hear a duck", 10), (DUO, "quack", 130)])
+    assert len(noanswer.waits(night)) == 1
+    first = night.lines()[0]
+    rig.store.close_gap(rig.store.open_gap(first.ts + 20, "paused"), first.ts + 60)
+    assert noanswer.waits(night) == []
