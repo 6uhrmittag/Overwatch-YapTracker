@@ -4,6 +4,12 @@ What changed in YapTracker, newest first, in plain words. Every merge is a pre-r
 
 ## v1.4: on the way to v1.4.0
 
+### 2026-12-29 · Read chat aloud: one person, one voice for the whole match (#1077)
+- A yapper keeps one voice for the whole match: the name and every line, also after a hero switch or a slightly misread name.
+- Online voices now say the name too ("Noodle says"), so the name and the line go to OpenRouter together. Settings and the README say so.
+- With online voices on, everybody gets an online voice, except yappers with a voice picked on their profile. "Voice fits the hero" only counts with the voices on this PC, and only for a hero known before the yapper's first line.
+- If the online voice fails or the monthly limit is reached, the PC's voice speaks name and line, with the same backup voice for that yapper all match.
+
 ### 2026-12-29 · Star sign of the night (#1065)
 - A day with 3 or more matches in Sessions has a new button, **Star sign of the night**: every match lights up as a star with its map and one line you typed, then the stars join and the night gets a silly name.
 - It is there while the Star map is on (Settings → Experimental). Click the sky to skip to the end.
