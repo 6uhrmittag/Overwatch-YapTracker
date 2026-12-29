@@ -4,6 +4,10 @@ What changed in YapTracker, newest first, in plain words. Every merge is a pre-r
 
 ## v1.4: on the way to v1.4.0
 
+### 2026-12-29 · Read chat aloud: Settings shows only the voices that are in use (#1079)
+- With online voices on and a key set, Settings hides "Voices on this PC", "Characters" and "Voice fits the hero". Your ticks are kept: they pick the backup voice.
+- With "On this PC", or online without a key, everything shows as before. It switches at once.
+
 ### 2026-12-29 · Read chat aloud: one person, one voice for the whole match (#1077)
 - A yapper keeps one voice for the whole match: the name and every line, also after a hero switch or a slightly misread name.
 - Online voices now say the name too ("Noodle says"), so the name and the line go to OpenRouter together. Settings and the README say so.
