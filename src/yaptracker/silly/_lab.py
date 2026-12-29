@@ -152,10 +152,19 @@ class Lab:
     def save(self, data: dict) -> None:
         _files.save(self.feature.id, data)
 
-    def own_lines(self, match_id: int | None = None, limit: int = 5) -> list[OwnLine]:
+    def name_keys(self) -> set[str]:
+        """Every known name as names_nobody compares it: yours, your crew's and all players'."""
+        names = self.read("SELECT display_name FROM players UNION SELECT alias FROM player_aliases")
+        own = (*self.identity.me, *self.identity.crew)
+        return {yapped.name_key(n) for n in (*own, *(name for (name,) in names if name))} - {""}
+
+    def own_lines(
+        self, match_id: int | None = None, limit: int = 5, keys: set[str] | None = None
+    ) -> list[OwnLine]:
         """The newest lines typed by you and your crew (of one match), oldest first: none that is
         flagged and none with a player's name. Before one goes to the AI, `ask` checks it again
-        against every name in the chat (_ai.nameless; too slow for the UI's thread)."""
+        against every name in the chat (_ai.nameless; too slow for the UI's thread). Asking for
+        many matches at once? Read name_keys() once and pass it as `keys`."""
         me = self.identity
         where, params = ("AND match_id = ? ", (match_id,)) if match_id is not None else ("", ())
         rows = self.read(
@@ -167,8 +176,7 @@ class Lab:
         own = {identity.clean(n).casefold(): "crew" for n in me.crew}
         own |= {identity.clean(n).casefold(): "you" for n in me.me}
         own.pop("", None)  # a name that cleans to nothing is nobody's
-        names = self.read("SELECT display_name FROM players UNION SELECT alias FROM player_aliases")
-        keys = {yapped.name_key(n) for n in (*own, *(name for (name,) in names if name))} - {""}
+        keys = self.name_keys() if keys is None else keys
         found: list[OwnLine] = []
         for speaker, text in rows:
             who, plain = own.get(identity.clean(speaker or "").casefold()), outgoing(text or "")
