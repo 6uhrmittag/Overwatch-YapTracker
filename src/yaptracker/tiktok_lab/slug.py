@@ -40,6 +40,7 @@ VOICES: dict[str, Voice] = {  # under More; "Slug" is hers
 CHOICE = "slug_voice"
 TRY_IT = "dear diary. i ate a leaf. it was a good leaf."
 _QUOTE = re.compile(r"[\"\u201c]([^\"\u201c\u201d]+)[\"\u201d]")
+_MARKS = re.compile(r"[\"\u201c\u201d]")
 _SENTENCE = re.compile(r"(?<=[.!?])\s+")
 _PAPER, _LINE, _MARGIN, _INK, _GREEN = "#f6eedb", "#d9cdb0", "#e7a6b0", "#4a3b52", "#a9c47f"
 _SHEET = (860, 800)
@@ -94,18 +95,24 @@ def parts(text: str, page: int) -> list[Part]:
     return found
 
 
+def _plain(text: str) -> str:
+    """A line as it is compared: small letters, single spaces, no dots at its end."""
+    return " ".join(text.casefold().split()).rstrip(".\u2026 ")
+
+
 def usable(page: dict, night) -> list[Part] | None:
     """The page's parts, or None when it may not be in a video: a name in it, or a quoted line
     the lab doesn't show (flagged, deleted, with a name, a Nope player's, about the result)."""
     text = str(page.get("text") or "")
     if not text.strip() or not night.nameless(text):
         return None
+    if _MARKS.sub("", _QUOTE.sub("", text)) != _QUOTE.sub("", text):
+        return None  # a quote mark without its partner: a page cut inside a quoted line
     made = parts(text, int(page.get("page") or 0))
-    shown = [line.text.casefold() for line in night.lines(match=page.get("match"))]
+    shown = {_plain(line.text) for line in night.lines(match=page.get("match"))}
     for part in made:
-        quote = part.text.casefold().rstrip(".")
-        if part.who and not any(quote in line for line in shown):
-            return None
+        if part.who and (not _plain(part.text) or _plain(part.text) not in shown):
+            return None  # she quotes the whole line; a part of another line proves nothing
     return made or None
 
 

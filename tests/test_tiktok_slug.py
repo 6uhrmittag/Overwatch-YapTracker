@@ -137,3 +137,22 @@ def test_without_a_voice_she_still_turns_her_pages(rig):
 def test_it_is_found_and_says_nothing_is_sent():
     idea = next(i for i in tiktok_lab.ideas.__wrapped__() if i.id == "slug")
     assert not idea.ai and "Nothing is sent" in idea.hint and idea.more is not None
+
+
+@pytest.mark.parametrize("text", [
+    'dear diary. the big one typed "bridge". i hid.',  # a part of a line, not the line
+    'dear diary. the big one typed "...". i hid.',
+    'dear diary. the big one typed "is the bridge supposed to do th...',  # cut inside the quote
+    "dear diary. the big one typed \u201cis the bridge. i hid.",
+])  # fmt: skip
+def test_a_page_whose_quote_is_not_a_whole_shown_line_is_never_read(rig, text):
+    night = tiktok_rig.evening(rig)
+    page = {"match": night.matches[0].id, "day": night.day, "at": 5.0, "text": text, "page": 1}
+    assert slug.usable(page, night) is None
+
+
+def test_a_quote_may_differ_in_capitals_and_a_last_dot(rig):
+    night = tiktok_rig.evening(rig)
+    text = f'dear diary. the big one typed "{tiktok_rig.OWN[0][0].upper()}.". i hid.'
+    page = {"match": night.matches[0].id, "day": night.day, "at": 5.0, "text": text, "page": 1}
+    assert slug.usable(page, night) is not None
