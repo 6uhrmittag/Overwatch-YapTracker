@@ -195,7 +195,7 @@ def test_the_evening_leaves_out_what_may_never_be_in_a_video(rig):
     for name in tiktok_rig.NAMES:
         assert name.lower() not in said.lower()
     assert {line.who for line in night.lines()} == {"me", "my duo", "somebody"}
-    assert all(line.own for line in night.lines(own=True)) and len(night.lines(own=True)) == 8
+    assert all(line.own for line in night.lines(own=True)) and len(night.lines(own=True)) == 12
     assert [line.text for line in night.wheel()] == ["Group up with me!"] * 4
     assert not hasattr(night.matches[0], "outcome"), "a video never shows a result"
 
@@ -216,7 +216,7 @@ def test_another_evening_has_its_own_lines_and_the_days_are_listed(rig):
 def test_only_own_and_duo_lines_can_be_handed_to_the_ai(rig):
     night = tiktok_rig.evening(rig, 1)
     sent = night.sendable(night.lines())
-    assert [line.who for line in sent] == ["you", "crew"]
+    assert [line.who for line in sent] == ["you", "crew", "you"]
     assert all(isinstance(line, _ai.OwnLine) for line in sent)
 
 

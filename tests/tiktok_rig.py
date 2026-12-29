@@ -107,7 +107,7 @@ def slug_pages(night) -> None:
         f'dear diary. a loud one typed "{WITH_NAME}". i hid again.',
         f"dear diary. {STRANGER} was here. i ate a crumb.",
     ]
-    old = [{"match": -n, "day": "2001-01-01", "at": float(n), "text": "dear diary. moss.",
+    old = [{"match": -n, "day": "1999-01-01", "at": float(n), "text": "dear diary. moss.",
             "asked": False} for n in range(1, 12)]  # fmt: skip
     new = [{"match": ids[n % len(ids)], "day": night.day, "at": 1e9 + n, "text": text,
             "asked": True} for n, text in enumerate(texts)]  # fmt: skip
