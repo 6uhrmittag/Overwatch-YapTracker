@@ -654,6 +654,12 @@ def test_a_hero_known_before_the_first_line_brings_its_character_for_the_whole_m
     rig.wait(2.5)
     assert rig.voice.said[-1][2] == kettle
     rig.voice.finish()
+    config.save_read_aloud_hero(False)  # switched off in the middle of the match
+    rig.line("no knight any more", who="Lena")
+    rig.wait(2.5)
+    assert rig.voice.said[-1][2] in config.read_aloud_voices()
+    rig.voice.finish()
+    config.save_read_aloud_hero(True)
     rig.store.set_voice(rig.players["Lena"], 3)  # picked on the profile: it wins at once
     rig.line("my own voice now", who="Lena")
     rig.wait(2.5)
@@ -806,6 +812,21 @@ def test_a_line_whose_online_voice_failed_is_the_pcs_and_the_next_is_online_agai
     assert "1 people heard, 1 changed their voice" in summary
 
 
+def test_a_first_line_whose_online_voice_failed_is_no_change_of_voice(rig):
+    online_on()
+    rig.line("the network is down", who="Ana")
+    rig.wait(2.5)
+    job = len(rig.voice.said)
+    rig.voice.tell("online", job, "failed", "no sound within 1.5 s", True, 20,
+                   *rig.voice.online[-1], 0.0, False)  # fmt: skip
+    rig.voice.finish()
+    rig.line("never sounded at all", who="Lena")
+    rig.wait(2.5)
+    rig.voice.tell("skipped", len(rig.voice.said), "hushed")
+    cast = rig.live._matches[rig.match]
+    assert (cast.heard, cast.changed) == (1, 0)  # only the PC's voice ever sounded
+
+
 def test_the_cap_and_a_pause_move_a_person_to_their_backup_once(rig, caplog):
     """The backup is the PC's voice dealt to that person for the match: it speaks name and
     line, and the person stays with it."""
@@ -878,6 +899,6 @@ def test_what_a_sent_line_costs_goes_to_the_months_spending_and_the_log_says_it(
     assert "online voices: 4 (1 of them said before, free), first sound typically 0.35 s" in summary
     assert "about $0.0016 ($0.0016 since the app started)" in summary
     assert "the PC's voice instead: 1 a voice of their own, 1 the online voice failed" in summary
-    assert "5 people heard, 1 changed their voice" in summary
+    assert "5 people heard, 0 changed their voice" in summary  # a first line that failed
     assert rig.live._online == {} and rig.live._cost == 0.0  # a new match counts anew
     assert rig.live._cost_evening == pytest.approx(105 * 15 / 1e6)  # the evening goes on

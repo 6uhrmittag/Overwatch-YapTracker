@@ -95,6 +95,8 @@ class _Line:
     translation: str | None = None
     translation_to: str | None = None
     part: Part | None = None  # who spoke it, once it went to the voice
+    voice: tuple | None = None  # and in which voice: (PC, number) or (model, online voice)
+    why: str = ""  # why that is another voice than their last line had, should it be one
 
 
 def language(text: str) -> str | None:
@@ -408,8 +410,8 @@ class LiveVoice:
             if job is None:  # the voice just went away
                 self._counts["no voice"] += 1
                 continue
-            self._spoke(part, line.match_id, by or (PC, voice), why)
-            line.part = part
+            # counted as heard once it sounds ("playing"): until then it can still fail
+            line.part, line.voice, line.why = part, by or (PC, voice), why
             self._last_speaker = key
             self._job, self._ends = (job, line, self._clock()), None
             return
@@ -439,7 +441,7 @@ class LiveVoice:
         if picked is not None:
             part.pc, part.kind = cast.pc.voice(part.key, (), picked), "picked"
             why = "picked on their profile"
-        elif part.kind == "hero" and not online_on:
+        elif part.kind == "hero" and not online_on and config.read_aloud_hero():
             pass  # the character of the hero they had at their first line, whatever they play
         else:
             character = None
@@ -468,6 +470,7 @@ class LiveVoice:
                 self._online["not checked"] += 1
                 return part.pc, None, "the month's spending can't be read"
         if part.fallen:
+            part.failed = False
             self._online[part.fallen] += 1
             return part.pc, None, part.fallen
         model = config.read_aloud_online_model()
@@ -475,9 +478,9 @@ class LiveVoice:
             part.key, config.read_aloud_online_voices(model))), why  # fmt: skip
 
     def _spoke(self, part: Part, match_id: int | None, voice: tuple, why: str) -> None:
-        """A line of this person went to the voice. Another voice than their last line had is
-        said in the log with its reason, and counted for the match's summary."""
-        if part.failed:
+        """A line of this person sounds. Another voice than their last line had is said in
+        the log with its reason, and counted for the match's summary."""
+        if part.failed and voice[0] != PC:
             part.failed, why = False, "the online voice is back"
         if part.last is not None and voice != part.last:
             log.info("voice: in match %s a yapper's voice changes from %s to %s: %s", match_id,
@@ -500,13 +503,13 @@ class LiveVoice:
         if how == "asked":
             self._first_sounds.append(float(first_s))
         if how == "failed" and self._job is not None and self._job[0] == job:
-            part = self._job[1].part  # the process makes name and line with the backup now
-            if part is not None and part.pc is not None:
-                part.failed, part.last = True, (PC, part.pc)
-                part.heard.add(part.last)
+            line = self._job[1]  # the process makes name and line with the backup now
+            if line.part is not None and line.part.pc is not None:
+                line.part.failed = True
+                line.voice, line.why = (PC, line.part.pc), "the online voice failed"
                 log.info("voice: in match %s, for line %d the PC's voice speaks name and line: "
                          "the online voice failed (%s); %s is the yapper's backup",
-                         self._job[1].match_id, job, why, _called(part.last))  # fmt: skip
+                         line.match_id, job, why, _called(line.voice))  # fmt: skip
 
     def _left_out(self, why: str, message: int, seen: float, text: str, count=True) -> None:
         """One line stays silent: counted for the match's summary, and said in the log with
@@ -546,6 +549,8 @@ class LiveVoice:
                 delay = self._now() - line.seen
                 self._delays.append(delay)
                 self._counts["spoken"] += 1
+                if line.part is not None and line.voice is not None:
+                    self._spoke(line.part, line.match_id, line.voice, line.why)
                 log.info(
                     "voice: line %d sounds %.1f s after it was first seen (stored after %.1f s,"
                     " changed %d times, the last %.1f s later, settled after %.1f s,"

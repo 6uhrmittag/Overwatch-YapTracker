@@ -835,12 +835,13 @@ def test_an_online_line_and_its_name_are_one_request_in_one_voice(online_child, 
     assert heard.kinds(job) == ["online", "playing", "done"]
     playing = next(e for e in heard.events if e[0] == "playing" and e[1] == job)
     assert playing[6] == (0, 1, "online")
-    assert playing[5] < 0.2 + 0.05  # the answer's 0.2 s and no name made here in front of it
     assert ("done", job, True) in [e[:3] for e in heard.events]
     again = online_child.say(("Noodle says", words), "en", 0, 1.1, 0.8, 8, ONLINE)
     alone = online_child.say(words, "en", 0, 1.1, 0.8, 8, ONLINE)
     wait_for(lambda: "done" in heard.kinds(alone), "the line without its name")
     assert online_event(heard, again)[2] == "kept"  # kept with its name
+    playing = next(e for e in heard.events if e[0] == "playing" and e[1] == again)
+    assert playing[5] == pytest.approx(0.2)  # the answer's sound and no name made here before it
     assert online_event(heard, alone)[2] == "asked"  # without it, it is another sound
 
 

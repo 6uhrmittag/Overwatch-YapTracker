@@ -183,7 +183,8 @@ async def test_voices_are_on_this_pc_until_online_is_chosen(user: User, service)
     await open_settings(user)
     await user.should_see("On this PC")
     await user.should_see("Online (OpenRouter)")
-    await user.should_see("Online: names and lines go to OpenRouter, with your key.")  # what is sent
+    # what is sent
+    await user.should_see("Online: names and lines go to OpenRouter, with your key.")
     await user.should_see("No chat text is sent anywhere.")
     await user.should_not_see("About 5 cents per 100 lines.")  # nothing of it while it is off
     assert not config.read_aloud_online()
