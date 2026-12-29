@@ -12,6 +12,8 @@ from yaptracker.tiktok_lab import _make, audition
 from yaptracker.tiktok_lab._night import Night
 from yaptracker.voice import characters
 
+pytestmark = pytest.mark.usefixtures("midday")
+
 
 def talk(rig, lines, ago=3000.0) -> Night:
     """One match with these (who, text), ten seconds apart."""
