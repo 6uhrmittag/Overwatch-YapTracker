@@ -73,7 +73,7 @@ def plan(night, pick: int) -> Plan | None:
     says = (Say(line.text, MINE), Say(answer.text, THEIRS))
     return Plan(hook, CAPTIONS[(int(line.ts) + pick) % len(CAPTIONS)], says,
                 lambda takes: film(hook, line, answer, waited, takes),
-                score=2.0 + min(waited / 120, 2.0), mood="chaotic")  # fmt: skip
+                score=1.1 + min(waited / 1000, 0.3), mood="chaotic")  # fmt: skip
 
 
 def _low(made: Image.Image) -> Image.Image:
