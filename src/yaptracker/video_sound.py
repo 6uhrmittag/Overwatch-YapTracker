@@ -74,19 +74,31 @@ def at_rate(audio: np.ndarray, rate: int) -> np.ndarray:
     return np.interp(spots, np.arange(len(audio)), audio)
 
 
+def _box(values: np.ndarray, width: int) -> np.ndarray:
+    """The sum of the `width` values around each one; as long as `values`, however short."""
+    sums = np.concatenate([[0.0], np.cumsum(values)])
+    spots = np.arange(len(values))
+    return (
+        sums[np.minimum(len(values), spots + width // 2 + 1)]
+        - sums[np.maximum(0, spots - width // 2)]
+    )
+
+
 class Mix:
     """`Mix(12.5).add(1.0, voice)`, ..., then `.pcm()`. Times in seconds; a sound that would
     run past the end is cut there."""
 
     def __init__(self, seconds: float) -> None:
         self.seconds = max(0.0, float(seconds))
-        size = int(self.seconds * RATE)
+        size = round(self.seconds * RATE)  # round: 8.2 s is 246 frames, not 245.999 of them
         self._tracks = {kind: np.zeros(size) for kind in KINDS}
 
     def add(self, at: float, sound: np.ndarray, gain: float = 1.0, kind: str = "effect") -> "Mix":
         track = self._tracks[kind]
-        start = max(0, int(at * RATE))
-        piece = np.asarray(sound, np.float64)[: max(0, len(track) - start)]
+        start = round(at * RATE)
+        piece = np.asarray(sound, np.float64)[max(0, -start) :]  # before the start: cut there
+        start = max(0, start)
+        piece = piece[: max(0, len(track) - start)]
         track[start : start + len(piece)] += piece * gain
         return self
 
@@ -98,17 +110,16 @@ class Mix:
         width = max(1, int(DUCK_S * RATE))
         loud = (voice > 0.02 * voice.max()).astype(np.float64)
         # a voice has gaps between its waves: hold each loud moment, then smooth the edges
-        held = np.convolve(loud, np.ones(width), "same") > 0
-        return np.clip(np.convolve(held, np.ones(width) / width, "same"), 0, 1)
+        held = (_box(loud, width) > 0).astype(np.float64)
+        return np.clip(_box(held, width) / width, 0, 1)
 
     def mixed(self, kinds: Sequence[str] | None = None) -> np.ndarray:
         """The track as numbers between -1 and 1. `kinds`: only these, e.g. ("voice",)."""
+        silent = np.zeros(len(self._tracks["voice"]))
         kinds = KINDS if kinds is None else kinds
-        parts = {kind: self._tracks[kind] if kind in kinds else 0.0 for kind in KINDS}
+        parts = {kind: self._tracks[kind] if kind in kinds else silent for kind in KINDS}
         music = parts["music"] * (1 - DUCK * self._speaking())
-        whole = np.tanh((parts["voice"] + music + parts["effect"]) * 1.1) + np.zeros(
-            len(self._tracks["voice"])
-        )
+        whole = np.tanh((parts["voice"] + music + parts["effect"]) * 1.1)
         peak = float(np.abs(whole).max()) if len(whole) else 0.0
         if peak > PEAK:
             whole = whole * (PEAK / peak)
@@ -125,7 +136,7 @@ class Mix:
     def loudness(self, fps: int = 30) -> list[float]:
         """How loud the voice is in every frame, 0..1: what a drawn mouth follows."""
         voice = np.abs(self._tracks["voice"])
-        frames = int(self.seconds * fps)
+        frames = round(self.seconds * fps)
         peak = float(voice.max()) if len(voice) else 0.0
         if not peak:
             return [0.0] * frames
