@@ -53,6 +53,15 @@ def _work(up, folder: str, jobs: Sequence[Job]) -> None:
         up.close()
 
 
+class Stopped(Exception):
+    """Overwatch started while a video was being made: the job waits until it is closed."""
+
+
+POLL_S = 0.5
+# Set by `_make.make` for the time of one job: asked while the voice works; True kills it.
+stop_when: Callable[[], bool] | None = None
+
+
 def _in_a_process(folder: Path, jobs: Sequence[Job], timeout: float) -> list:
     from yaptracker.voice.child import CHILD_ENV  # the child keeps its hands off the log file
 
@@ -67,8 +76,14 @@ def _in_a_process(folder: Path, jobs: Sequence[Job], timeout: float) -> list:
         os.environ.pop(CHILD_ENV, None)
         theirs.close()
     try:
-        if not ours.poll(timeout):
-            raise TimeoutError("the voice took too long")
+        waited = 0.0
+        while not ours.poll(POLL_S):
+            waited += POLL_S
+            if stop_when is not None and stop_when():
+                process.kill()
+                raise Stopped("Overwatch started: the voice stops")
+            if waited >= timeout:
+                raise TimeoutError("the voice took too long")
         answer = ours.recv()
     except EOFError as error:
         raise OSError("the voice's process ended without a word") from error
