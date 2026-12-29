@@ -179,9 +179,8 @@ def voice_row(store, player_id: int) -> None:
         choices = ui.element("div").classes("yt-seg yt-seg--wrap").mark("player-voice")
         try_it = button("Try it", lambda: listen(), "quiet").mark("player-voice-try")
     ui.label(
-        "For Read chat aloud. Picks itself: one of your ticked voices, the same one for a whole "
-        "match. A number is a plain voice, a name one of the characters. A voice picked here "
-        "is one on this PC, also with online voices."
+        "Picks itself: one of your ticked voices, the same one for a whole match. A number is "
+        "a plain voice, a name a character. A voice picked here is always one on this PC."
     ).classes("yt-hint")
 
     def listen() -> None:
