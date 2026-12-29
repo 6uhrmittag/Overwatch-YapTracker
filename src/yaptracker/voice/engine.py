@@ -58,8 +58,11 @@ class Supertonic:
         self.voices = min(n, n2)
 
     def say(self, text: str, lang: str = "en", voice: int = 0, speed: float = 1.1,
-            steps: int = STEPS, seed: int = 0) -> np.ndarray:  # fmt: skip
-        """The line as float samples (-1..1) at `rate`; empty when nothing of it can be said."""
+            steps: int = STEPS, seed: int = 0,
+            character: "characters.Character | None" = None) -> np.ndarray:  # fmt: skip
+        """The line as float samples (-1..1) at `rate`; empty when nothing of it can be said.
+        `character`: one that isn't among Read chat aloud's (a video's voice, #1064); `voice`
+        then doesn't count."""
         text = " ".join(unicodedata.normalize("NFKD", text).split())[:MAX_CHARS]
         if not any(ch.isalnum() for ch in text):  # only signs: it would hum for a second
             return np.zeros(0, np.float32)
@@ -70,7 +73,8 @@ class Supertonic:
         codes = [int(self._index[ord(ch)]) for ch in text if ord(ch) < len(self._index)]
         ids = np.array([[code for code in codes if code >= 0]], np.int64)
         mask = np.ones((1, 1, ids.shape[1]), np.float32)
-        character = characters.of(voice)  # one of our own (#1033): blended, pitch moved
+        # one of our own (#1033): blended, pitch moved
+        character = character or characters.of(voice)
         if character is not None:
             ttl = characters.blended(character, self._ttl)
             dp = characters.blended(character, self._dp)

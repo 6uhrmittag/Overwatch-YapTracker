@@ -160,6 +160,7 @@ def shoot(args: argparse.Namespace) -> None:
     server = subprocess.Popen(
         [sys.executable, __file__, "--on", args.on, "--scene", args.scene, "--result",
          args.result, "--port", str(port), "--measure", "--wait", str(args.wait),
+         "--tiktok", args.tiktok,
          "--click", args.click])  # fmt: skip
     try:
         for _ in range(100):
@@ -176,6 +177,7 @@ def shoot(args: argparse.Namespace) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--on", default="", help="feature ids, comma separated, or all")
+    parser.add_argument("--tiktok", default="", help="TikTok Lab idea ids, or all (#1064)")
     parser.add_argument("--scene", choices=["match", "queue"], default="match")
     parser.add_argument("--result", choices=["victory", "defeat"], default="victory")
     parser.add_argument("--view", default="live", help="live, settings, or a lab tab: lab-slug")
@@ -211,6 +213,12 @@ def main() -> None:
         sys.exit(f"no such feature: {', '.join(sorted(wanted - known))}")
     for name in wanted:
         config.save_silly(name, True)
+    from yaptracker import tiktok_lab
+    from yaptracker.tiktok_lab import _state as tiktok_state
+
+    for idea in tiktok_lab.ideas():
+        if args.tiktok == "all" or idea.id in args.tiktok.split(","):
+            tiktok_state.switch(idea.id, True)
 
     def page() -> None:
         shell.root()

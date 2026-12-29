@@ -43,7 +43,11 @@ a = Analysis(
     hiddenimports=collect_submodules("uvicorn") + collect_submodules("engineio.async_drivers")
     + ["yaptracker.silly", *(f"yaptracker.silly.{f.stem}"
                              for f in sorted((SRC / "yaptracker" / "silly").glob("*.py"))
-                             if f.stem != "__init__")],
+                             if f.stem != "__init__")]
+    + ["yaptracker.tiktok_lab",  # the TikTok Lab's ideas find themselves too (#1064)
+       *(f"yaptracker.tiktok_lab.{f.stem}"
+         for f in sorted((SRC / "yaptracker" / "tiktok_lab").glob("*.py"))
+         if f.stem != "__init__")],
     excludes=["PIL._avif"],  # Pillow's AVIF plugin copes without it (ImportError -> not supported)
 )
 a.binaries = [b for b in a.binaries if not Path(b[0]).name.lower().startswith(UNUSED_BINARIES)]

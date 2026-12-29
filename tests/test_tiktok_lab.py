@@ -1,0 +1,608 @@
+"""The TikTok Lab itself (#1064): all off, off means off, what may never be in a video stays
+out for every idea at once, a voice always gets its "AI voice", and nothing is made while
+Overwatch runs. The ideas here live only in the tests; all chat is made up."""
+
+import json
+import time
+from pathlib import Path
+
+import numpy as np
+import pytest
+from nicegui import ui
+from PIL import Image
+
+import tiktok_rig
+from silly_rig import DUO, ME
+from yaptracker import clip, config, tiktok_lab, video_sound
+from yaptracker.clip import SAFE, Frames
+from yaptracker.silly import _ai
+from yaptracker.tiktok_lab import (
+    SLUG,
+    Film,
+    Idea,
+    Plan,
+    Say,
+    Voice,
+    _make,
+    _night,
+    _state,
+    _voice,
+    _words,
+    _worker,
+)  # fmt: skip
+from yaptracker.ui import tiktok_lab as tiktok_ui
+
+ROOT = Path(__file__).resolve().parents[1]
+SRC = ROOT / "src" / "yaptracker" / "tiktok_lab"
+TASK = "Say one dry sentence about the talk."
+
+
+class Plain(Frames):
+    """A second of one colour: enough of a video for the lab's own tests."""
+
+    def __init__(self, colour="#101425", frames=30):
+        self.frames, self._colour = frames, colour
+
+    def _state(self, frame):
+        return (frame // 15,)  # it moves twice a second: cheap to "draw"
+
+    def image(self, frame):
+        return Image.new("RGB", (clip.WIDTH, clip.HEIGHT), self._colour)
+
+
+def demo_plan(night, pick):
+    lines = night.lines(own=True)
+    if len(lines) < 2:
+        return None
+    says = (
+        Say("my Overwatch chat"),
+        *(Say(line.text, tiktok_lab.plain(3)) for line in lines[pick:][:2]),
+    )
+
+    def film(takes):
+        seconds = sum(take.seconds for take in takes) + 1
+        mix, at = video_sound.Mix(seconds), 0.5
+        mix.add(0, video_sound.note(220, seconds, "pad"), kind="music")
+        for take in takes:
+            if take.sound is not None:
+                mix.add(at, take.sound, kind="voice")
+            at += take.seconds
+        return Film(Plain(frames=int(seconds * 30)), mix)
+
+    return Plan("my Overwatch chat", "what even happened", says, film, score=len(lines))
+
+
+def install(monkeypatch, *made: Idea) -> None:
+    for module in (tiktok_lab, _state, tiktok_ui):
+        monkeypatch.setattr(module, "ideas", lambda: made)
+
+
+DEMO = Idea("demo", "Demo", "Two of your lines.", demo_plan)
+
+
+def make(idea, night, tmp_path, **more):
+    more.setdefault("speak", tiktok_rig.speak)
+    return _make.make(idea, night, root=tmp_path / "drafts", opener=tiktok_rig.Encoder, **more)
+
+
+# --- the lab's shape ---------------------------------------------------------------------
+
+
+def test_every_module_is_found_and_is_a_whole_idea():
+    names = [f.stem for f in SRC.glob("*.py") if not f.stem.startswith("_")]
+    assert sorted(names) == [n for n in tiktok_lab.modules() if not n.startswith("_")]
+    found = tiktok_lab.ideas.__wrapped__()
+    assert sorted(idea.id for idea in found) == sorted(names)
+    for idea in found:
+        assert idea.title and idea.hint and idea.nothing and callable(idea.plan)
+        if idea.ai:
+            assert "sent" in idea.hint.lower() or "ai" in idea.hint.lower(), idea.id
+
+
+def test_the_build_takes_the_whole_folder_along():
+    spec = (ROOT / "packaging" / "yaptracker.spec").read_text(encoding="utf-8")
+    assert '"yaptracker.tiktok_lab"' in spec and '"tiktok_lab").glob("*.py")' in spec
+
+
+def test_no_idea_writes_to_the_database_opens_the_network_or_reads_lines_itself():
+    for file in SRC.glob("*.py"):
+        code = file.read_text(encoding="utf-8")
+        for banned in ("urllib", "http.client", "socket", "requests", "INSERT ", "UPDATE ",
+                       "DELETE ", "sqlite3.connect"):  # fmt: skip
+            assert banned not in code, f"{file.name}: {banned}"
+        if not file.stem.startswith("_"):
+            for own_reading in ("chat_messages", "live_messages", "speaker_raw", "players"):
+                assert own_reading not in code, f"{file.name} must take its lines from night"
+
+
+def test_everything_is_off_at_first():
+    assert _state.on() == set() and _state.active() == [] and not _state.evening()
+    assert _state.sound() == "all" and not tiktok_ui.shown()
+
+
+def test_the_slug_has_her_own_voice_for_good():
+    """Marv and Void, 2026-12-29: the sample's voice stays. Voices 4 and 2, 60/40, pitch
+    1.12, speed 0.92, the same seed; nothing of Read chat aloud's settings is in it."""
+    assert Voice("Slug", ((4, 0.6), (2, 0.4)), pitch=1.12, speed=0.92, effect="", seed=0) == SLUG
+
+
+# --- what the voice says -----------------------------------------------------------------
+
+
+@pytest.mark.parametrize(("typed", "said"), [
+    ("helloooo", "hello"), ("hellloooouuuu", "hello"), ("peopleeeeeee", "people"),
+    ("haaaaaavvveeee fuuuun", "have fun"), ("goood", "good"), ("yesss", "yes"),
+    ("why meeee", "why me"), ("all good", "all good"), ("wellll", "well"),
+])  # fmt: skip
+def test_stretched_words_are_said_normally(typed, said):
+    assert _words.unstretched(typed) == said
+
+
+def test_the_voice_gets_read_chat_alouds_words():
+    assert _words.spoken("gg helloooo :3") == "good game hello"
+    assert _words.spoken("(╯°□°)╯︵ ┻━┻") == ""
+
+
+class Speaker:
+    rate = 22_050
+
+    def __init__(self):
+        self.asked = []
+
+    def say(self, text, lang, voice, speed, steps, seed, character=None):
+        self.asked.append((text, lang, speed, seed, character))
+        return (np.sin(np.arange(self.rate) / 9) * 0.3).astype(np.float32)
+
+
+def test_a_video_voice_is_made_as_its_numbers_say():
+    speaker = Speaker()
+    sound = _voice.voiced(speaker, "dear diary.", SLUG)
+    text, lang, speed, seed, character = speaker.asked[0]
+    assert (text, lang, speed, seed) == ("dear diary.", "en", 1.0, 0)
+    assert (character.mix, character.pitch, character.speed) == (SLUG.mix, 1.12, 0.92)
+    assert abs(len(sound) - 44_100) < 8000 and np.abs(sound).max() == pytest.approx(_voice.LEVEL)
+
+
+def test_no_voice_on_this_pc_or_a_failed_one_means_none(tmp_path):
+    jobs = [("hello", SLUG, "en")]
+    assert _voice.make(jobs, folder=tmp_path / "nothing here") is None
+    assert _voice.make([], folder=tmp_path) == []
+
+
+def test_a_voice_that_fails_or_answers_short_is_no_voice(tmp_path, monkeypatch):
+    from yaptracker.voice import model
+
+    monkeypatch.setattr(model, "installed", lambda folder=None: True)
+
+    def broken(folder, jobs, timeout):
+        raise OSError("it fell over")
+
+    jobs = [("hello", SLUG, "en"), ("you", SLUG, "en")]
+    assert _voice.make(jobs, folder=tmp_path, run=broken) is None
+    assert _voice.make(jobs, folder=tmp_path, run=lambda *a: [np.ones(3)]) is None
+    assert len(_voice.make(jobs, folder=tmp_path, run=lambda *a: [np.ones(3), None])) == 2
+
+
+# --- the evening, read-only --------------------------------------------------------------
+
+
+def test_the_evening_leaves_out_what_may_never_be_in_a_video(rig):
+    night = tiktok_rig.evening(rig)
+    assert len(night.matches) == 4 and night.matches[0].map == "Ilios"
+    said = "\n".join(line.text for line in [*night.lines(), *night.wheel()])
+    for bad in tiktok_rig.FORBIDDEN:
+        assert bad not in said
+    for name in tiktok_rig.NAMES:
+        assert name.lower() not in said.lower()
+    assert {line.who for line in night.lines()} == {"me", "my duo", "somebody"}
+    assert all(line.own for line in night.lines(own=True)) and len(night.lines(own=True)) == 8
+    assert [line.text for line in night.wheel()] == ["Group up with me!"] * 4
+    assert not hasattr(night.matches[0], "outcome"), "a video never shows a result"
+
+
+def test_somebody_keeps_one_number_for_the_evening_and_never_a_name(rig):
+    night = tiktok_rig.evening(rig, 2)
+    others = [line for line in night.lines() if not line.own]
+    assert {line.speaker for line in others} == {2}
+    assert [line.speaker for line in night.lines(own=True)][:2] == [0, 1]
+
+
+def test_another_evening_has_its_own_lines_and_the_days_are_listed(rig):
+    night = tiktok_rig.evening(rig, 1)
+    assert _night.evenings() == [night.day]
+    assert _night.Night("2001-01-01").lines() == [] and _night.Night("2001-01-01").matches == []
+
+
+def test_only_own_and_duo_lines_can_be_handed_to_the_ai(rig):
+    night = tiktok_rig.evening(rig, 1)
+    sent = night.sendable(night.lines())
+    assert [line.who for line in sent] == ["you", "crew"]
+    assert all(isinstance(line, _ai.OwnLine) for line in sent)
+
+
+def test_the_ai_door_knows_a_tiktok_idea_and_checks_it_as_any_other(rig, monkeypatch):
+    import sys
+    import types
+
+    module = types.ModuleType("yaptracker.tiktok_lab.demo")
+    module.TASK = TASK
+    monkeypatch.setitem(sys.modules, "yaptracker.tiktok_lab.demo", module)
+    assert _ai.check("tiktok.demo", TASK, {"minutes": 9, "map": "Ilios"}, []) == {
+        "minutes": 9, "map": "Ilios"}  # fmt: skip
+    with pytest.raises(ValueError):
+        _ai.check("tiktok.demo", "a task made up while running", {}, [])
+    with pytest.raises(ValueError):
+        _ai.check("tiktok.demo", TASK, {"name": "somebody"}, [])
+    with pytest.raises(ValueError):
+        _ai.check("tiktok.demo", TASK, {}, [_ai.OtherLine("other 1", "hi")])
+
+
+# --- making a draft ----------------------------------------------------------------------
+
+
+def test_a_draft_has_video_sound_cover_and_caption_and_stays_in_data(rig, tmp_path):
+    night = tiktok_rig.evening(rig)
+    draft = make(DEMO, night, tmp_path)
+    encoder = tiktok_rig.Encoder.made[-1]
+    assert draft.video.is_file() and draft.cover.is_file() and draft.voiced and draft.sound
+    assert encoder.with_sound and encoder.heard == encoder.frames * 1470 * 4
+    assert draft.seconds == pytest.approx(encoder.frames / 30, abs=0.1) and draft.day == night.day
+    assert "what even happened" in draft.caption and "#overwatch" in draft.caption
+    assert Path(draft.folder).parent == tmp_path / "drafts"
+    assert Path(draft.folder).name.endswith("_demo")
+    assert _make.drafts(tmp_path / "drafts") == [draft]
+
+
+def test_the_footer_says_ai_voice_whenever_a_voice_sounds():
+    plain = Plain()
+    assert _make.Footed(plain, voiced=True, credit=True).words == "AI voice · made with YapTracker"
+    assert _make.Footed(plain, voiced=True, credit=False).words == "AI voice"
+    assert _make.Footed(plain, voiced=False, credit=True).words == "made with YapTracker"
+    footed = _make.Footed(plain, voiced=True, credit=False)
+    box = footed.box()
+    assert SAFE[0] <= box[0] and box[2] <= SAFE[2] and SAFE[1] <= box[1] and box[3] <= SAFE[3]
+    assert footed.image(0).crop(box).getcolors() != plain.image(0).crop(box).getcolors()
+    light = _make.Footed(Plain("#f6eedb"), voiced=True).image(0).crop(box)
+    assert min(c[1] for c in light.getcolors(9999))[0] < 90, "dark letters on a light ground"
+
+
+def test_with_the_yaptracker_line_off_ai_voice_still_shows(rig, tmp_path, monkeypatch):
+    config.save_clip_choices({"wordmark": False})
+    asked = []
+    real = _make.Footed
+
+    def footed(inner, voiced, credit=True):
+        asked.append((voiced, credit))
+        return real(inner, voiced, credit)
+
+    monkeypatch.setattr(_make, "Footed", footed)
+    make(DEMO, tiktok_rig.evening(rig), tmp_path)
+    assert asked == [(True, False)]
+
+
+@pytest.mark.parametrize(("sound", "speak", "voiced", "has_sound"), [
+    ("all", tiktok_rig.speak, True, True), ("voice", tiktok_rig.speak, True, True),
+    ("none", tiktok_rig.speak, False, False), ("all", tiktok_rig.mute, False, True),
+])  # fmt: skip
+def test_sound_choices_and_a_pc_without_the_voice(rig, tmp_path, sound, speak, voiced, has_sound):
+    draft = make(DEMO, tiktok_rig.evening(rig), tmp_path, sound=sound, speak=speak)
+    encoder = tiktok_rig.Encoder.made[-1]
+    assert (draft.voiced, draft.sound, encoder.with_sound) == (voiced, has_sound, has_sound)
+    assert draft.seconds > 2, "without a voice every line still gets its time"
+
+
+def test_voice_only_leaves_the_music_out(rig):
+    plan = demo_plan(tiktok_rig.evening(rig), 0)
+    mix = plan.film(_make.takes(plan, "all", tiktok_rig.mute)).mix
+    assert any(mix.pcm()) and not any(mix.pcm(("voice",)))
+
+
+def test_nothing_tonight_is_no_draft_and_a_failed_video_leaves_nothing(rig, tmp_path):
+    assert make(DEMO, _night.Night("2001-01-01"), tmp_path) is None
+
+    def broken(*args, **more):
+        raise OSError("disk full")
+
+    with pytest.raises(_make.VideoUnavailable):
+        _make.make(DEMO, tiktok_rig.evening(rig), root=tmp_path / "drafts", opener=broken,
+                   speak=tiktok_rig.speak)  # fmt: skip
+    assert list((tmp_path / "drafts").glob("*")) == []
+
+
+def test_only_the_last_ten_drafts_stay(rig, tmp_path):
+    night = tiktok_rig.evening(rig)
+    for n in range(12):
+        make(DEMO, night, tmp_path, now=1_800_000_000 + n * 60)
+    kept = _make.drafts(tmp_path / "drafts")
+    assert len(kept) == 10 and kept[0].made_at == 1_800_000_000 + 11 * 60
+    assert len(list((tmp_path / "drafts").iterdir())) == 10
+
+
+def test_posting_copies_into_videos_with_a_folder_name_without_chat(rig, tmp_path):
+    draft = make(DEMO, tiktok_rig.evening(rig), tmp_path)
+    kit = _make.post(draft, root=tmp_path / "Videos", now=1_800_000_000)
+    assert kit.video.read_bytes() == draft.video.read_bytes() and kit.cover.is_file()
+    assert kit.caption_file.read_text(encoding="utf-8") == draft.caption == kit.caption
+    assert kit.sounds_file.is_file() and draft.video.is_file(), "the draft stays"
+    assert kit.folder.name.startswith("2027-") and kit.folder.name.split("_")[1].startswith("demo")
+
+
+# --- every real idea, checked at once ----------------------------------------------------
+
+
+@pytest.mark.parametrize("idea", tiktok_lab.ideas.__wrapped__(), ids=lambda idea: idea.id)
+def test_no_idea_lets_a_name_or_a_forbidden_line_into_a_video(idea, rig, tmp_path):
+    """Picture, sound, caption, folder and file name, for every pick, with made-up names."""
+    night = tiktok_rig.evening(rig, 5)
+    tiktok_rig.seed(idea, night)
+    planned = 0
+    for pick in range(4):
+        plan = idea.plan(night, pick)
+        if plan is None:
+            continue
+        planned += 1
+        said = tiktok_rig.everything_said(plan)
+        for bad in tiktok_rig.FORBIDDEN:
+            assert bad not in said, (idea.id, pick)
+        for name in tiktok_rig.NAMES:
+            assert name.lower() not in said.lower(), (idea.id, pick, name)
+        assert "overwatch" in plan.hook.lower() and plan.caption.strip()
+        for word in ("victory", "defeat", " won", " lost"):
+            assert word not in said.lower(), "never a result"
+    assert planned, f"{idea.id} had nothing to say about a full evening"
+    draft = make(idea, night, tmp_path)
+    assert draft is not None and 8 <= draft.seconds <= 26, draft.seconds
+    for name in tiktok_rig.NAMES:
+        assert name.lower() not in (draft.caption + draft.folder).lower()
+    assert make(idea, _night.Night("2001-01-01"), tmp_path) is None, "an empty evening"
+
+
+@pytest.mark.parametrize("idea", tiktok_lab.ideas.__wrapped__(), ids=lambda idea: idea.id)
+def test_every_idea_draws_its_hook_on_the_first_frame_inside_the_safe_zone(idea, rig):
+    night = tiktok_rig.evening(rig, 5)
+    tiktok_rig.seed(idea, night)
+    plan = idea.plan(night, 0)
+    film = plan.film(_make.takes(plan, "all", tiktok_rig.speak))
+    assert film.mix is not None and abs(film.mix.seconds - film.frames.seconds) < 0.5
+    frames = film.frames
+    first, ground = frames.image(0).convert("RGB"), frames.image(0).convert("RGB").getpixel((5, 5))
+    inked = [xy for xy in ((x, y) for x in range(60, 1000, 20) for y in range(200, 800, 10))
+             if first.getpixel(xy) != ground]  # fmt: skip
+    assert len(inked) > 30, "the first frame already shows the hook"
+    for frame in (0, frames.frames // 3, frames.frames // 2, frames.frames - 1):
+        picture = frames.image(frame)
+        assert picture.size == (clip.WIDTH, clip.HEIGHT)
+    assert frames._state(10) != frames._state(11) or frames._state(40) != frames._state(41), (
+        "something always moves a little"
+    )
+
+
+# --- the worker --------------------------------------------------------------------------
+
+
+def worker_for(tmp_path, runs, clock=time.time):
+    def made(idea, night, pick, sound):
+        return _make.make(idea, night, pick, sound, root=tmp_path / "drafts",
+                          speak=tiktok_rig.speak, opener=tiktok_rig.Encoder)  # fmt: skip
+
+    return _worker.Worker(runs=runs, clock=clock, make=made, tick_s=0.01)
+
+
+def test_all_off_means_no_thread_and_nothing_to_wait_for(rig, monkeypatch, tmp_path):
+    install(monkeypatch, DEMO)
+    worker = worker_for(tmp_path, lambda: False)
+    worker.sync()
+    assert worker._thread is None
+    _state.switch_evening(True)  # the evening switch alone, with no idea on, starts nothing
+    worker.sync()
+    assert worker._thread is None
+    _state.switch("demo", True)
+    worker.sync()
+    assert worker._thread is not None and worker._thread.is_alive()
+    _state.all_off()
+    worker._wake.set()
+    worker._thread.join(5)
+    assert not worker._thread.is_alive() and not _state.evening()
+
+
+def test_a_click_during_a_game_waits_and_is_made_after_it(rig, monkeypatch, tmp_path):
+    install(monkeypatch, DEMO)
+    _state.switch("demo", True)
+    night, game = tiktok_rig.evening(rig), {"runs": True}
+    worker = worker_for(tmp_path, lambda: game["runs"])
+    monkeypatch.setattr(worker, "sync", lambda: None)  # stepped by hand here
+    assert worker.ask("demo", night.day, 0, "all") == _worker.AFTER_GAME and worker.busy("demo")
+    worker.step()
+    assert _make.drafts(tmp_path / "drafts") == [], "nothing is made while Overwatch runs"
+    game["runs"] = False
+    worker.step()
+    assert len(_make.drafts(tmp_path / "drafts")) == 1 and not worker.busy("demo")
+    assert worker.done == 1 and worker.unseen == 0, "you asked for it: no count on the tab"
+    assert worker.ask("demo", night.day, 1, "none") == _worker.MAKING
+
+
+def test_an_idea_that_crashes_is_switched_off_and_says_so(rig, monkeypatch, tmp_path):
+    def crash(night, pick):
+        raise RuntimeError("oops")
+
+    install(monkeypatch, Idea("boom", "Boom", "Crashes.", crash), DEMO)
+    _state.switch("boom", True)
+    _state.switch("demo", True)
+    worker = worker_for(tmp_path, lambda: False)
+    monkeypatch.setattr(worker, "sync", lambda: None)
+    worker.ask("boom", tiktok_rig.evening(rig).day, 0, "all")
+    worker.step()
+    assert _state.on() == {"demo"} and _state.crashed_ids() == {"boom"}
+    assert worker.notes["boom"] == _state.CRASHED
+    _state.switch("boom", True)
+    assert _state.crashed_ids() == set(), "switching it on again takes the note away"
+
+
+def test_nothing_tonight_says_the_ideas_own_words(rig, monkeypatch, tmp_path):
+    quiet = Idea("quiet", "Quiet", "Never has anything.", lambda night, pick: None,
+                 nothing="she has written nothing tonight")  # fmt: skip
+    install(monkeypatch, quiet)
+    _state.switch("quiet", True)
+    worker = worker_for(tmp_path, lambda: False)
+    monkeypatch.setattr(worker, "sync", lambda: None)
+    worker.ask("quiet", tiktok_rig.evening(rig).day, 0, "all")
+    worker.step()
+    assert worker.notes["quiet"] == "she has written nothing tonight"
+
+
+def test_the_evenings_draft_comes_five_minutes_after_overwatch_closed(rig, monkeypatch, tmp_path):
+    def less(night, pick):
+        plan = demo_plan(night, pick)
+        return plan and Plan(plan.hook, plan.caption, plan.says, plan.film, score=1)
+
+    other = Idea("other", "Other", "The same, with less to say.", less)
+    install(monkeypatch, DEMO, other)
+    for idea in ("demo", "other"):
+        _state.switch(idea, True)
+    tiktok_rig.evening(rig)
+    game, now = {"runs": True}, {"t": time.time()}
+    worker = worker_for(tmp_path, lambda: game["runs"], lambda: now["t"])
+    root = tmp_path / "drafts"
+    worker.step()
+    game["runs"] = False
+    worker.step()
+    assert _make.drafts(root) == [], "the switch is off: no draft by itself"
+    _state.switch_evening(True)
+    game["runs"] = True
+    worker.step()
+    game["runs"] = False
+    worker.step()
+    now["t"] += 299
+    worker.step()
+    assert _make.drafts(root) == []
+    now["t"] += 2
+    worker.step()
+    made = _make.drafts(root)
+    assert [d.idea for d in made] == ["demo"] and worker.unseen == 1, "the best material"
+    now["t"] += 4000
+    worker.step()
+    assert len(_make.drafts(root)) == 1, "one draft an evening, not one every five minutes"
+    game["runs"] = True  # the next evening
+    worker.step()
+    game["runs"] = False
+    worker.step()
+    now["t"] += 301
+    worker.step()
+    assert [d.idea for d in _make.drafts(root)][0] == "other", "not the same idea twice in a row"
+    worker.seen()
+    assert worker.unseen == 0
+
+
+def test_the_evenings_draft_needs_an_evening(rig, monkeypatch, tmp_path):
+    install(monkeypatch, DEMO)
+    _state.switch("demo", True)
+    _state.switch_evening(True)
+    worker = worker_for(tmp_path, lambda: False)
+    assert worker.evening_draft() is None
+    for _ in range(3):
+        worker.step()
+    assert _make.drafts(tmp_path / "drafts") == [], "Overwatch was never open: nothing is made"
+
+
+# --- Settings and the tab ----------------------------------------------------------------
+
+
+def _found(user, marker: str) -> bool:
+    try:
+        return bool(user.find(marker=marker).elements)
+    except AssertionError:
+        return False
+
+
+async def _until(check, tries=60):
+    import asyncio
+
+    for _ in range(tries):
+        if check():
+            return
+        await asyncio.sleep(0.1)
+    assert check()
+
+
+def words(user) -> str:
+    return " ".join(e.text for e in user.find(ui.label).elements if e.text)
+
+
+async def test_the_card_has_a_switch_per_idea_and_the_tab_follows_it(rig, monkeypatch):
+    install(monkeypatch, DEMO)
+    async with rig.live() as user:
+        assert not _found(user, "nav-tiktok")
+        user.find(marker="nav-settings").click()
+        await user.should_see("TikTok Lab")
+        await user.should_see("Two of your lines.")
+        await user.should_see("Draft after the evening")
+        assert "tiktok-lab" in tiktok_ui.EVENING and "Videos folder" in tiktok_ui.EVENING
+        await user.should_see(marker="tiktok-no-voice")
+        user.find(marker="tiktok-switch-demo").click()
+        await _until(lambda: _found(user, "nav-tiktok"))
+        assert _state.on() == {"demo"}
+        user.find(marker="tiktok-evening").click()
+        await _until(_state.evening)
+        user.find(marker="tiktok-all-off").click()
+        await _until(lambda: not _found(user, "nav-tiktok"))
+        assert _state.on() == set() and not _state.evening()
+
+
+async def test_the_tab_previews_makes_and_reminds_of_the_ai_label(rig, monkeypatch, tmp_path):
+    install(monkeypatch, DEMO)
+    _state.switch("demo", True)
+    night = tiktok_rig.evening(rig)
+    monkeypatch.setattr(_make, "drafts_dir", lambda: tmp_path / "drafts")
+    monkeypatch.setattr(tiktok_ui, "_served", [False])
+    asked = []
+    monkeypatch.setattr(tiktok_ui.worker, "ask", lambda *job: asked.append(job) or "Making it…")
+    posted, real_post = [], _make.post
+
+    def post(draft):
+        posted.append(draft)
+        return real_post(draft, root=tmp_path / "Videos")
+
+    monkeypatch.setattr(_make, "post", post)
+    async with rig.live() as user:
+        user.find(marker="nav-tiktok").click()
+        await user.should_see("Preview")
+        await user.should_see("Tonight")
+        await user.should_see("Voice and music")
+        user.find(marker="tiktok-preview-demo").click()
+        await user.should_see("Making it…")
+        assert asked == [("demo", night.day, 0, "all")]
+        user.find(marker="tiktok-sound-none").click()
+        await _until(lambda: _state.sound() == "none")
+        make(DEMO, night, tmp_path)  # the worker's job, done
+        tiktok_ui.worker.done += 1
+        await user.should_see("Another one", retries=40)
+        await user.should_see(marker="tiktok-video-demo")
+        await user.should_see("Drafts")
+        user.find(marker="tiktok-another-demo").click()
+        await _until(lambda: len(asked) == 2)
+        assert asked[1] == ("demo", night.day, 1, "none")
+        user.find(marker="tiktok-make-demo").click()
+        await user.should_see("Your clip is ready", retries=40)
+        await user.should_see(tiktok_ui.AI_LABEL)
+        assert len(posted) == 1 and (tmp_path / "Videos").is_dir()
+
+
+async def test_a_draft_made_by_itself_is_counted_on_the_tab(rig, monkeypatch):
+    install(monkeypatch, DEMO)
+    _state.switch("demo", True)
+    monkeypatch.setattr(tiktok_ui.worker, "unseen", 2)
+    async with rig.live() as user:
+        await _until(lambda: _found(user, "tiktok-count"))
+        await _until(lambda: "2" in words(user))
+        user.find(marker="nav-tiktok").click()
+        await _until(lambda: tiktok_ui.worker.unseen == 0)
+
+
+def test_the_hints_are_plain(monkeypatch):
+    from test_hint_texts import problems
+
+    for text in (tiktok_ui.INTRO, tiktok_ui.EVENING, tiktok_ui.NO_VOICE, tiktok_ui.NO_KEY,
+                 *(idea.hint for idea in tiktok_lab.ideas.__wrapped__())):  # fmt: skip
+        assert problems(text) == [], text
+    assert json.dumps(config.tiktok_lab()) == "{}"
+    assert DUO and ME

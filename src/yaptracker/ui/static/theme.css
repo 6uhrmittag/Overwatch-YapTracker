@@ -110,6 +110,18 @@ html, body { background: var(--yt-night); }
   .yt-rail-item:focus-visible { outline: 2px solid var(--yt-accent); outline-offset: 2px; }
   .yt-rail-item.is-active, .yt-rail-item.is-active:hover { background: var(--yt-accent); color: var(--yt-on-accent); }
   .yt-logo svg, .yt-rail-item svg { display: block; }
+  /* TikTok Lab (#1064): drafts waiting in its tab, and the tab itself */
+  .yt-rail-item--counted { position: relative; }
+  .yt-rail-count { position: absolute; top: 2px; right: 2px; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 999px; background: var(--yt-accent); color: var(--yt-on-accent); font-size: 13px; font-weight: 800; line-height: 20px; text-align: center; }
+  .yt-rail-item.is-active .yt-rail-count { background: var(--yt-on-accent); color: var(--yt-accent); }
+  .yt-tiktok-choice { display: flex; align-items: center; gap: 12px; }
+  .yt-tiktok-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 16px; align-items: start; }
+  .yt-tiktok-video { display: block; width: 100%; max-width: 300px; aspect-ratio: 9 / 16; margin: 0 auto 10px; border-radius: var(--yt-radius-tile); background: #000; }
+  .yt-tiktok-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 10px; }
+  .yt-tiktok-more { margin-top: 12px; }
+  .yt-tiktok-more summary { cursor: pointer; font-weight: 800; color: var(--yt-muted); }
+  .yt-tiktok-draft { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 6px 0; }
+  .yt-tiktok-dialog { width: min(420px, 94vw); }
 
   /* Type */
   .yt-h1 { margin: 0; font-family: var(--yt-display); font-style: italic; font-weight: 800; font-size: 44px; line-height: 1; letter-spacing: .5px; text-transform: uppercase; }

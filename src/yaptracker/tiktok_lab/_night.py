@@ -1,0 +1,166 @@
+"""One evening, read-only, as a video idea may see it (#1064).
+
+Every line an idea gets came through here, and what may never be in a video stays out for
+all of them at once: deleted and flagged lines, lines of a Nope player, lines with anybody's
+name in them, lines about the result or about how somebody played (#753), and the game's own
+rows. Names never come out: a line is by "me", "my duo" or "somebody". Results don't either.
+"""
+
+import contextlib
+import sqlite3
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+from functools import cached_property
+from pathlib import Path
+
+from yaptracker import config, days, paths, yapped, yapped_ai
+from yaptracker.auto_translate import outgoing
+from yaptracker.identity import Identity
+from yaptracker.silly import _files, slug
+from yaptracker.silly._ai import OwnLine, lab_ai
+
+ME, DUO, SOMEBODY = "me", "my duo", "somebody"
+_PLAYED = ("(m.outcome IS NOT NULL OR EXISTS "
+           "(SELECT 1 FROM live_messages l WHERE l.match_id = m.id))")  # fmt: skip
+
+
+@dataclass(frozen=True)
+class Match:
+    id: int
+    map: str  # "" when the app never saw it
+    mode: str
+    started_at: float
+    minutes: int
+
+
+@dataclass(frozen=True)
+class Line:
+    who: str  # "me" | "my duo" | "somebody"
+    text: str
+    ts: float
+    match: int
+    speaker: int  # 0 me, 1 my duo, 2.. each somebody of this evening: for a voice, never a name
+    channel: str
+    wheel: bool = False  # a comms wheel line ("Group up with me!")
+
+    @property
+    def own(self) -> bool:
+        return self.who != SOMEBODY
+
+
+def _span(day: str) -> tuple[float, float]:
+    """A day runs from 05:00 to 05:00 (days.py)."""
+    start = datetime.fromisoformat(day) + timedelta(hours=days.CUT_H)
+    return start.timestamp(), (start + timedelta(days=1)).timestamp()
+
+
+def today(now: float) -> str:
+    return days.day_of(now)
+
+
+class Night:
+    def __init__(self, day: str, db: Path | None = None, identity: Identity | None = None) -> None:
+        self.day = day
+        self._db = db or paths.db_file()
+        self._identity = identity or config.identity()
+        self.ai = lab_ai  # .ask("tiktok.<idea>:<what>", TASK, facts, night.sendable(lines))
+
+    def read(self, sql: str, params: tuple = ()) -> list[tuple]:
+        """A read-only query. Lines for a video come from `lines`, never from here."""
+        try:
+            with contextlib.closing(yapped.open_read_only(self._db)) as conn:
+                return conn.execute(sql, params).fetchall()
+        except sqlite3.OperationalError:
+            return []  # no database yet
+
+    @cached_property
+    def matches(self) -> list[Match]:
+        """The evening's matches in play order. No results: a video never shows one."""
+        start, end = _span(self.day)
+        rows = self.read(
+            "SELECT m.id, m.map, m.mode, m.started_at, m.ended_at FROM matches m WHERE "
+            f"m.started_at >= ? AND m.started_at < ? AND {_PLAYED} ORDER BY m.started_at, m.id",
+            (start, end))  # fmt: skip
+        return [Match(i, place or "", mode or "", begun,
+                      max(0, round(((over or begun) - begun) / 60)))
+                for i, place, mode, begun, over in rows]  # fmt: skip
+
+    @cached_property
+    def _keys(self) -> set[str]:
+        """Every name anybody has here, the user's and their crew's too."""
+        try:
+            with contextlib.closing(yapped.open_read_only(self._db)) as conn:
+                names = yapped.names(conn)
+        except sqlite3.OperationalError:
+            names = set()
+        names |= {*self._identity.me, *self._identity.crew}
+        return {yapped.name_key(name) for name in names} - {""}
+
+    def nameless(self, text: str) -> bool:
+        return yapped_ai.names_nobody(text, self._keys)
+
+    @cached_property
+    def _all(self) -> list[Line]:
+        ids = [match.id for match in self.matches]
+        if not ids:
+            return []
+        rows = self.read(
+            "SELECT c.ts, c.channel, c.speaker_raw, c.text, c.role, c.match_id, c.hero, "
+            "p.verdict FROM live_messages c LEFT JOIN players p ON p.id = c.player_id WHERE "
+            f"c.match_id IN ({','.join('?' * len(ids))}) AND c.channel != 'system' AND "
+            "c.flagged IS NULL ORDER BY c.ts, c.id", tuple(ids))  # fmt: skip
+        speakers: dict[str, int] = {}
+        found = []
+        for ts, channel, raw, text, role, match, hero, verdict in rows:
+            now = self._identity.role(raw)
+            plain = outgoing(text or "").strip()
+            if now is None and (role in ("me", "crew") or not (raw or "").strip()):
+                continue  # nobody we can label, or a stored role Settings doesn't back
+            if verdict == "avoid" or not plain or not slug.calm(plain):
+                continue
+            if not self.nameless(plain):
+                continue
+            if now == "me":
+                who, speaker = ME, 0
+            elif now == "crew":
+                who, speaker = DUO, 1
+            else:
+                who = SOMEBODY
+                speaker = speakers.setdefault(raw.strip().casefold(), len(speakers) + 2)
+            found.append(Line(who, plain, ts, match, speaker, channel or "", bool(hero)))
+        return found
+
+    def lines(self, match: int | None = None, own: bool = False) -> list[Line]:
+        """What people typed, oldest first (no comms wheel). `own`: only me and my duo."""
+        return [line for line in self._all if not line.wheel
+                and (match is None or line.match == match) and (line.own or not own)]  # fmt: skip
+
+    def wheel(self, match: int | None = None) -> list[Line]:
+        """Comms wheel lines of me and my duo, oldest first."""
+        return [line for line in self._all if line.wheel and line.own
+                and (match is None or line.match == match)]  # fmt: skip
+
+    def sendable(self, lines: list[Line]) -> list[OwnLine]:
+        """These lines as the AI's door takes them: only mine and my duo's, never somebody's."""
+        return [OwnLine("you" if line.who == ME else "crew", line.text)
+                for line in lines if line.own]  # fmt: skip
+
+    def slug_pages(self) -> list[dict]:
+        """The pages the slug wrote on this evening (Silly Lab, #912), oldest first, each with
+        its number in her whole diary ("page")."""
+        book = slug.diary(_files.load("slug").get("pages"))
+        return [{**page, "page": number} for number, page in enumerate(book, 1)
+                if page.get("day") == self.day]  # fmt: skip
+
+
+def evenings(limit: int = 30, db: Path | None = None) -> list[str]:
+    """The days with a match, newest first."""
+    night = Night("1970-01-01", db)
+    rows = night.read(f"SELECT m.started_at FROM matches m WHERE {_PLAYED} "
+                      "ORDER BY m.started_at DESC LIMIT 4000")  # fmt: skip
+    found: dict[str, None] = {}
+    for (begun,) in rows:
+        found.setdefault(days.day_of(begun), None)
+        if len(found) >= limit:
+            break
+    return list(found)

@@ -964,6 +964,21 @@ def save_read_languages(codes: set[str], path: Path | None = None) -> None:
     _save(path, data)
 
 
+def tiktok_lab(path: Path | None = None) -> dict:
+    """The TikTok Lab's switches and choices (#1064); {} at first: everything off."""
+    saved = _load(path or paths.config_file()).get("tiktok_lab")
+    return saved if isinstance(saved, dict) else {}
+
+
+def save_tiktok_lab(changed: dict, path: Path | None = None) -> None:
+    """These keys anew, the others as they are."""
+    path = path or paths.config_file()
+    data = _load(path)
+    saved = data.get("tiktok_lab")
+    data["tiktok_lab"] = {**(saved if isinstance(saved, dict) else {}), **changed}
+    _save(path, data)
+
+
 def silly_on(path: Path | None = None) -> set[str]:
     """The Silly Lab's features that are on (#902), by id; none by default."""
     return set(_silly(_load(path or paths.config_file())).get("on", []))

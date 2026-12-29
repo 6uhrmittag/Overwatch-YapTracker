@@ -1,0 +1,274 @@
+"""The TikTok Lab in the UI (#1064): its card in Settings and the "TikTok" tab, which the menu
+shows only while an idea is on. The ideas are in yaptracker/tiktok_lab/, one module each."""
+
+import logging
+import time
+from collections.abc import Callable
+
+from nicegui import app, run, ui
+
+from yaptracker import days
+from yaptracker.silly import _ai
+from yaptracker.tiktok_lab import Idea, _make, _state, _voice, ideas
+from yaptracker.tiktok_lab._night import evenings, today
+from yaptracker.tiktok_lab._worker import worker
+from yaptracker.ui.clip_done import done_screen
+from yaptracker.ui.components import button, switch
+
+log = logging.getLogger(__name__)
+
+KEY = "tiktok"
+ICON = (
+    '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" '
+    'stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'
+    '<rect x="6" y="2.5" width="12" height="19" rx="2.5"/><path d="M10.5 9v6l4.5-3z"/></svg>'
+)
+MEDIA = "/tiktok-lab/drafts"
+INTRO = (
+    "Videos YapTracker makes from an evening, all off at first. With one on, the menu gets a "
+    "TikTok tab. The app never posts anything."
+)
+EVENING = (
+    "Five minutes after Overwatch closes, one draft waits in the TikTok tab. The last 10 stay "
+    "in your data folder, under tiktok-lab. Your Videos folder gets one only on Make the video."
+)
+NO_VOICE = (
+    "The voice isn't downloaded yet (Read chat aloud, above). Until then the videos have "
+    "music and text only."
+)
+NO_KEY = "No OpenRouter key yet, so it uses its house version."
+AI_LABEL = "TikTok asks for its AI label when a voice sounds real: switch it on when posting."
+EMPTY = "Nothing here yet. Preview makes a draft from the evening you picked."
+MORE_DAYS = 7  # evenings to pick besides tonight
+_served = [False]
+
+
+def shown() -> bool:
+    """The tab is in the menu: an idea is on."""
+    return bool(_state.on())
+
+
+def unseen() -> int:
+    return worker.unseen
+
+
+def settings_card() -> None:
+    """Settings → TikTok Lab: a switch per idea with its hint, All off, Draft after the evening."""
+    with ui.element("section").classes("yt-card").mark("tiktok-lab"):
+        with ui.element("div").classes("yt-card-head"):
+            ui.label("TikTok Lab").classes("yt-h2")
+            ui.element("div").classes("yt-grow")
+            if ideas():
+                button("All off", lambda: change(_state.all_off), "quiet").mark("tiktok-all-off")
+        with ui.element("div").classes("yt-card-body"):
+            ui.label(INTRO).classes("yt-hint")
+            rows = ui.element("div").classes("yt-lab-switches")
+
+    def draw() -> None:
+        rows.clear()
+        now, broken = _state.on(), _state.crashed_ids()
+        with rows:
+            if not ideas():
+                ui.label("No video ideas in this build yet.").classes("yt-hint")
+                return
+            if not _voice.available():
+                ui.label(NO_VOICE).classes("yt-hint").mark("tiktok-no-voice")
+            for idea in ideas():
+                _row(idea, idea.id in now, idea.id in broken, draw)
+            switch("Draft after the evening", _state.evening(), flip_evening,
+                   hint=EVENING).mark("tiktok-evening")  # fmt: skip
+
+    def flip_evening(now_on: bool) -> None:
+        _state.switch_evening(now_on)
+        worker.sync()
+
+    def change(action: Callable[[], None]) -> None:
+        action()
+        worker.sync()
+        draw()
+
+    draw()
+
+
+def _row(idea: Idea, on: bool, broken: bool, draw: Callable[[], None]) -> None:
+    def flip(now_on: bool) -> None:
+        _state.switch(idea.id, now_on)
+        worker.sync()
+        if broken:
+            draw()
+
+    switch(idea.title, on, flip, hint=idea.hint).mark(f"tiktok-switch-{idea.id}")
+    if idea.ai and not _ai.has_key():
+        ui.label(NO_KEY).classes("yt-hint").mark(f"tiktok-no-key-{idea.id}")
+    if broken:
+        ui.label(_state.CRASHED).classes("yt-hint yt-lab-crashed").mark(f"tiktok-crashed-{idea.id}")
+
+
+def _serve() -> None:
+    """The drafts' files for the page's own video player; only this PC can ask for them."""
+    if not _served[0]:
+        folder = _make.drafts_dir()
+        folder.mkdir(parents=True, exist_ok=True)
+        app.add_media_files(MEDIA, folder)
+        _served[0] = True
+
+
+def _url(draft: _make.Draft) -> str:
+    return f"{MEDIA}/{draft.video.parent.name}/video.mp4?v={int(draft.made_at)}"
+
+
+def page() -> None:
+    """The tab: pick an evening, then a card per idea that is on."""
+    _serve()
+    worker.seen()
+    tonight = today(time.time())
+    older = [day for day in evenings(MORE_DAYS + 1) if day != tonight][:MORE_DAYS]
+    state = {"day": tonight, "seen": (worker.done, _state.version()), "picks": {}}
+    with ui.element("div").classes("yt-view yt-tiktok").mark("tiktok-page"):
+        with ui.element("div").classes("yt-header"):
+            ui.label("TikTok").classes("yt-h1")
+        ui.label(
+            "Drafts from your evenings. Preview makes one, with sound. Nothing leaves this PC "
+            "until you post it yourself."
+        ).classes("yt-hint")
+        with ui.element("div").classes("yt-seg yt-seg--wrap").mark("tiktok-days") as day_row:
+            pass
+        with ui.element("div").classes("yt-tiktok-choice"):
+            ui.label("Sound").classes("yt-meta")
+            with ui.element("div").classes("yt-seg").mark("tiktok-sound") as sound_row:
+                pass
+        cards = ui.element("div").classes("yt-tiktok-cards")
+        shelf = ui.element("div")
+
+    def seg(row: ui.element, items: dict[str, str], chosen: str, pick: Callable[[str], None],
+            marker: str) -> None:  # fmt: skip
+        row.clear()
+        with row:
+            for key, label in items.items():
+                item = ui.element("button").classes("yt-seg-item").props('type="button"')
+                item.props(f'aria-pressed="{str(key == chosen).lower()}"')
+                if key == chosen:
+                    item.classes(add="is-active")
+                with item:
+                    ui.label(label)
+                item.on("click", lambda key=key: pick(key)).mark(f"{marker}-{key}")
+
+    def pick_day(day: str) -> None:
+        state["day"] = day
+        draw()
+
+    def pick_sound(choice: str) -> None:
+        _state.save_sound(choice)
+        draw()
+
+    def draw() -> None:
+        state["seen"] = (worker.done, _state.version())
+        names = {tonight: "Tonight", **{day: days.title(day, "%a, %b %d") for day in older}}
+        seg(day_row, names, state["day"], pick_day, "tiktok-day")
+        seg(sound_row, _state.SOUNDS, _state.sound(), pick_sound, "tiktok-sound")
+        made = _make.drafts()
+        cards.clear()
+        with cards:
+            for idea in _state.active():
+                newest = next((d for d in made if d.idea == idea.id and d.day == state["day"]),
+                              None)  # fmt: skip
+                _card(idea, newest, state, draw)
+        shelf.clear()
+        with shelf:
+            _shelf(made, draw)
+
+    def tick() -> None:
+        if state["seen"] != (worker.done, _state.version()):
+            worker.seen()
+            draw()
+
+    draw()
+    ui.timer(1.0, tick)
+
+
+def _card(idea: Idea, draft: _make.Draft | None, state: dict, draw: Callable[[], None]) -> None:
+    def ask(step: int) -> None:
+        picks = state["picks"]
+        key = (idea.id, state["day"])
+        picks[key] = picks.get(key, draft.pick if draft else 0) + step if draft else 0
+        note.set_text(worker.ask(idea.id, state["day"], picks[key], _state.sound()))
+
+    with ui.element("section").classes("yt-card yt-tiktok-card").mark(f"tiktok-idea-{idea.id}"):
+        with ui.element("div").classes("yt-card-head"):
+            ui.label(idea.title).classes("yt-h2")
+        with ui.element("div").classes("yt-card-body"):
+            if draft is not None:
+                _player(draft)
+            said = worker.notes.get(idea.id, "") or ("" if draft else EMPTY)
+            note = ui.label(said).classes("yt-hint").mark(f"tiktok-note-{idea.id}")
+            with ui.element("div").classes("yt-tiktok-actions"):
+                if draft is None:
+                    button("Preview", lambda: ask(0), "primary").mark(f"tiktok-preview-{idea.id}")
+                else:
+                    button("Make the video", lambda: _post(draft), "primary").mark(
+                        f"tiktok-make-{idea.id}"
+                    )
+                    button("Another one", lambda: ask(1)).mark(f"tiktok-another-{idea.id}")
+            if idea.more is not None:
+                with ui.element("details").classes("yt-tiktok-more"):
+                    with ui.element("summary"):
+                        ui.label("More")
+                    try:
+                        idea.more(ui)
+                    except Exception:
+                        _state.crashed(idea)
+
+
+def _player(draft: _make.Draft) -> None:
+    ui.html(
+        f'<video class="yt-tiktok-video" src="{_url(draft)}" controls loop playsinline '
+        f'preload="metadata" poster="{MEDIA}/{draft.video.parent.name}/cover.jpg"></video>',
+        sanitize=False,
+    ).mark(f"tiktok-video-{draft.idea}")
+
+
+def _shelf(made: list[_make.Draft], draw: Callable[[], None]) -> None:
+    """Every kept draft, newest first: the evening's own draft waits here too."""
+    if not made:
+        return
+    titles = {idea.id: idea.title for idea in ideas()}
+    with ui.element("section").classes("yt-card").mark("tiktok-drafts"):
+        with ui.element("div").classes("yt-card-head"):
+            ui.label("Drafts").classes("yt-h2")
+        with ui.element("div").classes("yt-card-body"):
+            ui.label(f"The last {_make.KEEP} are kept.").classes("yt-hint")
+            for draft in made:
+                with ui.element("div").classes("yt-tiktok-draft"):
+                    ui.label(
+                        f"{titles.get(draft.idea, draft.idea)} \u00b7 "
+                        f"{days.title(draft.day, '%a, %b %d')} \u00b7 {round(draft.seconds)} s"
+                    ).classes("yt-meta")
+                    ui.element("div").classes("yt-grow")
+                    button("Play", lambda d=draft: _play(d), "quiet")
+                    button("Make the video", lambda d=draft: _post(d), "quiet")
+
+
+def _play(draft: _make.Draft) -> None:
+    with ui.dialog() as dialog, ui.element("section").classes("yt-card yt-tiktok-dialog"):
+        with ui.element("div").classes("yt-card-body"):
+            _player(draft)
+            button("Close", dialog.close, "quiet")
+    dialog.on_value_change(lambda e: None if e.value else dialog.delete())
+    dialog.open()
+
+
+async def _post(draft: _make.Draft) -> None:
+    """The draft into the Videos folder, then the done screen every clip has."""
+    try:
+        kit = await run.io_bound(_make.post, draft)
+    except OSError as error:
+        ui.notify(f"The video couldn't be copied to your Videos folder: {error}.")
+        return
+    with ui.dialog() as dialog, ui.element("section").classes("yt-card yt-tiktok-dialog"):
+        with ui.element("div").classes("yt-card-body").mark("tiktok-done"):
+            done_screen(kit)
+            if draft.voiced:
+                ui.label(AI_LABEL).classes("yt-hint").mark("tiktok-ai-label")
+            button("Close", dialog.close, "quiet")
+    dialog.on_value_change(lambda e: None if e.value else dialog.delete())
+    dialog.open()

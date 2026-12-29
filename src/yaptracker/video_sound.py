@@ -7,6 +7,8 @@ clips, and the end fades out. Out comes PCM as `clip_video.write_mp4(sound=...)`
 16 bit, 44.1 kHz, stereo.
 """
 
+from collections.abc import Sequence
+
 import numpy as np
 
 RATE = 44_100
@@ -99,10 +101,14 @@ class Mix:
         held = np.convolve(loud, np.ones(width), "same") > 0
         return np.clip(np.convolve(held, np.ones(width) / width, "same"), 0, 1)
 
-    def mixed(self) -> np.ndarray:
-        """The track as numbers between -1 and 1."""
-        music = self._tracks["music"] * (1 - DUCK * self._speaking())
-        whole = np.tanh((self._tracks["voice"] + music + self._tracks["effect"]) * 1.1)
+    def mixed(self, kinds: Sequence[str] | None = None) -> np.ndarray:
+        """The track as numbers between -1 and 1. `kinds`: only these, e.g. ("voice",)."""
+        kinds = KINDS if kinds is None else kinds
+        parts = {kind: self._tracks[kind] if kind in kinds else 0.0 for kind in KINDS}
+        music = parts["music"] * (1 - DUCK * self._speaking())
+        whole = np.tanh((parts["voice"] + music + parts["effect"]) * 1.1) + np.zeros(
+            len(self._tracks["voice"])
+        )
         peak = float(np.abs(whole).max()) if len(whole) else 0.0
         if peak > PEAK:
             whole = whole * (PEAK / peak)
@@ -111,9 +117,9 @@ class Mix:
             whole[-fade:] *= np.linspace(1.0, 0.0, fade)
         return whole
 
-    def pcm(self) -> bytes:
+    def pcm(self, kinds: Sequence[str] | None = None) -> bytes:
         """16 bit, 44.1 kHz, the same on the left and the right."""
-        mono = (self.mixed() * 32767).astype("<i2")
+        mono = (self.mixed(kinds) * 32767).astype("<i2")
         return np.repeat(mono, 2).tobytes()
 
     def loudness(self, fps: int = 30) -> list[float]:
