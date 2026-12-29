@@ -73,7 +73,7 @@ _TEENS = ("ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen
 _DULL = (
     "the and that this with have just what when where your they them then than from here there "
     "about would could should really very much some more been were will dont cant im its thats "
-    "youre good game well played thanks thank you hello please sorry okay yeah nice"
+    "youre good game well played thanks thank you hello please sorry okay yeah nice glhf heyo"
 )
 _BORING = frozenset(_DULL.split())
 _DARK, _BAR = "#17101f", 170
