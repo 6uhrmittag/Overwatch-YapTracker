@@ -140,6 +140,8 @@ def make(idea: Idea, night: Night, pick: int = 0, sound: str = "all", root: Path
     plan = idea.plan(night, pick)
     if plan is None:
         return None
+    if plan.finish is not None:
+        plan = plan.finish()
     made = takes(plan, sound, speak)
     film = plan.film(made)
     voiced = sound != "none" and any(take.sound is not None for take in made)

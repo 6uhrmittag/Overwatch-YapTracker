@@ -116,6 +116,9 @@ class Plan:
     ] = ()  # every other text the picture shows (titles, maps, names of nights)
     score: float = 1.0  # how good tonight's material is: the evening's draft takes the best
     mood: str = "chaotic"  # for sound ideas, as tiktok.py knows them
+    # The slow part (an AI answer), done only when the video is really made, never when the
+    # evening's ideas are compared: gives the plan to use instead of this one.
+    finish: "Callable[[], Plan] | None" = None
 
 
 @dataclass(frozen=True)
