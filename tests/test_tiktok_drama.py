@@ -12,6 +12,8 @@ from yaptracker.tiktok_lab._night import Night
 
 FLIP = "(╯°□°)╯︵ ┻━┻"
 
+pytestmark = pytest.mark.usefixtures("midday")
+
 
 def talk(rig, lines, place="Rialto", ago=900.0) -> Night:
     """One match with these (who, text, seconds after the first line)."""
@@ -45,7 +47,8 @@ def test_it_finds_a_short_exchange_and_plays_it(rig):
     assert plan.says[4].voice is None and plan.says[0].voice == drama.NARRATOR
     voices = [say.voice.name for say in plan.says[1:4]]
     assert voices[1] != voices[0] != voices[2] and len(set(voices)) == 3, "a voice per speaker"
-    assert "soup" in said[-1].lower() and "soup incident" in plan.shown[0]
+    assert said[-1] == drama.house_ending(drama.exchanges(night)[0], 0)
+    assert "soup incident" in plan.shown[0]
     assert "Overwatch" in plan.hook
 
 
