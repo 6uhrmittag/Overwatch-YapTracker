@@ -170,3 +170,12 @@ def test_a_kaomoji_gets_a_little_face_and_no_voice(rig):
 
 def test_the_hint_says_what_is_sent():
     assert drama.IDEA.ai and "own and your duo's lines" in drama.IDEA.hint
+
+
+def test_a_question_mark_is_shown_as_typed_in_a_bubble_nobody_reads_out(rig):
+    lines = [SOUP[0], (tiktok_rig.ME, "???", 6), (tiktok_rig.DUO, "soup. the soup.", 12)]
+    plan = drama.plan(talk(rig, lines), 0)
+    film = plan.film(_make.takes(plan, "all", tiktok_rig.speak))
+    assert [beat.kind for beat in film.frames.beats] == ["card", "line", "line", "line", "card"]
+    assert plan.says[2].shown == "???" and plan.says[2].voice is None
+    assert not drama.drawn("?") and not drama.drawn("...") and drama.drawn(FLIP)

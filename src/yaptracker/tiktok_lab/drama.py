@@ -114,6 +114,12 @@ def wordless(text: str) -> bool:
     return not _words.spoken(text)
 
 
+def drawn(text: str) -> bool:
+    """A table flip or a kaomoji: it gets a little animation. "?" and "..." are wordless too,
+    but they are shown as typed, in a bubble nobody reads out."""
+    return wordless(text) and bool(text.strip(" ?!.,\u2026\u00bf\u00a1"))
+
+
 def exchanges(night) -> list[list]:
     """Every short talk of the evening, the best first: 3 to 6 typed lines of one match within
     WINDOW_S, at least one of them mine or my duo's, none too long."""
@@ -134,7 +140,7 @@ def exchanges(night) -> list[list]:
             if len(talk) >= LEAST and own:
                 used = start + len(talk) - 1
                 voices = len({line.speaker for line in talk})
-                flip = any(wordless(line.text) for line in talk)
+                flip = any(drawn(line.text) for line in talk)
                 found.append((own * 2 + min(voices, 3) * 2 + len(talk) + 3 * flip, talk))
     return [talk for _, talk in sorted(found, key=lambda f: -f[0])]
 
@@ -180,7 +186,7 @@ def script(talk: Sequence, place: str, ending: str) -> list[Beat]:
     for before, line in zip([None, *talk], talk, strict=False):
         if before is not None and line.ts - before.ts >= LATER_S:
             beats.append(Beat("card", LATER))
-        if not wordless(line.text):
+        if not drawn(line.text):
             beats.append(Beat("line", line.text, line.who, line.speaker))
         elif "\u253b" in line.text or "\u256f" in line.text:
             beats.append(Beat("flip", line.text, line.who, line.speaker))
@@ -195,7 +201,8 @@ def _says(beats: Sequence[Beat]) -> tuple[Say, ...]:
         if beat.kind == "card":
             out.append(Say(beat.text, NARRATOR))
         elif beat.kind == "line":
-            out.append(Say(beat.text, VOICES[min(beat.speaker, len(VOICES) - 1)]))
+            voice = None if wordless(beat.text) else VOICES[min(beat.speaker, len(VOICES) - 1)]
+            out.append(Say(beat.text, voice))
         else:
             out.append(Say("", None))  # drawn, never said; its typed signs aren't shown as text
     return tuple(out)
