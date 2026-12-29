@@ -141,18 +141,23 @@ def joined(parts: list[np.ndarray], rate: int, lead: float = LEAD_S,
     return np.concatenate([*pieces, np.zeros(int(tail * rate), np.float32)])
 
 
-def wav(audio: np.ndarray, rate: int, volume: float = 1.0) -> bytes:
-    """A whole WAV file in memory (16 bit, mono), the volume (0..1) already in its samples.
-    Every line is brought to the same loudness first: the voices differ a lot (peaks from 0.25
-    to 0.55 in the first test), and a quiet one would be lost under the game."""
+def pcm16(audio: np.ndarray, volume: float = 1.0) -> bytes:
+    """The sound as 16 bit samples (mono), the volume (0..1) already in them. Every line is
+    brought to the same loudness first: the voices differ a lot (peaks from 0.25 to 0.55 in
+    the first test), and a quiet one would be lost under the game."""
     peak = float(np.abs(audio).max()) if len(audio) else 0.0
     if peak > 0.02:
         audio = audio * (LOUDEST / peak)
-    pcm = (np.clip(audio * min(1.0, max(0.0, volume)), -1, 1) * 32767).astype("<i2")
+    return (np.clip(audio * min(1.0, max(0.0, volume)), -1, 1) * 32767).astype("<i2").tobytes()
+
+
+def wav(audio: np.ndarray, rate: int, volume: float = 1.0) -> bytes:
+    """A whole WAV file in memory, of `pcm16`'s samples."""
+    pcm = pcm16(audio, volume)
     out = io.BytesIO()
     with wave.open(out, "wb") as file:
         file.setnchannels(1)
         file.setsampwidth(2)
         file.setframerate(rate)
-        file.writeframes(pcm.tobytes())
+        file.writeframes(pcm)
     return out.getvalue()

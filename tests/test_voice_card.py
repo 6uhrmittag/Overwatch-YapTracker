@@ -232,7 +232,7 @@ async def test_try_an_online_voice_counts_like_a_line_and_stops_at_the_limit(
     user.find(marker="voice-online-try-Chip").click()
     child = service._child
     said = child.said[-1]
-    assert child.hushed == 1 and said[-1] == ("inworld/inworld-tts-2-flash", "Chip")
+    assert child.hushed == 1 and said[-2] == ("inworld/inworld-tts-2-flash", "Chip")
     assert said[0] == "Good game, well played! Thanks for the heals."  # the fixed line, no name
     spend.usd = 1.0  # the month's limit
     user.find(marker="voice-online-try-Chip").click()

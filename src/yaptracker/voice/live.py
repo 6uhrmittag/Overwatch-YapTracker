@@ -406,7 +406,7 @@ class LiveVoice:
                 # a name the voice can say; one in another script would only be a noise
                 before = SAYS.get(lang, "{name}").format(name=line.speaker)
             voice, by, why = self._deal(store, line, part, cast)
-            job = self._service.say(text, lang, voice, before, by)
+            job = self._service.say(text, lang, voice, before, by, who=part.key)
             if job is None:  # the voice just went away
                 self._counts["no voice"] += 1
                 continue

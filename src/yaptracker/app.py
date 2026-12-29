@@ -97,10 +97,10 @@ def _check_voice() -> bool:
     """The voice's process (#982) starts in the built app and gets as far as loading a model:
     in the exe it is this exe started again. There is no model here (it's a download), so
     "it can't be loaded" is the right answer; no answer at all is the failure."""
-    from yaptracker.voice import sound
+    from yaptracker.voice import stream
     from yaptracker.voice.child import VoiceChild
 
-    sound.player()  # on Windows: winmm is there to play with
+    stream.output()  # on Windows: winmm is there to play with
     said: list = []
     answered = threading.Event()
 
