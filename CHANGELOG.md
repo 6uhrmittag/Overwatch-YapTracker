@@ -4,6 +4,11 @@ What changed in YapTracker, newest first, in plain words. Every merge is a pre-r
 
 ## v1.4: on the way to v1.4.0
 
+### 2026-12-30 · Read chat aloud: voices no longer sound as if they talk over each other (#1078)
+- Every spoken line, from the PC's voice or an online one, now comes out of one sound output, one after the other.
+- Between two yappers there is a short pause (about 0.4 s), a shorter one when the same yapper goes on. A line after a quiet moment starts at once.
+- Open logs says for every line when it really ended, and whether it was cut and why.
+
 ### 2026-12-29 · Read chat aloud: Settings shows only the voices that are in use (#1079)
 - With online voices on and a key set, Settings hides "Voices on this PC", "Characters" and "Voice fits the hero". Your ticks are kept: they pick the backup voice.
 - With "On this PC", or online without a key, everything shows as before. It switches at once.
