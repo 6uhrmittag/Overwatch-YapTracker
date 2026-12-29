@@ -17,13 +17,15 @@ class FakeVoice:
         self.running, self.listeners, self.said, self.hushed = True, [], [], 0
         self.generation = 0
         self.online: list = []  # for each line said: (model, voice) of its online voice, or None
+        self.who: list = []  # and the number that stands for who spoke it
         self.paused_online = False
 
-    def say(self, text, lang, voice, before="", online=None):
+    def say(self, text, lang, voice, before="", online=None, who=0):
         if not self.running:
             return None
         self.said.append((f"{before}: {text}" if before else text, lang, voice))
         self.online.append(online)
+        self.who.append(who)
         return len(self.said)
 
     def online_ok(self):
@@ -753,6 +755,9 @@ def test_one_person_has_one_voice_for_the_whole_match(rig):
     assert rig.voice.online[2] is not None
     cast = rig.live._matches[rig.match]
     assert (cast.heard, cast.changed) == (2, 0)
+    # the voice is told who speaks, for the pause between two people (#1078): two numbers
+    assert len(set(rig.voice.who)) == 2 and len({who for who, said in zip(
+        rig.voice.who, rig.voice.said, strict=True) if "Lena" not in said[0]}) == 1  # fmt: skip
 
 
 def test_two_people_with_similar_names_stay_two(rig):

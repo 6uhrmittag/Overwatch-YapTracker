@@ -99,13 +99,14 @@ class ReadAloud:
                 self._end()
 
     def say(self, text: str, lang: str, voice: int, before: str = "",
-            online: tuple[str, str] | None = None) -> int | None:  # fmt: skip
+            online: tuple[str, str] | None = None, who: int = 0) -> int | None:  # fmt: skip
         """One line to the voice, with the volume and speed of Settings. None: it isn't on.
         before: who is talking ("Noodle says"), a sound of its own in front of the line.
         online: (model, voice) of an online voice (#1032) for `before` and `text`, as one
         request (#1077); `voice` is the backup that speaks both when the online voice can't.
         The caller decides which lines may go out; while online voices are paused after
-        trouble, the PC's voice speaks anyway."""
+        trouble, the PC's voice speaks anyway. who: a number for who speaks: between two
+        people's lines the voice makes a longer pause than between one person's (#1078)."""
         child = self._child
         if child is None:
             return None
@@ -118,7 +119,7 @@ class ReadAloud:
         words = (before, text) if before else text
         job = child.say(words, lang.lower(), a_voice(voice), config.read_aloud_speed(),
                         config.read_aloud_volume() / 100, config.read_aloud_steps(),
-                        online)  # fmt: skip
+                        online, who)  # fmt: skip
         if job is not None:
             self._said[job] = (lang.lower(), voice, len(text) + len(before))
         return job
@@ -285,8 +286,7 @@ class ReadAloud:
             )  # fmt: skip
         elif kind == "joined":
             job, gap, made, cpu, sound = details
-            # the pause one hears: this, plus what Windows takes to start a sound (#1011)
-            log.info("voice: line %d follows its name after at least %.2f s (made in %.2f s, "
+            log.info("voice: line %d follows its name after %.2f s (made in %.2f s, "
                      "%.2f s CPU), %.1f s of sound", job, gap, made, cpu, sound)  # fmt: skip
         elif kind == "ahead":
             made, ready, wanted, cpu = details
@@ -304,8 +304,13 @@ class ReadAloud:
                 log.warning("voice: line %d not spoken (%s)", details[0], details[1])
             self._said.pop(details[0], None)
         elif kind == "done":
-            self._peak_mb = max(self._peak_mb, details[2])
-            self._said.pop(details[0], None)
+            job, whole, mb, *more = details
+            self._peak_mb = max(self._peak_mb, mb)
+            self._said.pop(job, None)
+            if len(more) >= 3:  # when it really ended (#1078): Windows is done with it
+                sound, why, pause = more[:3]
+                log.info("voice: line %d ended: %.2f s of sound after a pause of %.2f s%s", job,
+                         sound, pause, "" if whole else f", cut ({why or 'hushed'})")  # fmt: skip
         for listener in list(self.listeners):
             listener(kind, *details)
 

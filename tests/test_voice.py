@@ -17,13 +17,12 @@ import pytest
 
 from yaptracker import config
 from yaptracker.update_download import CDN
-from yaptracker.voice import ahead, characters, heroes, model, sound
-from yaptracker.voice.child import VoiceChild
+from yaptracker.voice import ahead, characters, heroes, model
+from yaptracker.voice.child import PAUSE_S, VoiceChild
 from yaptracker.voice.engine import GAP_S, LEAD_S, LOUDEST, TAIL_S, wav
 from yaptracker.voice.model import FILES, NAME, URL, VoiceModel
 from yaptracker.voice.model import allowed as real_allowed  # before conftest swaps it
 from yaptracker.voice.service import BROKEN, GAVE_UP, TRY_IT, ReadAloud
-from yaptracker.voice.sound import Silent
 
 WAIT_S = 60  # generous: CI runners are loaded
 
@@ -191,10 +190,6 @@ def make_engine(folder):  # module level: the spawned child imports it by name
     return FakeEngine()
 
 
-def make_player():
-    return Silent(seconds=30.0)
-
-
 def make_output():
     from yaptracker.voice.stream import SilentOutput
 
@@ -256,8 +251,8 @@ def online_child(tmp_path, heard, monkeypatch):
     file = tmp_path / "asked.jsonl"
     file.write_text("")
     monkeypatch.setenv(ASKED, str(file))  # the spawned process gets it with the environment
-    child = VoiceChild(tmp_path / "voice", heard, heard.gone.append, make_engine, make_player,
-                       make_output=make_output, make_speech=make_speech)  # fmt: skip
+    child = VoiceChild(tmp_path / "voice", heard, heard.gone.append, make_engine, make_output,
+                       make_speech=make_speech)  # fmt: skip
     child.asked = lambda: [json.loads(line) for line in file.read_text().splitlines()]
     child.start()
     yield child
@@ -286,7 +281,7 @@ def heard():
 
 @pytest.fixture
 def child(tmp_path, heard):
-    child = VoiceChild(tmp_path / "voice", heard, heard.gone.append, make_engine, make_player)
+    child = VoiceChild(tmp_path / "voice", heard, heard.gone.append, make_engine, make_output)
     child.start()
     yield child
     child.stop()
@@ -338,7 +333,7 @@ def test_the_next_line_is_made_while_this_one_still_sounds(child, heard):
 
 def test_a_line_that_took_too_long_to_make_is_dropped(tmp_path, heard):
     """#998: beside a match a line took 40 s to make and was read half a minute late."""
-    child = VoiceChild(tmp_path / "voice", heard, heard.gone.append, make_engine, make_player,
+    child = VoiceChild(tmp_path / "voice", heard, heard.gone.append, make_engine, make_output,
                        late_s=3.0)  # fmt: skip
     child.start()
     try:
@@ -364,7 +359,7 @@ def test_a_process_that_dies_is_said_once_and_a_stopped_one_never(child, heard, 
     wait_for(lambda: heard.gone, "the parent hears that it died")
     assert heard.gone == ["exit code 3"] and not child.alive
     quiet = Heard()
-    second = VoiceChild(tmp_path / "voice", quiet, quiet.gone.append, make_engine, make_player)
+    second = VoiceChild(tmp_path / "voice", quiet, quiet.gone.append, make_engine, make_output)
     second.start()
     wait_for(lambda: quiet.kinds() == ["ready"], "the second one is up")
     process = second._process
@@ -383,7 +378,7 @@ def test_stop_ends_the_process_in_the_middle_of_a_line(child, heard):
 
 
 def test_a_model_that_cant_be_loaded_is_said(tmp_path, heard):
-    child = VoiceChild(tmp_path / "broken", heard, heard.gone.append, make_engine, make_player)
+    child = VoiceChild(tmp_path / "broken", heard, heard.gone.append, make_engine, make_output)
     child.start()
     try:
         wait_for(lambda: heard.events, "an answer")
@@ -489,7 +484,7 @@ def test_try_it_stops_what_sounds_and_uses_the_settings(service):
     child = FakeChild.made[0]
     child.on_event("ready", 1.2, 300.0, 1.0)
     assert service.ready and service.try_it(3)
-    assert child.hushed == 1 and child.said == [(TRY_IT, "en", 3, 1.3, 0.4, 6, None)]
+    assert child.hushed == 1 and child.said == [(TRY_IT, "en", 3, 1.3, 0.4, 6, None, 0)]
     heard = []
     service.listeners.append(lambda *event: heard.append(event))
     child.on_event("playing", 1, 0.0, 0.9, 0.8, 3.1)
@@ -545,56 +540,78 @@ def test_the_settings_keep_to_what_makes_sense():
     assert config.read_aloud_volume() == 100 and config.read_aloud_speed() == 1.1
 
 
-class LateWindows:
-    """PlaySoundW as Windows behaves: a sound starts `late` seconds after it was asked for,
-    and a sound that must not stop another (SND_NOSTOP) is refused while one plays."""
-
-    def __init__(self, late: float) -> None:
-        self.late, self.until, self.cut_at, self.look = late, 0.0, None, False
-
-    def __call__(self, data, module, flags) -> int:
-        now = time.monotonic()
-        if data is None:
-            if now < self.until and self.cut_at is None and not self.look:
-                self.cut_at = self.until - now  # how much of the sound was cut off
-            self.until = 0.0
-            return 1
-        if flags & sound.SND_NOSTOP and now < self.until:
-            return 0
-        self.look = bool(flags & sound.SND_NOSTOP)  # the look's own silence, not a line
-        self.until = now + (0.0 if self.look else self.late) + sound._length(data)
-        return 1
+def test_every_line_says_when_it_really_ended_and_why_it_was_cut(child, heard):
+    """#1078: "done" comes when the sound output is done with the line's last sample, with
+    how long it sounded, why it was cut and the pause before it."""
+    whole = say(child, "gg")
+    wait_for(lambda: "done" in heard.kinds(whole), "the line was spoken")
+    kind, job, ended_whole, mb, sound_s, why, pause_s, cpu = next(
+        e for e in heard.events if e[0] == "done")  # fmt: skip
+    assert (job, ended_whole, why, pause_s) == (whole, True, "", 0.0)  # the first: no pause
+    assert sound_s > 0.05 and mb > 0 and cpu > 0
+    long = say(child, "long")
+    wait_for(lambda: "playing" in heard.kinds(long), "the long line sounds")
+    child.hush()
+    wait_for(lambda: "done" in heard.kinds(long), "the cut line's end is told")
+    cut = next(e for e in heard.events if e[0] == "done" and e[1] == long)
+    assert cut[2] is False and cut[5] == "hushed" and cut[4] < 20  # not its 30 s
 
 
-def test_a_sound_windows_starts_late_still_plays_to_its_end():
-    """#1017: ended by the clock, the last half second of a sentence was cut."""
-    windows = LateWindows(late=0.6)
-    out = sound.WinSound(call=windows)
-    started = time.monotonic()
-    out.play(sound._silence(0.3, 8000))
-    assert windows.cut_at is None  # only the look's own silence was ended
-    assert time.monotonic() - started >= 0.85
+def test_a_pause_between_two_lines_longer_when_another_person_speaks(tmp_path):
+    """#1078: only what is missing of the pause is waited for, only right after a line, and a
+    hush ends it. A line after a quiet moment starts at once."""
+    from yaptracker.voice import child as process
+    from yaptracker.voice.engine import LEAD_S
+
+    server = process._Server(None, None, tmp_path, make_engine, make_output)
+    made = process._Made(bytes(2000), 8000, LEAD_S, 0.3)
+
+    def pause(who, sound=made, ago=0.0, by=7, tail=0.0):
+        server._ended, server._ended_who = time.monotonic() - ago, by
+        server._ended_tail = tail
+        return server._pause(server._round, who, sound)
+
+    assert pause(7, ago=5.0) == (0.0, False)  # a quiet moment: at once, the output asleep
+    server._ended = None
+    assert server._pause(server._round, 7, made) == (0.0, False)  # the very first line
+    same, awake = pause(7)
+    assert awake and process.SAME_PAUSE_S - 0.01 <= same < process.PAUSE_S
+    other, _ = pause(8)
+    assert process.PAUSE_S - 0.01 <= other < 5.0
+    unknown, _ = pause(0, by=0)  # nobody known (Try it): never "the same person"
+    assert unknown >= process.PAUSE_S - 0.01
+    counted, _ = pause(8, tail=0.1)  # the silence the line before ended in counts
+    assert process.PAUSE_S - 0.1 - 0.01 <= counted < other + 0.2
+    asleep, awake = pause(8, ago=process.AWAKE_S + 0.1)  # past the pause: nothing to wait
+    assert asleep < 0.1 and not awake
+    server._round += 1  # a hush
+    began = time.monotonic()
+    server._ended, server._ended_who, server._ended_tail = time.monotonic() + 30, 7, 0.0
+    server._pause(server._round - 1, 8, made)
+    assert time.monotonic() - began < 5.0
 
 
-def test_a_late_sound_is_still_cut_at_once():
-    windows = LateWindows(late=0.6)
-    out = sound.WinSound(call=windows)
-    thread = threading.Thread(target=out.play, args=(sound._silence(5.0, 8000),))
-    thread.start()
-    time.sleep(0.2)
-    cut = time.monotonic()
-    out.stop()
-    thread.join(10)
-    assert not thread.is_alive() and time.monotonic() - cut < 2.0
-    assert windows.cut_at is not None and windows.cut_at > 4.0
-
-
-def test_a_sound_that_never_ends_for_windows_is_given_up(monkeypatch):
-    monkeypatch.setattr(sound, "LATE_S", 0.3)
-    windows = LateWindows(late=60.0)
-    started = time.monotonic()
-    sound.WinSound(call=windows).play(sound._silence(0.1, 8000))
-    assert time.monotonic() - started < 5.0
+def test_lines_made_here_and_online_lines_come_out_one_after_the_other(online_child, heard):
+    """#1078: one sound thread and one output for both kinds: a line begins after the one
+    before it ended, whatever made it."""
+    online_child.key("sk-test")
+    jobs = []
+    for index in range(10):
+        by = ONLINE if index % 2 else None
+        jobs.append(online_child.say(f"line number {index} of ten", "en", 0, 1.1, 0.8, 8, by,
+                                     index % 3 + 1))  # fmt: skip
+    wait_for(lambda: "done" in heard.kinds(jobs[-1]), "all ten were spoken")
+    order = [(e[0], e[1]) for e in heard.events if e[0] in ("playing", "done")]
+    assert order == [pair for job in jobs for pair in (("playing", job), ("done", job))]
+    assert all(e[2] for e in heard.events if e[0] == "done")  # each one whole
+    # The same person going on, made here or online: the short pause. The output of these
+    # tests ends a sound at once, so what was waited is the whole pause.
+    same = online_child.say("and once more", "en", 0, 1.1, 0.8, 8, ONLINE, 7)
+    wait_for(lambda: "done" in heard.kinds(same), "a line by somebody new")
+    again = online_child.say("the same person goes on", "en", 0, 1.1, 0.8, 8, ONLINE, 7)
+    wait_for(lambda: "done" in heard.kinds(again), "the same person's next line")
+    done = {e[1]: e for e in heard.events if e[0] == "done"}
+    assert done[again][6] < PAUSE_S  # an online line knows who speaks as well
 
 
 def test_the_same_words_by_the_same_voice_are_made_once(child, heard):
@@ -717,7 +734,7 @@ def test_common_phrases_are_made_ahead_outside_a_match_and_kept_on_disk(tmp_path
     def aheads():
         return [e for e in heard.events if e[0] == "ahead"]
 
-    child = VoiceChild(tmp_path / "voice", heard, heard.gone.append, make_engine, make_player)
+    child = VoiceChild(tmp_path / "voice", heard, heard.gone.append, make_engine, make_output)
     child.start()
     try:
         child.ahead(ready, items, 1.1, 8)
@@ -735,7 +752,7 @@ def test_common_phrases_are_made_ahead_outside_a_match_and_kept_on_disk(tmp_path
     finally:
         child.stop()
     heard.events.clear()
-    again = VoiceChild(tmp_path / "voice", heard, heard.gone.append, make_engine, make_player)
+    again = VoiceChild(tmp_path / "voice", heard, heard.gone.append, make_engine, make_output)
     again.start()
     try:  # the next evening, in a match: read from disk, nothing to make
         again.ahead(ready, items[:2], 1.1, 8)
@@ -754,7 +771,7 @@ def test_common_phrases_are_made_ahead_outside_a_match_and_kept_on_disk(tmp_path
     finally:
         again.stop()
     heard.events.clear()
-    third = VoiceChild(tmp_path / "voice", heard, heard.gone.append, make_engine, make_player)
+    third = VoiceChild(tmp_path / "voice", heard, heard.gone.append, make_engine, make_output)
     third.start()
     try:  # the empty file is no reason to give up: that sound is made anew
         third.ahead(ready, items[:2], 1.1, 8)
@@ -951,7 +968,7 @@ def test_the_key_goes_to_the_process_only_while_online_voices_are_on(service):
     service.tick()
     assert child.keys == ["sk-mine", "sk-other", ""]
     job = service.say("gg", "en", 2, "Noodle says", online=ONLINE)
-    assert child.said[-1] == (("Noodle says", "gg"), "en", 2, 1.1, 0.8, 6, ONLINE) and job
+    assert child.said[-1] == (("Noodle says", "gg"), "en", 2, 1.1, 0.8, 6, ONLINE, 0) and job
 
 
 def test_three_online_lines_in_a_row_without_sound_pause_the_online_voices(service, caplog):
@@ -976,7 +993,7 @@ def test_three_online_lines_in_a_row_without_sound_pause_the_online_voices(servi
     assert not service.online_ok() and "5 minutes" in service.online_note
     assert service.online_trouble == "OpenRouter answered 500"
     service.say("gg", "en", 2, online=ONLINE)
-    assert child.said[-1][-1] is None  # the PC's voice speaks it
+    assert child.said[-1][-2] is None  # the PC's voice speaks it
     assert "line 3 online (Inworld Chip): first sound after 0.31 s on the kept connection" in (
         caplog.text)  # fmt: skip
     assert "line 6 not online (Inworld Chip): OpenRouter answered 500" in caplog.text
@@ -984,4 +1001,4 @@ def test_three_online_lines_in_a_row_without_sound_pause_the_online_voices(servi
     assert [event[0] for event in heard].count("online") == 6  # listeners hear every one
     service._online_again = 0.0  # five minutes later
     service.say("gg", "en", 2, online=ONLINE)
-    assert child.said[-1][-1] == ONLINE and service.online_note == ""
+    assert child.said[-1][-2] == ONLINE and service.online_note == ""
