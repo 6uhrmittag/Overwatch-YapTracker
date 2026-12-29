@@ -12,6 +12,7 @@ from nicegui import ui
 
 from yaptracker import config, days, runtime
 from yaptracker.days import end_of as _match_end
+from yaptracker.silly import _star_sign
 from yaptracker.ui import backlog, icons
 from yaptracker.ui.clip_dialog import clip_dialog
 from yaptracker.ui.components import (
@@ -200,6 +201,9 @@ def _match_list(key: str, back, open_match, state: dict, redraw) -> None:
             printer = button("Print the receipt", lambda: receipt_dialog(
                 key, store.played_matches(key, _reading())), "quiet")  # fmt: skip
             printer.mark("print-receipt").props(f'title="{RECEIPT_HINT}"')
+        _star_sign.sign_button(
+            key, lambda: store.played_matches(key, _reading()), redraw
+        )  # (#1065)
     ui.label("Open a match to read it back or make a yap snap.").classes("yt-hint").mark(
         "matches-hint"
     )  # snaps are in the match, in Search and in Live (#325)
