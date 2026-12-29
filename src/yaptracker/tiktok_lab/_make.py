@@ -145,7 +145,8 @@ def safe(done: Plan, plan: Plan, night: Night) -> bool:
     """What the slow part (an AI's answer) added to a plan may be in a video: no known name,
     nothing about the result or how somebody played. The lab's own last look; when it fails,
     the plan as it was before is filmed. (What a plan has from the start are the idea's own
-    words and lines from `night`, which are checked there.)"""
+    words and lines from `night`, which are checked there; `make` looks at all of it once
+    more: no name of anybody of that evening, nothing about the result.)"""
     before = set(_texts(plan))
     new = [text for text in _texts(done) if text not in before and text.strip()]
     return all(night.nameless(text) and slug.calm(text) for text in new)
@@ -165,6 +166,9 @@ def make(idea: Idea, night: Night, pick: int = 0, sound: str = "all", root: Path
     if plan.finish is not None:
         done = plan.finish()
         plan = done if safe(done, plan, night) else plan
+    if not all(night.names_nobody_here(text) and slug.calm(text) for text in _texts(plan)):
+        log.warning("tiktok lab: %s wanted to show something it may not; no video", idea.id)
+        return None
     _voice.stop_when = stop
     try:
         made = takes(plan, sound, speak)
