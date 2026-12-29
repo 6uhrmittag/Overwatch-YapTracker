@@ -820,25 +820,29 @@ def test_the_common_phrases_are_made_ahead_for_a_heros_characters_too(service):
 # Online voices (#1032, #1052) --------------------------------------------------------------
 
 
-def test_an_online_line_sends_only_its_own_words_and_never_its_name(online_child, heard):
-    """Name on, nothing kept, a long line: the PC's voice would make "Noodle says: ..." as one
-    sound. The online branch comes before that, and only the line goes out."""
+def test_an_online_line_and_its_name_are_one_request_in_one_voice(online_child, heard):
+    """#1077 (Marv, 2026-12-29: names may go online): "Noodle says" and the line go out as
+    one text, so one voice says both, and nothing of it is made by the PC's voice."""
     online_child.key("sk-test")
     words = "this is quite a long line of chat for everybody"
+    sent = f"Noodle says: {words}"
     job = online_child.say(("Noodle says", words), "en", 0, 1.1, 0.8, 8, ONLINE)
     wait_for(lambda: "done" in heard.kinds(job), "the online line was spoken")
-    assert online_child.asked() == [["sk-test", *ONLINE, words, 1.1]]
-    assert "Noodle" not in json.dumps(online_child.asked())
-    assert online_event(heard, job) == ("online", job, "asked", "", True, len(words), *ONLINE,
+    assert online_child.asked() == [["sk-test", *ONLINE, sent, 1.1]]
+    # billed with its name
+    assert online_event(heard, job) == ("online", job, "asked", "", True, len(sent), *ONLINE,
                                         0.2, False)  # fmt: skip
-    kinds = heard.kinds(job)
-    assert kinds == ["online", "playing", "done"]
+    assert heard.kinds(job) == ["online", "playing", "done"]
     playing = next(e for e in heard.events if e[0] == "playing" and e[1] == job)
     assert playing[6] == (0, 1, "online")
-    # how long it sounds: the name the PC's voice made (0.05 s and its edges), a gap, the
-    # line: its real length, or a guess from its letters while it still arrives
-    assert playing[5] >= 0.2 + 0.05 + 0.12
     assert ("done", job, True) in [e[:3] for e in heard.events]
+    again = online_child.say(("Noodle says", words), "en", 0, 1.1, 0.8, 8, ONLINE)
+    alone = online_child.say(words, "en", 0, 1.1, 0.8, 8, ONLINE)
+    wait_for(lambda: "done" in heard.kinds(alone), "the line without its name")
+    assert online_event(heard, again)[2] == "kept"  # kept with its name
+    playing = next(e for e in heard.events if e[0] == "playing" and e[1] == again)
+    assert playing[5] == pytest.approx(0.2)  # the answer's sound and no name made here before it
+    assert online_event(heard, alone)[2] == "asked"  # without it, it is another sound
 
 
 def test_an_online_line_said_again_costs_nothing(online_child, heard):
@@ -872,7 +876,8 @@ def test_the_pcs_voice_speaks_when_the_online_voice_cant(online_child, heard):
     for job in (no_key, late, refused, unknown):  # each one made and played by the PC's voice
         playing = next(e for e in heard.events if e[0] == "playing" and e[1] == job)
         assert "online" not in playing[6] and ("done", job, True) in [e[:3] for e in heard.events]
-    assert [asked[3] for asked in online_child.asked()] == ["a late line", "a refused line"]
+    assert [asked[3] for asked in online_child.asked()] == ["Noodle says: a late line",
+                                                            "a refused line"]  # fmt: skip
     online_child.key("")  # switched off: nothing goes out any more
     off = online_child.say("after the switch", "en", 0, 1.1, 0.8, 8, ONLINE)
     wait_for(lambda: "done" in heard.kinds(off), "a line after the key was taken away")

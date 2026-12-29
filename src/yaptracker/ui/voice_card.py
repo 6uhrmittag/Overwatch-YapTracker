@@ -22,8 +22,9 @@ WHOSE = {"everybody": "Everybody", "known": "People I know and my crew"}
 WHOSE_HINT = "People I know: yappers with a sticker (not Nope) or notes."
 NAMES_HINT = "Says the name first whenever somebody else starts talking."
 HERO_HINT = (
-    "A yapper whose hero I know speaks as the character of its kind. "
-    "I know a hero from a callout or a hero switch. A voice from their profile wins."
+    "A hero known before a yapper's first line gives them its character all match. "
+    "I know a hero from a callout or a hero switch. A profile voice wins, and so do online "
+    "voices."
 )
 OWN_HINT = "What you type yourself is read out as well, without your name."
 TRANSLATION_HINT = (

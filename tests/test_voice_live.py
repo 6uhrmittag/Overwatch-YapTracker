@@ -619,42 +619,57 @@ def test_the_log_says_where_the_time_until_a_line_was_stored_went(tmp_path, capl
     rig.store.close()
 
 
-def test_a_yapper_whose_hero_is_known_speaks_as_its_character(rig):
-    """Only with the switch on, and a voice picked on the profile still wins."""
+def test_a_hero_known_before_the_first_line_brings_its_character_for_the_whole_match(rig):
+    """Only with the switch on, only when the hero is known before the yapper's first spoken
+    line, and a hero switch changes nothing in that match (#1077, changes a box of #1050)."""
     rig.line("Group up with me!", who="Noodle", hero="Reinhardt")  # a callout: never spoken
     rig.line("hello there everybody", who="Noodle")
     rig.wait(2.5)
-    assert rig.voice.said[-1][2] in config.read_aloud_voices()  # the switch is off
+    normal = rig.voice.said[-1][2]
+    assert normal in config.read_aloud_voices()  # the switch is off
     rig.voice.finish()
     config.save_read_aloud_hero(True)
     rig.line("push the cart with me", who="Noodle")
     rig.wait(2.5)
+    assert rig.voice.said[-1][2] == normal  # dealt with the first line: it stays
+    rig.voice.finish()
+    rig.line("Group up with me!", who="Lena", hero="Reinhardt")
+    rig.line("the knight says hello", who="Lena")
+    rig.wait(2.5)
     assert rig.voice.said[-1][2] == heroes.KNIGHT
     rig.voice.finish()
-    rig.line("Noodle switched to Bastion (was Reinhardt).", who=None, channel="system",
+    rig.line("Lena switched to Bastion (was Reinhardt).", who=None, channel="system",
              player_id=None)  # fmt: skip
-    rig.line("beep boop my friends", who="Noodle")
+    rig.line("beep boop my friends", who="Lena")
     rig.wait(2.5)
-    assert rig.voice.said[-1][2] == heroes.MACHINE
+    assert rig.voice.said[-1][2] == heroes.KNIGHT  # a hero switch: the same voice
     rig.voice.finish()
-    rig.line("who am i playing now", who="Lena")  # nobody knows her hero: a normal voice
+    rig.line("who am i playing now", who="Kettle")  # nobody knows the hero: a normal voice
+    rig.wait(2.5)
+    kettle = rig.voice.said[-1][2]
+    assert kettle in config.read_aloud_voices()
+    rig.voice.finish()
+    rig.line("Group up with me!", who="Kettle", hero="Mercy")  # known after the first line
+    rig.line("heals are coming now", who="Kettle")
+    rig.wait(2.5)
+    assert rig.voice.said[-1][2] == kettle
+    rig.voice.finish()
+    config.save_read_aloud_hero(False)  # switched off in the middle of the match
+    rig.line("no knight any more", who="Lena")
     rig.wait(2.5)
     assert rig.voice.said[-1][2] in config.read_aloud_voices()
     rig.voice.finish()
-    # A hero that brings no character: the normal voice is back, also when the character the
-    # hero before brought is one of the ticked voices (the review's finding).
-    normal = config.read_aloud_voices()
-    config.save_read_aloud_voices((*normal, heroes.MACHINE))
-    rig.line("Noodle switched to Hanzo (was Bastion).", who=None, channel="system",
-             player_id=None)  # fmt: skip
-    rig.line("simple geometry my friends", who="Noodle")
-    rig.wait(2.5)
-    assert rig.voice.said[-1][2] in normal
-    rig.voice.finish()
-    rig.store.set_voice(rig.players["Noodle"], 3)
-    rig.line("my own voice is back", who="Noodle")
+    config.save_read_aloud_hero(True)
+    rig.store.set_voice(rig.players["Lena"], 3)  # picked on the profile: it wins at once
+    rig.line("my own voice now", who="Lena")
     rig.wait(2.5)
     assert rig.voice.said[-1][2] == 3
+    rig.voice.finish()
+    following = rig.store.start_match(rig.store.start_session(rig.t), rig.t, "heroselect")
+    rig.line("Group up with me!", who="Noodle", hero="Bastion", match=following)
+    rig.line("a new match a new voice", who="Noodle", match=following)
+    rig.wait(2.5)
+    assert rig.voice.said[-1][2] == heroes.MACHINE  # the next match deals anew
 
 
 # Online voices (#1032, #1053) --------------------------------------------------------------
@@ -701,119 +716,161 @@ def test_a_line_goes_to_an_online_voice_and_a_yapper_keeps_theirs(rig):
     assert len(config.read_aloud_online_voices(INWORLD)) == 8
 
 
-def test_a_line_with_a_known_name_in_it_never_goes_online(rig):
-    """A player, an alias, you, your crew, somebody who only spoke this evening: the PC's
-    voice speaks the line."""
+def voices(rig, since=0):
+    """Every (PC voice, online voice) a line was handed to the voice with."""
+    return {(said[2], by) for said, by in zip(rig.voice.said[since:], rig.voice.online[since:],
+                                              strict=True)}  # fmt: skip
+
+
+def test_one_person_has_one_voice_for_the_whole_match(rig):
+    """#1077: online voices on, "Voice fits the hero" on. A normal line, a line with a known
+    name in it, a hero switch, a line whose player is found later, a misread name: one voice,
+    and the name goes with the line."""
     online_on()
+    config.save_read_aloud_hero(True)
+    config.save_read_aloud_names(True)
     rig.add("PixelPanda")
-    noodle = rig.add("Noodle")
-    rig.store.add_alias(noodle, "Nudelsuppe")
+    noodle = rig.add("NoodleBonk")
     config.save_identity(("Marv",), ("Voidling",))
-    rig.line("Group up with me!", who="Stranger", hero="Ana", player_id=None)  # only a callout
-    for text in ("thanks pixelpanda you saved us", "PIXEL PANDA!! what a play",
-                 "nudelsuppe is on fire", "noodle's ult was great", "gj marv",
-                 "where is voidling going", "stranger danger over there"):  # fmt: skip
-        assert spoken_online(rig, text) is None, text
-    assert spoken_online(rig, "what a play that was")[0] == INWORLD  # no name: online
-    assert rig.live._online["a name in it"] == 7 and rig.live._online["asked"] == 0
-    # the speaker's own name is known too: "ana" is Ana
-    assert spoken_online(rig, "ana here, hello") is None
-
-
-def test_names_only_a_game_row_holds_are_known_too(rig):
-    """Somebody who never typed: endorsed, a hero switch, whom a callout is to. And rows from
-    before the voice looked (an app start in the middle of an evening)."""
-    online_on()
-    rig.line("You endorsed Kettle!", who=None, channel="system", ago=600)  # before
-    rig.line("Teapot switched to Ana (was Mercy).", who=None, channel="system", ago=500)
-    assert spoken_online(rig, "kettle carried again") is None
-    assert spoken_online(rig, "nice switch teapot") is None
-    rig.line("Spoon switched to Kiriko (was Mercy).", who=None, channel="system")  # meanwhile
-    assert spoken_online(rig, "ty spoon") is None
-    assert spoken_online(rig, "what a play that was")[0] == INWORLD
-
-
-def test_names_from_older_evenings_and_rows_put_right_are_known(rig):
-    """Endorsed last week and never seen again: the store still has the name. And a game row
-    read wrong at first, then put right in place, names the right one."""
-    online_on()
-    rig.line("You endorsed Biscuit!", who=None, channel="system", ago=7 * 86400)
-    rig.line("started playing Overwatch.", who="Crumpet", channel="system", ago=30 * 86400,
+    spoken_online(rig, "hello there everybody", who="NoodleBonk", player_id=None)  # no player yet
+    spoken_online(rig, "somebody else in between", who="Lena")
+    spoken_online(rig, "thanks pixelpanda you saved us gj marv", who="NoodleBonk")  # found now
+    rig.line("Group up with me!", who="NoodleBonk", hero="Reinhardt")
+    spoken_online(rig, "the hero is known by now", who="NoodleBonk")
+    rig.line("NoodleBonk switched to Bastion (was Reinhardt).", who=None, channel="system",
              player_id=None)  # fmt: skip
-    assert spoken_online(rig, "biscuit was so good") is None
-    assert spoken_online(rig, "is crumpet coming later") is None
-    row = rig.line("You endorsed Kett!", who=None, channel="system")
-    assert spoken_online(rig, "what a play that was")[0] == INWORLD  # the gate has looked
-    rig.store.update_message(row, channel="system", text="You endorsed KettleBlack!")
-    assert spoken_online(rig, "ty kettleblack") is None
-    # a hero switch glued onto somebody's yap, from before the voice looked
-    rig.line("gg Crumble switched to Ana (was Mercy).", who="Lena", ago=1200)
-    old = rig.line("left the game.", who="Kett", channel="system", ago=1200, player_id=None)
-    rig.live._forget()  # as after a pause: every row is read again
-    assert spoken_online(rig, "ty crumble") is None
-    # a row put right long after it was on screen (the tidy-up after a long match)
-    rig.store.update_message(old, channel="system", text="left the game.", speaker_raw="Teacup")
-    rig.t += 400
-    assert spoken_online(rig, "bye teacup") is None
+    spoken_online(rig, "beep boop my friends", who="NoodleBonk")
+    spoken_online(rig, "and Lena once more", who="Lena")
+    spoken_online(rig, "a slip of the reading", who="NoodIeBonk", player_id=None)
+    spoken_online(rig, "the same slip with its player", who="NoodleBonkl", player_id=noodle)
+    spoken_online(rig, "add Zephyr#21834 [Kettle]: hi all", who="NoodleBonk")  # any shape
+    mine = [(said, by) for said, by in zip(rig.voice.said, rig.voice.online, strict=True)
+            if "Lena" not in said[0]]  # fmt: skip
+    assert len(mine) == 7
+    assert len({(said[2], by) for said, by in mine}) == 1  # one PC backup, one online voice
+    assert mine[0][1][0] == INWORLD  # and it is an online one, for every line
+    assert rig.voice.said[2][0].startswith("NoodleBonk says: ")  # the name goes with its line
+    assert rig.voice.online[2] is not None
+    cast = rig.live._matches[rig.match]
+    assert (cast.heard, cast.changed) == (2, 0)
 
 
-def test_a_name_added_in_settings_counts_for_the_very_next_line(rig):
+def test_two_people_with_similar_names_stay_two(rig):
     online_on()
-    assert spoken_online(rig, "gj zephyr")[0] == INWORLD  # nobody the app knows
-    config.save_identity(("Zephyr",), ())  # "that's me", seconds later
-    assert spoken_online(rig, "gj zephyr again") is None
-    config.save_identity((), ("Zephyr",))  # as many names as before, another one
-    assert spoken_online(rig, "zephyr on crew now") is None
+    one = spoken_online(rig, "hello there everybody", who="MoonPebble")
+    two = spoken_online(rig, "what a round that was", who="MoonPebbles")  # another player
+    assert one != two
+    assert spoken_online(rig, "and one more from me", who="MoonPebble") == one
+    assert spoken_online(rig, "me again as well", who="MoonPebbles") == two
+    # read without a player, and close to both: nobody can say whose, so it is nobody's
+    spoken_online(rig, "who might this be", who="MoonPebbleS1", player_id=None)
+    assert rig.live._matches[rig.match].heard == 3
 
 
-def test_a_line_that_looks_like_more_than_one_persons_words_stays_on_the_pc(rig):
+def test_a_line_of_another_match_in_between_deals_nothing_anew(rig):
+    """Two people who would have the same voice: the second one got the next free one, and
+    keeps it when a line with another match id came in between (#1077)."""
+    config.save_read_aloud_voices((0, 1))
+    names = ("Ana", "Lena", "Kettle")
+    own = {name: own_voice(key_of(rig.add(name), name), (0, 1)) for name in names}
+    first, second = next((a, b) for a in names for b in names if a < b and own[a] == own[b])
+
+    def spoken(text, who, **more):
+        rig.line(text, who=who, **more)
+        rig.wait(2.5)
+        rig.voice.finish()
+        return rig.voice.said[-1][2]
+
+    assert spoken("hello there everybody", first) == own[first]
+    moved = spoken("what a round that was", second)
+    assert moved != own[second]
+    other = rig.store.start_match(rig.store.start_session(rig.t), rig.t, "heroselect")
+    spoken("a line of another match", "Teapot", match=other)
+    assert spoken("back in the first match", second) == moved
+    assert spoken("and me as well again", first) == own[first]
+
+
+def test_a_line_whose_online_voice_failed_is_the_pcs_and_the_next_is_online_again(rig, caplog):
     online_on()
-    assert spoken_online(rig, "add my main Zephyr#21834 for comp") is None
-    assert spoken_online(rig, "nice [Kettle]: hi all") is None
-    assert spoken_online(rig, "gg wp Kettle switched to Ana (was Mercy).") is None
-    counts = rig.live._online
-    assert counts["a BattleTag in it"] == 1 and counts["two people's lines in one"] == 1
-    assert counts["a game row glued on"] == 1 and counts["asked"] == 0
+    with caplog.at_level("INFO"):
+        first = spoken_online(rig, "hello there everybody")
+        rig.line("this one will fail", who="Ana")
+        rig.wait(2.5)
+        job = len(rig.voice.said)
+        rig.voice.tell("online", job, "failed", "no sound within 1.5 s", True, 20, *first, 0.0,
+                       False)  # fmt: skip
+        rig.voice.finish()
+        assert spoken_online(rig, "and online again") == first
+        assert len(voices(rig)) == 1  # the same backup for every line, the same online voice
+        rig.line("the next match begins", who="Somebody", match=rig.store.start_match(
+            rig.store.start_session(rig.t), rig.t, "heroselect"))  # fmt: skip
+        rig.wait(1.0)
+    said = [r.getMessage() for r in caplog.records]
+    assert any("the PC's voice speaks name and line: the online voice failed" in m for m in said)
+    assert any("the online voice is back" in m for m in said)
+    summary = next(m for m in said if "voice: match" in m)
+    assert "1 people heard, 1 changed their voice" in summary
 
 
-def test_the_translation_is_checked_too_when_it_is_what_goes_out(rig):
+def test_a_first_line_whose_online_voice_failed_is_no_change_of_voice(rig):
     online_on()
-    rig.add("Sombrero")
-    config.save_read_aloud_translation(True)
-    line = rig.line("hola a todos", who="Ana")
-    rig.store.set_translation(line, "hello sombrero", "ES", "EN")
+    rig.line("the network is down", who="Ana")
     rig.wait(2.5)
-    assert rig.voice.said[-1][0].endswith("hello sombrero") and rig.voice.online[-1] is None
+    job = len(rig.voice.said)
+    rig.voice.tell("online", job, "failed", "no sound within 1.5 s", True, 20,
+                   *rig.voice.online[-1], 0.0, False)  # fmt: skip
+    rig.voice.finish()
+    rig.line("never sounded at all", who="Lena")
+    rig.wait(2.5)
+    rig.voice.tell("skipped", len(rig.voice.said), "hushed")
+    cast = rig.live._matches[rig.match]
+    assert (cast.heard, cast.changed) == (1, 0)  # only the PC's voice ever sounded
 
 
-def test_when_the_name_check_cant_be_made_the_pcs_voice_speaks(rig, monkeypatch):
+def test_the_cap_and_a_pause_move_a_person_to_their_backup_once(rig, caplog):
+    """The backup is the PC's voice dealt to that person for the match: it speaks name and
+    line, and the person stays with it."""
     online_on()
-    monkeypatch.setattr(rig.store, "player_names", lambda: 1 / 0)
-    assert spoken_online(rig, "hello there everybody") is None
-    assert rig.live._online["not checked"] == 1
+    ana = spoken_online(rig, "hello there everybody")
+    lena = spoken_online(rig, "what a round that was", who="Lena")
+    backups = {"Ana": rig.voice.said[0][2], "Lena": rig.voice.said[1][2]}
+    rig.voice.paused_online = True  # three failures in a row (the service says so)
+    with caplog.at_level("INFO"):
+        assert spoken_online(rig, "paused for five minutes") is None
+    assert rig.voice.said[-1][2] == backups["Ana"]
+    assert any("online voices paused" in r.getMessage() for r in caplog.records)
+    rig.voice.paused_online = False
+    assert spoken_online(rig, "online works again") is None  # one change, not two
+    assert rig.voice.said[-1][2] == backups["Ana"]
+    assert spoken_online(rig, "i never left", who="Lena") == lena
+    rig.spend.usd = config.ai_cap()  # the month's cap is reached
+    assert spoken_online(rig, "too expensive this month", who="Lena") is None
+    assert rig.voice.said[-1][2] == backups["Lena"]
+    rig.spend.usd = 0.0
+    assert spoken_online(rig, "somebody new comes in", who="Kettle")[0] == INWORLD
+    counts = rig.live._online
+    assert counts["online voices paused"] == 2 and counts["the month's cap"] == 1
+    cast = rig.live._matches[rig.match]
+    assert (cast.heard, cast.changed) == (3, 2) and ana != lena
+    rig.live._spend = lambda: None  # --dev: nothing is ever sent
+    assert spoken_online(rig, "never in dev mode", who="Spoon") is None
 
 
-def test_a_voice_of_their_own_the_cap_and_a_pause_keep_a_line_on_the_pc(rig):
+def test_with_online_voices_a_hero_brings_no_character_and_a_picked_voice_stays(rig, caplog):
     online_on()
-    rig.store.set_voice(rig.add("Ana"), 4)  # picked on the profile
-    assert spoken_online(rig, "my own voice please") is None
-    rig.store.set_voice(rig.players["Ana"], None)
     config.save_read_aloud_hero(True)
     rig.line("Group up with me!", who="Ana", hero="Reinhardt")
-    assert spoken_online(rig, "the knight speaks now") is None  # the hero brought a voice
-    config.save_read_aloud_hero(False)
-    assert spoken_online(rig, "back to an online voice")[0] == INWORLD
-    rig.spend.usd = config.ai_cap()  # the month's cap is reached
-    assert spoken_online(rig, "too expensive this month") is None
-    rig.spend.usd = 0.0
-    rig.voice.paused_online = True  # three failures in a row (the service says so)
-    assert spoken_online(rig, "paused for five minutes") is None
-    rig.voice.paused_online = False
-    rig.live._spend = lambda: None  # --dev: nothing is ever sent
-    assert spoken_online(rig, "never in dev mode") is None
-    counts = rig.live._online
-    assert counts["a voice of their own"] == 2 and counts["the month's cap"] == 2
-    assert counts["online voices paused"] == 1
+    assert spoken_online(rig, "no knight with online voices")[0] == INWORLD
+    assert rig.voice.said[-1][2] in config.read_aloud_voices()  # the backup is a ticked one
+    rig.store.set_voice(rig.add("Lena"), 4)  # picked on the profile: the PC's voice
+    assert spoken_online(rig, "my own voice please", who="Lena") is None
+    assert rig.voice.said[-1][2] == 4
+    with caplog.at_level("INFO"):
+        rig.store.set_voice(rig.players["Ana"], 7)  # picked in the middle of the match
+        assert spoken_online(rig, "picked just now") is None
+    assert rig.voice.said[-1][2] == 7
+    assert any("picked on their profile" in r.getMessage() for r in caplog.records)
+    assert rig.live._online["a voice of their own"] == 2
 
 
 def test_what_a_sent_line_costs_goes_to_the_months_spending_and_the_log_says_it(rig, caplog):
@@ -830,7 +887,8 @@ def test_what_a_sent_line_costs_goes_to_the_months_spending_and_the_log_says_it(
             assert rig.voice.online[-1] is not None
             rig.voice.tell("online", job, how, "", sent, 20, *rig.voice.online[-1], first, False)
             rig.voice.finish()
-        assert spoken_online(rig, "thanks pixelpanda") is None
+        rig.store.set_voice(rig.add("Lena"), 4)
+        assert spoken_online(rig, "thanks pixelpanda", who="Lena") is None
         rig.voice.tell("online", 99, "asked", "", True, 45, INWORLD, "Chip", 0.5, True)  # Try it
         assert rig.spend.usd == pytest.approx((3 * 20 + 45) * 15 / 1e6)  # sent is billed
         rig.line("the next match begins", who="Somebody", match=rig.store.start_match(
@@ -840,6 +898,7 @@ def test_what_a_sent_line_costs_goes_to_the_months_spending_and_the_log_says_it(
     assert "5 spoken" in summary
     assert "online voices: 4 (1 of them said before, free), first sound typically 0.35 s" in summary
     assert "about $0.0016 ($0.0016 since the app started)" in summary
-    assert "the PC's voice instead: 1 a name in it, 1 the online voice failed" in summary
+    assert "the PC's voice instead: 1 a voice of their own, 1 the online voice failed" in summary
+    assert "5 people heard, 0 changed their voice" in summary  # a first line that failed
     assert rig.live._online == {} and rig.live._cost == 0.0  # a new match counts anew
     assert rig.live._cost_evening == pytest.approx(105 * 15 / 1e6)  # the evening goes on

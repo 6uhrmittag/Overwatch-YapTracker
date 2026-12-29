@@ -11,9 +11,10 @@ the parent is killed). Two one-way pipes: lines to say go down one, what happene
 comes up the other.
 
 Down: ("say", id, text, lang, voice, speed, volume, steps, online) | ("hush",) | None (end).
-      online: None, or (model, voice) for an online voice (#1032, voice/online.py): the line's
-      own words are asked of OpenRouter and play while they arrive; its name is made here and
-      goes in front. No first sound in time, an error, no key: the line is made here, as ever.
+      online: None, or (model, voice) for an online voice (#1032, voice/online.py): the name
+      and the line are asked of OpenRouter as one text (#1077: one voice says both) and play
+      while they arrive. No first sound in time, an error, no key: name and line are made
+      here, as ever, by `voice`.
       ("key", key): the user's OpenRouter key, or "" (online voices are off). Only over this
       pipe: never an argument or in the environment, where other programs could read it.
       ("ahead", folder, [(words, lang, voice)], speed, steps): sounds to have ready (#1030),
@@ -77,7 +78,6 @@ PACE_WEIGHT = 0.3  # how much the newest line counts in that guess
 FOLLOW_S = 60.0  # the line after a name never comes (it can't happen): the sound thread goes on
 FOLLOW_LOOK_S = 0.05  # how often a hush is looked for while the line after a name is made
 WARM_S = 5.0  # in a match, this often it is seen to that a connection for online voices is open
-ONLINE_NAME = 0.8  # of full scale: a name in front of an online line, as loud as that line
 
 
 def real_engine(folder: Path):
@@ -242,9 +242,8 @@ class _Server:
                 continue
             wall, cpu = time.monotonic(), time.thread_time()
             texts = [text] if isinstance(text, str) else [part for part in text if part]
-            # An online voice first, before anything joins a name to its line below: only
-            # the line's own words may go out.
-            if online is not None and self._online(engine, sounds, line, texts):
+            # An online voice first: when it can't, name and line are made here, below.
+            if online is not None and self._online(line, texts):
                 continue
             name = None  # a name to make afterwards, for the next time
             follow = None  # the name sounds already: the line goes to the sound thread here
@@ -319,21 +318,21 @@ class _Server:
         self._warmed = time.monotonic()
         threading.Thread(target=self._speech.warm, name="voice warm", daemon=True).start()
 
-    def _online(self, engine, sounds, line: tuple, texts: list[str]) -> bool:
+    def _online(self, line: tuple, texts: list[str]) -> bool:
         """An online voice speaks the line. True: it is on its way to the sound thread (or it
         was hushed). False: the PC's voice makes it, as if nobody had asked.
 
-        What goes out is the line's own words, `texts[-1]`, and nothing else. Its name
-        ("Noodle says") is made here meanwhile and goes in front of the line's sound."""
+        What goes out is the name and the line as one text ("Noodle says: nice"), so one
+        voice says both (#1077; Marv, 2026-12-29: names may go online), and nothing else."""
         from yaptracker.voice import online as net
-        from yaptracker.voice.arriving import Arriving, Line, kept, key_of, name_pcm
-        from yaptracker.voice.cache import key_of as local_key
-        from yaptracker.voice.engine import spoken
+        from yaptracker.voice.arriving import Arriving, Line, kept, key_of
 
         round_, asked, job, text, lang, voice, speed, volume, steps, (model, voice_id) = line
         # The line by its place, never "the last part that isn't empty": with an empty line
-        # that would be the name, and a name never goes out.
-        words = text if isinstance(text, str) else (text[-1] if text else "")
+        # that would be the name, and a name alone is nothing to say.
+        said = text if isinstance(text, str) else (text[-1] if text else "")
+        name = text[0] if not isinstance(text, str) and len(text) == 2 else ""
+        words = f"{name}: {said}" if name and isinstance(said, str) else said
         wall, cpu = time.monotonic(), time.thread_time()
         offered = net.MODELS.get(model)
         who = offered.voice(voice_id) if offered is not None else None
@@ -344,7 +343,7 @@ class _Server:
                  anew: bool = False) -> None:  # fmt: skip
             self._send("online", job, how, why, sent, len(words), model, voice_id, first, anew)
 
-        if not isinstance(words, str) or not words.strip() or not 1 <= len(texts) <= 2:
+        if not isinstance(said, str) or not said.strip() or not 1 <= len(texts) <= 2:
             told("failed", "no line to speak")
             return False
         if who is None or not key:
@@ -352,52 +351,25 @@ class _Server:
             return False
         kept_key = key_of(model, voice_id, words, speed)
         found = self._kept.get(kept_key)
-        box: dict = {}
-        asking = None
         if found is None:
-
-            def ask() -> None:
-                try:
-                    box["answer"] = self._speech.ask(key, model, voice_id, words, speed)
-                except Exception as error:
-                    box["error"] = error
-
-            asking = threading.Thread(target=ask, name="voice asks", daemon=True)
-            asking.start()
-        head = b""
-        if len(texts) == 2:  # the name: kept, or made while the answer is on its way
-            try:
-                name_key = local_key(texts[0], lang, voice, speed, steps)
-                name = sounds.get(name_key)
-                if name is None:
-                    name = spoken(engine, texts[0], lang, voice, speed, steps)
-                    sounds.put(name_key, name)
-                if len(name):
-                    head = name_pcm(name, engine.rate, net.RATE, ONLINE_NAME * volume)
-            except Exception as error:  # the line still sounds, without its name
-                self._send("trouble", f"a name for an online line: {type(error).__name__}")
-        if asking is not None:
-            asking.join()  # FIRST_S at the latest: `ask` gives up by itself
-            error = box.get("error")
-            if error is not None:
+            try:  # FIRST_S at the latest: `ask` gives up by itself
+                answer = self._speech.ask(key, model, voice_id, words, speed)
+            except Exception as error:
                 told("failed", str(error) or type(error).__name__, bool(getattr(error, "sent", 0)))
                 return False
-            answer = box["answer"]
             arriving = Arriving(answer, lambda rate, pcm: self._kept.put(kept_key, rate, pcm))
             told("asked", "", True, answer.first_s, answer.anew)
         else:
             arriving = kept(*found)
             told("kept")
-        if arriving.rate != net.RATE and head:  # never yet: the name would be at the wrong rate
-            head = b""
-        sound = Line(arriving, head, who.gain * min(1.0, max(0.0, volume)), len(words))
+        sound = Line(arriving, who.gain * min(1.0, max(0.0, volume)), len(words))
         if round_ != self._round:
             sound.close()
             self._send("skipped", job, "hushed")
             return True
         seconds = sound.seconds()
         if found is not None:  # all there: its length is known, whatever its thread is at
-            seconds = len(head) / 2 / net.RATE + len(found[1]) / 2 / found[0]
+            seconds = len(found[1]) / 2 / found[0]
         made = (wall - asked, time.monotonic() - wall, time.thread_time() - cpu,
                 seconds, (int(found is not None), 1, "online"))  # fmt: skip
         self._sounds.put((round_, job, sound, made, None))  # waits while one waits already

@@ -102,9 +102,10 @@ class ReadAloud:
             online: tuple[str, str] | None = None) -> int | None:  # fmt: skip
         """One line to the voice, with the volume and speed of Settings. None: it isn't on.
         before: who is talking ("Noodle says"), a sound of its own in front of the line.
-        online: (model, voice) of an online voice (#1032) for `text`, and only for it:
-        `before` is always spoken by the PC's voice. The caller decides which lines may go
-        out; while online voices are paused after trouble, the PC's voice speaks anyway."""
+        online: (model, voice) of an online voice (#1032) for `before` and `text`, as one
+        request (#1077); `voice` is the backup that speaks both when the online voice can't.
+        The caller decides which lines may go out; while online voices are paused after
+        trouble, the PC's voice speaks anyway."""
         child = self._child
         if child is None:
             return None
@@ -181,7 +182,7 @@ class ReadAloud:
         return self.say(TRY_IT, "en", voice) is not None
 
     def try_online(self, model: str, voice: str) -> bool:
-        """Settings -> Try it for an online voice: the same fixed line, no name in it. It is
+        """Settings -> Try it for an online voice: the same fixed line. It is
         billed like any line (the live voice counts it into the month's spending)."""
         self.hush()
         mine = config.read_aloud_voices()[0]  # speaks it when the online voice can't
