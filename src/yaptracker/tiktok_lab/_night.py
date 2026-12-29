@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from functools import cached_property
 from pathlib import Path
+from types import SimpleNamespace
 
 from yaptracker import config, days, paths, yapped, yapped_ai
 from yaptracker.auto_translate import outgoing
@@ -107,15 +108,35 @@ class Night:
 
     @cached_property
     def _tonight(self) -> set[str]:
-        """The names of everybody who typed that evening (3 letters or more: a shorter
-        "name" is a misread and names nobody), and the user's and their crew's."""
+        """The names of that evening: who typed, whom the game's own rows and wheel lines
+        name, and everybody with a sticker or a note, whenever they were met. Of 3 letters
+        or digits and more (a shorter "name" is nearly always a misread, and would drop every
+        page); the user's and their crew's whatever their length. No match read: an error,
+        so nothing is called free of names."""
         ids = [match.id for match in self.matches]
+        if not ids:
+            raise sqlite3.OperationalError("no match of that evening was read")
         with contextlib.closing(yapped.open_read_only(self._db)) as conn:
-            rows = conn.execute(
-                "SELECT DISTINCT speaker_raw FROM chat_messages WHERE channel != 'system' AND "
-                f"match_id IN ({','.join('?' * len(ids))})", tuple(ids)).fetchall()  # fmt: skip
-        names = {row[0] or "" for row in rows} | {*self._identity.me, *self._identity.crew}
-        return {key for key in map(yapped.name_key, names) if len(key) >= 3}
+            marks = ",".join("?" * len(ids))
+            rows = conn.execute("SELECT channel, speaker_raw, hero, text FROM chat_messages "
+                                f"WHERE match_id IN ({marks})", tuple(ids)).fetchall()  # fmt: skip
+            kept = conn.execute(
+                "SELECT display_name FROM players WHERE verdict IS NOT NULL OR "
+                "COALESCE(notes, '') != '' UNION SELECT a.alias FROM player_aliases a JOIN "
+                "players p ON p.id = a.player_id WHERE p.verdict IS NOT NULL OR "
+                "COALESCE(p.notes, '') != ''").fetchall()  # fmt: skip
+        names = {name or "" for (name,) in kept}
+        for channel, speaker, hero, text in rows:
+            if channel != "system":
+                names.add(speaker or "")
+            row = SimpleNamespace(channel=channel, speaker_raw=speaker, hero=hero, text=text or "")
+            names.update(yapped.row_names(row))
+        long = {name for name in names if sum(c.isalnum() for c in name) >= 3}
+        long |= {*self._identity.me, *self._identity.crew}
+        return {yapped.name_key(name) for name in long} - {
+            "",
+            "you",
+        }  # "you": a misread speaker, would drop every line with it
 
     def names_nobody_here(self, text: str) -> bool:
         """For words that are not a chat line (a page of the slug's diary): no name of
@@ -188,12 +209,17 @@ class Night:
     def slug_pages(self) -> list[dict]:
         """The pages the slug wrote on this evening (Silly Lab, #912), oldest first, each with
         its number in her whole diary ("page"). A page with the name of somebody of that
-        evening in it is left out; the lines she quotes are the idea's to check against
-        `lines` (a flagged or deleted one since she wrote)."""
+        evening in it, or a word about the result, is left out; the lines she quotes are the
+        idea's to check against `lines` (a flagged or deleted one since she wrote)."""
         book = slug.diary(_files.load("slug").get("pages"))
         mine = [{**page, "page": number} for number, page in enumerate(book, 1)
                 if page.get("day") == self.day]  # fmt: skip
-        return [page for page in mine if self.names_nobody_here(str(page.get("text") or ""))]
+        here = {match.id for match in self.matches}  # her match: one whose names we know
+        return [page for page in mine if page.get("match") in here and self._page_ok(page)]
+
+    def _page_ok(self, page: dict) -> bool:
+        text = str(page.get("text") or "")
+        return slug.calm(text) and self.names_nobody_here(text)
 
 
 def evenings(limit: int = 30, db: Path | None = None) -> list[str]:
