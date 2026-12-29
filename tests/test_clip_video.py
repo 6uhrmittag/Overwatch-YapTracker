@@ -108,3 +108,79 @@ def test_without_windows_it_says_so(tmp_path):
     with pytest.raises(VideoUnavailable, match="needs Windows"):
         write_mp4(tmp_path / "video.mp4", [b"f"], 1080, 1920)
     assert not (tmp_path / "video.mp4").exists()
+
+
+class SoundWriter(FakeWriter):
+    """A fake that takes sound too, as the real one does when asked."""
+
+    def __init__(self, *args, sound=False):
+        super().__init__(*args)
+        self.with_sound, self.pieces, self.order = sound, [], []
+
+    def write(self, frame):
+        super().write(frame)
+        self.order.append("frame")
+
+    def sound(self, pcm):
+        self.pieces.append(pcm)
+        self.order.append("sound")
+
+    def close(self):
+        self.path.write_bytes(fake_mp4(self.frames, *self.shape, self.fps,
+                                       sound_s=len(b"".join(self.pieces)) / 176_400))  # fmt: skip
+
+
+def test_sound_goes_in_piece_by_piece_and_is_as_long_as_the_pictures(tmp_path):
+    made = []
+
+    def opener(*args, **more):
+        made.append(SoundWriter(*args, **more))
+        return made[0]
+
+    short = bytes(range(200)) * 882  # one second of "sound", the video is two
+    was = write_mp4(tmp_path / "video.mp4", (b"f" for _ in range(60)), 1080, 1920, opener=opener,
+                    count=60, sound=short)  # fmt: skip
+    writer = made[0]
+    assert writer.with_sound and writer.order == ["frame", "sound"] * 60
+    assert {len(piece) for piece in writer.pieces} == {1470 * 4}
+    whole = b"".join(writer.pieces)
+    assert whole[: len(short)] == short and not any(whole[len(short) :]), "then silence"
+    assert was.audio and abs(was.audio_seconds - was.seconds) < 0.1
+
+
+def test_sound_that_is_too_long_is_cut_at_the_last_picture(tmp_path):
+    made = []
+
+    def opener(*args, **more):
+        made.append(SoundWriter(*args, **more))
+        return made[0]
+
+    write_mp4(tmp_path / "video.mp4", [b"f"] * 3, 1080, 1920, opener=opener, sound=b"\1" * 176_400)
+    assert len(b"".join(made[0].pieces)) == 3 * 1470 * 4
+
+
+def test_without_sound_the_opener_is_asked_as_before(tmp_path):
+    asked = []
+
+    def opener(*args, **more):
+        asked.append(more)
+        return FakeWriter(*args)
+
+    was = write_mp4(tmp_path / "video.mp4", [b"f"], 1080, 1920, opener=opener)
+    assert asked == [{}] and not was.audio
+
+
+def test_a_long_video_with_sound_leaves_room_for_it(tmp_path):
+    made = []
+
+    def opener(*args, **more):
+        made.append(SoundWriter(*args, **more))
+        return made[-1]
+
+    frames = 30 * 120
+    write_mp4(tmp_path / "a.mp4", (b"f" for _ in range(frames)), 1080, 1920, opener=opener,
+              count=frames, sound=b"")  # fmt: skip
+    write_mp4(tmp_path / "b.mp4", (b"f" for _ in range(frames)), 1080, 1920, opener=FakeWriter,
+              count=frames)  # fmt: skip
+    silent = int(clip_video.MAX_BYTES * 8 * 0.9 * 30 / frames)
+    assert made[0].bitrate == silent - clip_video.SOUND_BYTES * 8

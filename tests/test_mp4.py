@@ -20,8 +20,10 @@ def fake_mp4(
     profile: int = 100,
     index_first: bool = False,
     pictures: bytes = b"PICTURES",
+    sound_s: float = 0.0,
 ) -> bytes:
-    """ftyp, the pictures, the index: the order Windows' encoder writes."""
+    """ftyp, the pictures, the index: the order Windows' encoder writes. `sound_s`: a second
+    track, sound of that length."""
     ftyp = box(b"ftyp", b"isom", bytes(4), b"isomavc1")
     spot = len(ftyp) + 8  # where the pictures start
     avcc = box(b"avcC", bytes([1, profile, 0, 40]))
@@ -38,7 +40,20 @@ def fake_mp4(
         box(b"hdlr", bytes(8), b"vide", bytes(13)),
         box(b"minf", stbl),
     )
-    moov = box(b"moov", box(b"trak", mdia))
+    heard = box(
+        b"mdia",
+        box(b"mdhd", bytes(12), struct.pack(">II", 44100, int(sound_s * 44100)), bytes(4)),
+        box(b"hdlr", bytes(8), b"soun", bytes(13)),
+        box(
+            b"minf",
+            box(
+                b"stbl",
+                box(b"stts", bytes(4), struct.pack(">III", 1, int(sound_s * 44100 / 1024), 1024)),
+                box(b"stco", bytes(4), struct.pack(">II", 1, spot)),
+            ),
+        ),
+    )
+    moov = box(b"moov", box(b"trak", mdia), *([box(b"trak", heard)] if sound_s else []))
     mdat = box(b"mdat", pictures)
     if index_first:
         return ftyp + moov + mdat
@@ -131,3 +146,21 @@ def test_a_file_held_for_a_moment_is_tried_again(tmp_path, monkeypatch):
     monkeypatch.setattr(mp4.time, "sleep", lambda s: None)
     monkeypatch.setattr(type(path), "replace", held_once)
     assert mp4.faststart(path) is True and mp4.info(path).faststart
+
+
+def test_reads_how_long_the_sound_is(tmp_path):
+    path = tmp_path / "clip.mp4"
+    path.write_bytes(fake_mp4(frames=60, sound_s=2.0))
+    was = mp4.info(path)
+    assert was.audio and was.audio_seconds == pytest.approx(2.0, abs=0.03)
+    assert (was.frames, was.seconds, was.codec) == (60, 2.0, "avc1"), "the pictures as before"
+    path.write_bytes(fake_mp4(frames=60))
+    assert mp4.info(path).audio_seconds == 0
+
+
+def test_the_index_move_keeps_both_tracks(tmp_path):
+    path = tmp_path / "clip.mp4"
+    path.write_bytes(fake_mp4(frames=60, sound_s=2.0))
+    assert mp4.faststart(path)
+    was = mp4.info(path)
+    assert was.faststart and was.audio and was.audio_seconds == pytest.approx(2.0, abs=0.03)
