@@ -213,6 +213,19 @@ def test_another_evening_has_its_own_lines_and_the_days_are_listed(rig):
     assert _night.Night("2001-01-01").lines() == [] and _night.Night("2001-01-01").matches == []
 
 
+def test_quiet_means_no_line_at_all_and_no_hole_in_the_recording(rig):
+    night = tiktok_rig.evening(rig, 1)
+    duck = next(line for line in night.lines() if "duck" in line.text)
+    quack = next(line for line in night.lines() if line.text == "quack")
+    assert night.quiet(duck.ts, quack.ts)
+    shown = night.lines()
+    hidden = next(a for a, b in zip(shown, shown[1:], strict=False) if b.ts - a.ts > 25)
+    after = shown[shown.index(hidden) + 1]
+    assert not night.quiet(hidden.ts, after.ts), "a line the videos never show was typed there"
+    rig.store.close_gap(rig.store.open_gap(duck.ts + 10, "paused"), duck.ts + 20)
+    assert not night.quiet(duck.ts, quack.ts), "the recording has a hole there"
+
+
 def test_only_own_and_duo_lines_can_be_handed_to_the_ai(rig):
     night = tiktok_rig.evening(rig, 1)
     sent = night.sendable(night.lines())

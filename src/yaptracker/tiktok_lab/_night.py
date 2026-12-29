@@ -140,6 +140,18 @@ class Night:
         return [line for line in self._all if line.wheel and line.own
                 and (match is None or line.match == match)]  # fmt: skip
 
+    def quiet(self, start: float, end: float) -> bool:
+        """Nobody typed anything between these two times, and nothing went unrecorded: also
+        no line that `lines` leaves out (a flagged one, a deleted one, one with a name in it).
+        For an idea that says "nothing came for 4 minutes": only then is that true."""
+        typed = self.read(
+            "SELECT COUNT(*) FROM chat_messages WHERE ts > ? AND ts < ? AND channel != 'system' "
+            "AND hero IS NULL", (start, end))  # fmt: skip
+        gaps = self.read(
+            "SELECT COUNT(*) FROM capture_gaps WHERE started_at < ? AND "
+            "COALESCE(ended_at, 1e18) > ?", (end, start))  # fmt: skip
+        return bool(typed) and bool(gaps) and typed[0][0] == 0 and gaps[0][0] == 0
+
     def sendable(self, lines: list[Line]) -> list[OwnLine]:
         """These lines as the AI's door takes them: only mine and my duo's, never somebody's."""
         return [OwnLine("you" if line.who == ME else "crew", line.text)
