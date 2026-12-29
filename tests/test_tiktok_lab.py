@@ -641,7 +641,9 @@ def test_names_that_cannot_be_read_mean_no_line_at_all(rig, monkeypatch):
     assert night.lines() == [] and not night.nameless("hello")
 
 
-def test_a_finished_plan_that_may_not_be_shown_falls_back(rig, tmp_path):
+def test_a_finished_plan_that_may_not_be_shown_falls_back_and_an_unsafe_plan_makes_nothing(
+    rig, tmp_path
+):
     from dataclasses import replace
 
     night = tiktok_rig.evening(rig, 1)
@@ -650,6 +652,9 @@ def test_a_finished_plan_that_may_not_be_shown_falls_back(rig, tmp_path):
     assert _make.safe(plan, plan, night) and not _make.safe(bad, plan, night)
     assert not _make.safe(replace(plan, hook="we lost that Overwatch match"), plan, night)
     assert _make.safe(replace(plan, caption="the soup was never found"), plan, night)
+    assert make(replace(DEMO, plan=lambda n, p: bad), night, tmp_path) is None
+    lost = replace(plan, hook="we lost that Overwatch match")
+    assert make(replace(DEMO, plan=lambda n, p: lost), night, tmp_path) is None
     falls_back = replace(DEMO, plan=lambda n, p: replace(plan, finish=lambda: bad))
     draft = make(falls_back, night, tmp_path)
     assert draft is not None and tiktok_rig.STRANGER not in draft.caption
