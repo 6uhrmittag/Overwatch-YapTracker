@@ -96,8 +96,8 @@ def test_every_sample_plays_in_order_and_the_output_stays_open():
     assert played.seconds == 0.5 and mm.unprepared == len(mm.written)
     out.play(pieces(tone(0.2)), RATE)
     assert mm.opens == 1 and mm.closes == 0  # opening it costs up to half a second
-    out.play(pieces(tone(0.2)), RATE * 2)  # another rate: another output
-    assert mm.opens == 2 and mm.closes == 1
+    out.play(pieces(tone(0.2)), RATE * 2)  # another rate: another output, and both stay
+    assert mm.opens == 2 and mm.closes == 0
     out.close()
     assert mm.closes == 2
 
@@ -210,3 +210,40 @@ def test_without_a_loudspeaker_a_line_still_takes_its_time_and_stops():
     began = time.monotonic()
     played = out.play(pieces(tone(3.0)), RATE)
     assert not played.whole and played.seconds == 3.0 and time.monotonic() - began < 2.0
+
+
+def test_lines_at_two_rates_keep_an_output_each_and_say_when_they_began_and_ended():
+    """#1078: the PC's voice and the online ones differ in rate. Opening an output takes up
+    to half a second beside a match, so each rate keeps its own."""
+    mm = FakeMm()
+    out = WaveOut(mm)
+    before = time.monotonic()
+    first = out.play([tone(0.2)], RATE)
+    assert first.whole and before <= first.started < first.ended
+    assert first.ended - first.started >= 0.15  # over when Windows is done, not sooner
+    out.play([tone(0.1)], 2 * RATE)
+    out.play([tone(0.1)], RATE)
+    out.play([tone(0.1)], 2 * RATE)
+    assert mm.opens == 2 and mm.closes == 0
+    out.close()
+    assert mm.closes == 2
+    silent = SilentOutput(seconds=0.05).play([tone(1.0)], RATE)
+    assert silent.started <= silent.ended and silent.whole
+
+
+def test_a_sound_windows_never_finishes_is_given_up_and_the_next_line_plays(monkeypatch):
+    """#1078: the output went away in the middle and Windows never calls the blocks done.
+    The sound thread must not wait for good (PlaySound's player gave up too, #1011)."""
+    from yaptracker.voice import stream
+
+    monkeypatch.setattr(stream, "LATE_S", 0.3)
+    mm = FakeMm()
+    mm._done = lambda header: None  # never done
+    out = WaveOut(mm)
+    began = time.monotonic()
+    with pytest.raises(OSError, match="never finished"):
+        out.play([tone(0.2)], RATE)
+    assert 0.4 <= time.monotonic() - began < 10.0  # its length and LATE_S, not for ever
+    assert mm.closes == 1 and mm.resets >= 1  # let go of: the next line opens it anew
+    del mm._done
+    assert out.play([tone(0.1)], RATE).whole and mm.opens == 2

@@ -2,9 +2,10 @@
 with the user's own key, off by default. Faster and better sounding than the PC's voice, which
 needs a second of one core beside the game; the PC's voice stays the fallback for everything.
 
-What goes out (CLAUDE.md, Local-only): the text of the line to be spoken, already spelled out
-for a voice (voice/words.py). Never names, pictures or ids; flagged lines and lines with a known
-name in them never come here (voice/live.py decides, the PC's voice speaks them). Only providers
+What goes out (CLAUDE.md, Local-only): the name of who speaks and the text of the line to be
+spoken, already spelled out for a voice (voice/words.py), as one text (Marv, 2026-12-29, #1077:
+names may go online). Never pictures or ids; flagged lines and callouts never come here
+(voice/live.py decides). Only providers
 that keep nothing (`zdr`) and collect nothing, and not Google Vertex. Checked with requests that
 had to be refused (#1036): the routing is applied to speech requests.
 
