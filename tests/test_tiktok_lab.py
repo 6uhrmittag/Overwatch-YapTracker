@@ -298,42 +298,31 @@ def test_with_a_logo_the_video_opens_on_a_card_with_it_and_the_hook(rig, tmp_pat
     assert opened.cover().tobytes() == inner.cover().tobytes()
 
 
-def test_the_logo_stands_small_in_the_footer_and_picks_its_ground():
-    plain, light = Plain(), Plain("#f6eedb")
-    both = (a_logo("#ffb000"), a_logo("#203040"))
-    footed = _make.Footed(plain, voiced=True, logos=both)
-    box = footed.box()
-    assert box[0] > _make.Footed(plain, voiced=True).box()[0], "the words move right of it"
-    row = (SAFE[0], SAFE[3] - 70, SAFE[2], SAFE[3])
-
-    def colours(picture):
-        return {c for _, c in picture.image(0).crop(row).getcolors(99999)}
-
-    assert (255, 176, 0) in colours(footed) and (32, 48, 64) not in colours(footed)
-    on_light = _make.Footed(light, voiced=True, logos=both)
-    assert (32, 48, 64) in colours(on_light), "the dark one on a light ground"
-    assert (255, 176, 0) in colours(_make.Footed(light, voiced=True, logos=(both[0], None)))
-    alone = _make.Footed(plain, voiced=False, credit=False, logos=both)
-    assert alone.words == "" and (255, 176, 0) in colours(alone), "no words: the logo alone"
+def test_the_logo_and_its_hook_stand_on_the_middle_of_the_picture():
+    """Marv, 2026-12-30: "the logo is never centered. its always off to the left". The safe
+    zone's middle is 40 px left of the picture's (room for TikTok's buttons)."""
+    opened = _make.Opened(Plain(), "my Overwatch chat as a film, a very long one", (a_logo(), None))
+    left, _, right, _ = opened._box
+    assert abs((left + right) / 2 - clip.WIDTH / 2) <= 1
+    settled = opened.image(_make.LEAD - 1).convert("RGB")
+    drawn = ImageChops.difference(settled, opened._ground).getbbox()
+    assert abs((drawn[0] + drawn[2]) / 2 - clip.WIDTH / 2) <= 12, "logo and hook, both"
+    assert SAFE[0] <= drawn[0] and drawn[2] <= SAFE[2], "and still inside the safe zone"
 
 
-def test_a_footer_with_the_logo_alone_reads_the_ground_under_the_logo():
-    class Split(clip.Frames):  # light where the logo stands, dark in the far corner
-        frames = 2
-
-        def image(self, frame):
-            picture = Image.new("RGB", (clip.WIDTH, clip.HEIGHT), "#101010")
-            picture.paste("#f4f4f4", (300, 0, 780, clip.HEIGHT))
-            return picture
-
-    light, dark = Image.new("RGBA", (200, 80), "#ff0000"), Image.new("RGBA", (200, 80), "#0000ff")
-    footed = _make.Footed(Split(), voiced=False, credit=False, logos=(light, dark))
-    assert footed.words == ""
-    row = footed.image(0).crop((0, clip.SAFE[3] - 80, clip.WIDTH, clip.SAFE[3]))
-    colours = {colour for _, colour in row.getcolors(100000)}
-    assert (0, 0, 255) in colours and (255, 0, 0) not in colours, "the one for light grounds"
-    plain = _make.Footed(Split(), voiced=False, credit=False)
-    assert plain.image(0).tobytes() == Split().image(0).tobytes(), "nothing to add: untouched"
+def test_the_footer_has_the_words_and_never_a_logo(rig, tmp_path):
+    """A small logo beside the words was never in the middle: the opening card has it."""
+    night = tiktok_rig.evening(rig)
+    make(DEMO, night, tmp_path, logos=(a_logo(), None))
+    with_logo = tiktok_rig.Encoder.made[-1]
+    make(DEMO, night, tmp_path)
+    without = tiktok_rig.Encoder.made[-1]
+    assert with_logo.frames == without.frames + _make.LEAD
+    footed = _make.Footed(Plain(), voiced=True)
+    row = footed.image(0).crop((SAFE[0], SAFE[3] - 70, SAFE[2], SAFE[3]))
+    assert (255, 176, 0) not in {colour for _, colour in row.getcolors(99999)}
+    plain = _make.Footed(Plain(), voiced=False, credit=False)
+    assert plain.words == "" and plain.image(0).tobytes() == Plain().image(0).tobytes()
 
 
 def test_the_logo_is_the_users_own_file_and_its_switch_is_yappeds(rig):
@@ -365,7 +354,7 @@ def test_with_the_yaptracker_line_off_ai_voice_still_shows(rig, tmp_path, monkey
     asked = []
     real = _make.Footed
 
-    def footed(inner, voiced, credit=True, stop=None, **more):
+    def footed(inner, voiced, credit=True, stop=None):
         asked.append((voiced, credit))
         return real(inner, voiced, credit, stop)
 

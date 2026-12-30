@@ -88,7 +88,10 @@ def takes(plan: Plan, sound: str, speak: Speak) -> list[Take]:
 
 Logos = tuple[Image.Image | None, Image.Image | None]  # the user's own: for dark, for light
 LEAD = 36  # frames of the opening card that shows the user's logo (1.2 s)
-_SMALL_HIGH, _SMALL_WIDE, _FOOT_GAP = 60, 150, 16  # the logo in the footer, as YAPPED sets it
+# A logo stands on the middle of the picture, not of the safe zone (which leaves room for
+# TikTok's buttons on the right): a round mark 40 px beside the middle looks pushed aside.
+CENTRE = WIDTH // 2
+_HOOK_ROOM = 2 * (SAFE[2] - CENTRE)  # the opening card's hook, centred there, inside the zone
 
 
 def own_logos() -> Logos:
@@ -114,8 +117,10 @@ class Opened(Frames):
         self._ground = Image.blend(soft, Image.new("RGB", first.size, "#0d0b14"), 0.45)
         placed = picked_logo(*logos, self._ground)
         assert placed is not None, "Opened is only for a video with a logo"
-        self._logo, self._box = placed
-        self._hook = _draw.title(hook, 104, "#ffffff")
+        self._logo, (left, top, right, bottom) = placed
+        left = CENTRE - (right - left) // 2
+        self._box = (left, top, left + self._logo.width, bottom)
+        self._hook = _draw.title(hook, 104, "#ffffff", room=_HOOK_ROOM)
 
     def _state(self, frame: int) -> tuple:
         return ("open", frame) if frame < LEAD else self._inner._state(frame - LEAD)
@@ -127,7 +132,7 @@ class Opened(Frames):
         left, top, right, bottom = self._box
         size = 1 + 0.10 * (1 - _draw.ease(t / 0.35)) + 0.012 * math.sin(t * 5)  # lands, breathes
         _draw.put(picture, self._logo, (left + right) / 2, (top + bottom) / 2, size)
-        _draw.put(picture, self._hook, _draw.MIDDLE, bottom + 60 + self._hook.height / 2)
+        _draw.put(picture, self._hook, CENTRE, bottom + 60 + self._hook.height / 2)
         return picture
 
     def cover(self) -> Image.Image:
@@ -148,18 +153,12 @@ def opening_sound(track: bytes, music: bool) -> bytes:
 class Footed(Frames):
     """Any idea's pictures with the lab's footer on them: "AI voice" whenever a voice sounds
     (the voice model's license asks for generated content to be marked), also when the
-    YapTracker line is off. `logos`: the user's own, small in front of the words."""
+    YapTracker line is off. The user's logo is not here: it has the opening card (a small one
+    beside the words was never in the middle and too small to read, Marv 2026-12-30)."""
 
     def __init__(self, inner: Frames, voiced: bool, credit: bool = True,
-                 stop: Callable[[], bool] | None = None,
-                 logos: Logos = (None, None)) -> None:  # fmt: skip
+                 stop: Callable[[], bool] | None = None) -> None:  # fmt: skip
         self._inner, self.frames, self._stop = inner, inner.frames, stop
-        self._logos = tuple(
-            None
-            if logo is None
-            else video_art.fitted(logo.convert("RGBA"), _SMALL_HIGH, _SMALL_WIDE)  # fmt: skip
-            for logo in logos
-        )
         self.words = " \u00b7 ".join(part for part, on in ((AI_VOICE, voiced), (CREDIT, credit))
                                       if on)  # fmt: skip
 
@@ -174,37 +173,20 @@ class Footed(Frames):
         ImageDraw.Draw(mask).text((4, 2), self.words, fill=255, font=font)
         return mask
 
-    def _small(self, light: bool) -> Image.Image | None:
-        """The footer's logo for this ground: the one for light grounds where it is light."""
-        logo, dark = self._logos
-        return (dark or logo) if light else (logo or dark)
-
     def box(self) -> tuple[int, int, int, int]:
-        """Where the words stand: in the middle, or right of the logo with one."""
-        mask, middle = self._mask, (SAFE[0] + SAFE[2]) // 2
-        small = self._small(False)
-        wide = mask.width + (small.width + _FOOT_GAP if small is not None else 0)
-        left = middle - wide // 2 + (wide - mask.width)
+        """Where the words stand: in the middle of the safe zone, like an idea's pictures."""
+        mask = self._mask
+        left = (SAFE[0] + SAFE[2]) // 2 - mask.width // 2
         return (left, _FOOT_Y, left + mask.width, _FOOT_Y + mask.height)
 
     def image(self, frame: int) -> Image.Image:
         if self._stop is not None and frame % 30 == 0 and self._stop():
             raise Stopped("Overwatch started: the video waits")  # asked once a second of film
         picture = self._inner.image(frame).convert("RGB")
-        if not self.words and not any(self._logos):
-            return picture
-        box, middle = self.box(), (SAFE[0] + SAFE[2]) // 2
-        # The ground where the footer stands: under the words, or with none under the logo.
-        under = box if self.words else (middle - _SMALL_WIDE // 2, SAFE[3] - 6 - _SMALL_HIGH,
-                                        middle + _SMALL_WIDE // 2, SAFE[3] - 6)  # fmt: skip
-        light = sum(ImageStat.Stat(picture.crop(under).reduce(4)).mean) / 3
-        small = self._small(light > 150)
-        if small is not None:
-            left = box[0] - _FOOT_GAP - small.width if self.words else middle - small.width // 2
-            bottom = SAFE[3] - 6
-            picture.paste(small, (left, bottom - small.height), small)
         if not self.words:
             return picture
+        box = self.box()
+        light = sum(ImageStat.Stat(picture.crop(box).reduce(4)).mean) / 3
         ink = (40, 34, 52) if light > 150 else (214, 210, 226)
         picture.paste(Image.new("RGB", self._mask.size, ink), box[:2], self._mask)
         return picture
@@ -289,7 +271,7 @@ def make(idea: Idea, night: Night, pick: int = 0, sound: str = "all", root: Path
     logos = own_logos() if logos is None else logos
     opened = any(logos)
     inner = Opened(film.frames, plan.hook, logos) if opened else film.frames
-    frames = Footed(inner, voiced, credit, stop, logos=logos)
+    frames = Footed(inner, voiced, credit, stop)
     track = None
     if sound != "none" and film.mix is not None:
         track = film.mix.pcm(("voice",) if sound == "voice" else None)

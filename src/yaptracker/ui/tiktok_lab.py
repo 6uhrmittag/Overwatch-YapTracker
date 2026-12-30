@@ -39,8 +39,8 @@ NO_VOICE = (
 NO_KEY = "No OpenRouter key yet, so it uses its house version."
 AI_LABEL = "TikTok asks for its AI label when a voice sounds real. Switch it on when posting."
 LOGO = (
-    "Your own logo from the video-art folder. It opens the video and stands small in the "
-    "footer. The same switch as in YAPPED."
+    "Your own logo from the video-art folder. A short card with it opens every video. "
+    "The same switch as in YAPPED."
 )
 NAMES = (
     "Who stands over a line: nobody, the name from chat, or their hero. Hidden again at "
