@@ -38,6 +38,7 @@ NO_VOICE = (
 )
 NO_KEY = "No OpenRouter key yet, so it uses its house version."
 AI_LABEL = "TikTok asks for its AI label when a voice sounds real. Switch it on when posting."
+AI_VIDEO_LABEL = "TikTok asks for its AI label on AI-made video. Switch it on when posting."
 LOGO = (
     "Your own logo from the video-art folder. A short card with it opens every video. "
     "The same switch as in YAPPED."
@@ -341,8 +342,9 @@ async def _post(draft: _make.Draft, state: dict) -> None:
     ):
         with ui.element("div").classes("yt-card-body").mark("tiktok-done"):
             done_screen(kit)
-            if draft.voiced:
-                ui.label(AI_LABEL).classes("yt-hint").mark("tiktok-ai-label")
+            if draft.voiced or draft.acted:
+                reminder = AI_VIDEO_LABEL if draft.acted else AI_LABEL
+                ui.label(reminder).classes("yt-hint").mark("tiktok-ai-label")
             button("Close", dialog.close, "quiet")
     dialog.on_value_change(lambda e: None if e.value else dialog.delete())
     dialog.open()

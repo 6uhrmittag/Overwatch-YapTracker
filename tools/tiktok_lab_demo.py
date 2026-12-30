@@ -3,8 +3,11 @@
     python tools/tiktok_lab_demo.py --idea slug --stills out/        # 4 stills, made-up chat
     python tools/tiktok_lab_demo.py --idea slug --video out.mp4      # a video of made-up chat
     python tools/tiktok_lab_demo.py --idea slug --video out.mp4 --data COPY --day 2026-12-28
+    python tools/tiktok_lab_demo.py --idea slug --stills out/ --boxes   # she acts: made-up clips
 
-`--data` is a COPY of a data folder (yaptracker.db, config.json, silly/), never the live one.
+`--data` is a COPY of a data folder (yaptracker.db, config.json, silly/, video-art/ with the
+user's own clips of the slug), never the live one. `--boxes` puts clips of coloured boxes into
+the made-up evening's folder: a still of a real clip never goes to GitHub.
 A video needs Windows' encoder: from WSL the frames are piped to a Windows Python that runs
 mf_writer.py (stdlib only). `--voice` is the unpacked voice model's folder; without it the video
 has music and text only. Neither stills of real chat nor such videos ever go to GitHub.
@@ -89,6 +92,33 @@ def made_up(now: float) -> str:
     return days.day_of(now - 3600)
 
 
+def boxes(folder: Path) -> None:
+    """Clips for the slug (#1116) as nobody would keep them: the drawn stage, and a coloured
+    box that jumps on it. Still at the start and the end, as the real ones."""
+    import json
+
+    from yaptracker.tiktok_lab.slug import stage_picture
+
+    folder.mkdir(parents=True, exist_ok=True)
+    stage, entries = stage_picture(), []
+    for name, colour, words in (("leaf", "#ff9c00", ["leaf"]), ("shoe", "#4aa3ff", ["hid", "ate"]),
+                                ("soup", "#e0457b", ["soup"])):  # fmt: skip
+        pictures = []
+        for n in range(48):
+            picture = stage.copy()
+            picture.paste("#ffffff", (4 * n, 1276, 4 * n + 4, 1280))  # WebP joins equal frames
+            if 5 <= n < 43:
+                x, y = 60 + 12 * n, 860 - round(150 * abs((n - 5) % 19 - 9.5) / 9.5)
+                picture.paste(colour, (x, y, x + 110, y + 110))
+            pictures.append(picture)
+        pictures[0].save(folder / f"{name}.webp", save_all=True, append_images=pictures[1:],
+                         duration=42, quality=80, method=0)  # fmt: skip
+        entries.append({"file": f"{name}.webp", "mood": "box", "words": words, "at": 1.0,
+                        "top": 1060, "over_paper": False})  # fmt: skip
+    listed = {"size": [*stage.size], "fps": 24, "clips": entries}
+    (folder / "clips.json").write_text(json.dumps(listed), encoding="utf-8")
+
+
 def tones(jobs):
     """Instead of a voice: only the lengths matter for a still."""
     import numpy as np
@@ -137,6 +167,7 @@ def main() -> None:
     parser.add_argument("--sound", default="all", choices=["all", "voice", "none"])
     parser.add_argument("--logo", type=Path, help="a picture to stand in as the user's logo")
     parser.add_argument("--names", default="hidden", choices=["hidden", "names", "heroes"])
+    parser.add_argument("--boxes", action="store_true", help="made-up clips for the slug")
     args = parser.parse_args()
     if (args.video or args.voice) and game_runs():
         sys.exit("Overwatch runs: no video and no voice now. Four stills are fine.")
@@ -160,6 +191,12 @@ def main() -> None:
         from yaptracker import video_art
 
         (video_art.ensure() / "logo.png").write_bytes(args.logo.read_bytes())
+    if args.boxes:
+        if args.data:
+            sys.exit("--boxes is for the made-up evening only; a data copy brings its own clips.")
+        from yaptracker.tiktok_lab import _clips
+
+        boxes(_clips.folder())
     idea = next((i for i in tiktok_lab.ideas() if i.id == args.idea), None)
     if idea is None:
         sys.exit(f"no such idea: {args.idea} (there are: {[i.id for i in tiktok_lab.ideas()]})")
@@ -177,7 +214,7 @@ def main() -> None:
         film = plan.film(_make.takes(plan, args.sound, speak))
         logos = _make.own_logos()
         inner = _make.Opened(film.frames, plan.hook, logos) if any(logos) else film.frames
-        frames = _make.Footed(inner, voiced=True)
+        frames = _make.Footed(inner, voiced=True, acted=bool(film.ai_credit))
         args.stills.mkdir(parents=True, exist_ok=True)
         spots = (0, frames.frames // 3, frames.frames * 2 // 3, frames.frames - 1)
         for n, frame in enumerate(spots, 1):

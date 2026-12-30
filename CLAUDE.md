@@ -389,7 +389,9 @@ of view, like OBS or the Snipping Tool.
   player (also not under a misread of their name), a flagged or a deleted line. The choice
   is never saved (Hidden at every start, like Hide names of the clips, #789), and a draft
   the app makes by itself after the evening never has a name in it. Since #1109 a video can open on the user's **own logo** from `data\video-art`, as
-  YAPPED's does (#852): the app still never bundles or downloads one. Each idea's hint says
+  YAPPED's does (#852): the app still never bundles or downloads one. The slug's acts (#1116)
+  are the user's own clips in `data\video-art\slug`, never bundled or downloaded, and playing
+  them sends nothing. Each idea's hint says
   what is sent, and each has a house version without a key. Videos use only the PC's voice:
   no online voice (#1032) in a video until those providers' terms for publishing are checked.
   The app never posts or uploads a video.

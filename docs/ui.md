@@ -323,6 +323,15 @@ Experimental videos YapTracker makes by itself from an evening, each idea one mo
 - **Everything spoken is on screen.** A video with a voice shows "AI voice" in its footer,
   always (the voice model's license asks for it), and the done screen reminds of TikTok's own
   AI label. Only the PC's voices, no online voices. No voice downloaded: music and text only.
+- **The slug acts** (#1116) when the user has short AI clips of her in `video-art/slug` in the
+  data folder: their own files, never bundled or downloaded, and playing them sends nothing. One
+  to three play, each for a sentence of hers it fits by its words, never for a line she quotes.
+  The words stay on the paper above her. "She acts" under *More* switches it off; without clips
+  the switch is off and greyed out, and its hint says where they go. No clip plays: the video is
+  the drawn one, as before.
+- A video with such a clip shows "AI video" in its footer ("AI video and voice" with a voice),
+  its caption ends with the line that says how the clips were made, and the done screen reminds
+  of TikTok's AI label with or without a voice.
 - 1080x1920, 30 fps, inside `clip.SAFE`, 8 to 25 s, the first frame already shows the hook and
   has Overwatch in it. Music and effects are made by the app (`video_sound.py`): no sound files.
 - The six rules of #753 hold, as in the Silly Lab. The app never posts or uploads.
