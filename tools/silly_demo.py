@@ -161,9 +161,10 @@ def shoot(args: argparse.Namespace) -> None:
         [sys.executable, __file__, "--on", args.on, "--scene", args.scene, "--result",
          args.result, "--port", str(port), "--measure", "--wait", str(args.wait),
          "--tiktok", args.tiktok,
+         "--drafts", str(args.drafts),
          "--click", args.click])  # fmt: skip
     try:
-        for _ in range(100):
+        for _ in range(100 + 900 * args.drafts):  # drafts are made before it listens
             with contextlib.suppress(OSError), socket.create_connection(("127.0.0.1", port), 1):
                 break
             time.sleep(0.2)
@@ -185,6 +186,12 @@ def main() -> None:
     parser.add_argument("--shot", type=Path)
     parser.add_argument("--width", default="1500", help="one or more, comma separated")
     parser.add_argument("--wait", type=float, default=4.0, help="seconds before a picture")
+    parser.add_argument(
+        "--drafts",
+        type=int,
+        default=0,
+        help="make a draft for the first N TikTok ideas before the page",
+    )
     parser.add_argument("--click", default="", help="a CSS selector to click before the picture")
     parser.add_argument("--measure", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--height", type=int, default=950)
@@ -219,6 +226,14 @@ def main() -> None:
     for idea in tiktok_lab.ideas():
         if args.tiktok == "all" or idea.id in args.tiktok.split(","):
             tiktok_state.switch(idea.id, True)
+    if args.drafts:  # the tab with drafts in it: made here, before the page is served
+        sys.path.insert(0, str(Path(__file__).parent))
+        from tiktok_lab_demo import Piped
+
+        from yaptracker.tiktok_lab import _make, _night
+
+        for idea in tiktok_state.active()[: args.drafts]:
+            _make.make(idea, _night.Night(_night.today(time.time())), opener=Piped)
     if args.tiktok:  # a made-up logo in the video-art folder: the tab's Logo switch shows
         from PIL import Image, ImageDraw
 
