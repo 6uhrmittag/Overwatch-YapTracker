@@ -4,6 +4,9 @@ What changed in YapTracker, newest first, in plain words. Every merge is a pre-r
 
 ## v1.4: on the way to v1.4.0
 
+### 2026-12-30 · TikTok Lab: headlines stand in the middle (#1120)
+- TikTok Lab: every headline, and all else a video centres, stands in the middle of the picture now, like the logo. It was a bit to the left.
+
 ### 2026-12-30 · TikTok Lab: the logo stands in the middle (#1117)
 - TikTok Lab: the logo and the hook on the opening card stand in the middle of the picture now, not a bit to the left.
 - The small logo beside the footer words is gone: it was never in the middle and too small to read.
