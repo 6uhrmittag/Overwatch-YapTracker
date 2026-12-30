@@ -4,6 +4,35 @@ What changed in YapTracker, newest first, in plain words. Every merge is a pre-r
 
 ## v1.4: on the way to v1.4.0
 
+### 2026-12-30 · The README says everything that can go online (#1056)
+- Behind the scenes: the README's privacy list now has AI correction and the experiments' AI too.
+
+### 2026-12-30 · TikTok Lab: Subtitles for nobody (#1099)
+- New idea in the TikTok Lab, "Subtitles for nobody": two or three chat lines as the yellow subtitles of a very serious, empty film, with "(wind)" in between and "The end".
+
+### 2026-12-30 · TikTok Lab: The last thing typed (#1085)
+- New idea in the TikTok Lab, "The last thing typed": the clock runs up to the evening's last line you typed, the line pops in, and then the first one of the evening follows.
+
+### 2026-12-30 · TikTok Lab: The audition (#1072)
+- New video idea: one short line you or your duo typed gets an audition. Three characters say it in the spotlight, each sent off with "Next."
+- The fourth hears "We'll call you." before it can speak.
+
+### 2026-12-30 · TikTok Lab: No answer (#1070)
+- New video idea: a line you or your duo typed waits alone while a timer runs up to the real wait, a dust ball rolls by, and then the answer pops in.
+- It takes the longest wait of the evening (45 seconds or more); "Another one" takes the next longest.
+
+### 2026-12-30 · TikTok Lab: Chat drama (#1074)
+- New idea in the TikTok Lab: one short exchange from the chat as a tiny film, with narrator cards, a voice per speaker and a dry last card.
+- With an OpenRouter key the AI writes the last card from your own and your duo's lines. Without one the house writes it.
+
+### 2026-12-30 · TikTok Lab: Slug diary, read aloud (#1073)
+- New idea in the TikTok Lab: the slug reads a page of her diary. The words appear as she says them, and the line she quotes pops in as a bubble.
+- It's a series: every video shows the page's number, and older evenings can be picked.
+- She always has her own voice, "Slug". Under More you can try and pick another one.
+
+### 2026-12-30 · A game badge behind the chat is no longer read into a line (#848)
+- Fixed: a round game badge under the end of a chat line no longer ends up in the line as "◇ 2".
+
 ### 2026-12-30 · TikTok Lab: the lab itself (#1067)
 - New in Settings: a card "TikTok Lab" for experimental videos YapTracker makes by itself from an evening. Every idea has its own switch, all off at first.
 - With one on, the menu gets a "TikTok" tab: pick an evening, preview a draft with sound, take "Another one", then "Make the video". Nothing is ever posted by the app.
