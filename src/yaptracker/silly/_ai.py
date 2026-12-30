@@ -77,6 +77,7 @@ class OtherLine:
     text: str
 
 
+TIKTOK = "tiktok."  # a job of the TikTok Lab: the same door, the same checks, the same 30
 WHOLE_CHAT = frozenset({"slug"})  # the features that may send OtherLine (#972)
 
 
@@ -86,7 +87,10 @@ def has_key() -> bool:
 
 def _constants(feature: str) -> list[str]:
     """The texts written into a feature's module."""
-    module = importlib.import_module(f"yaptracker.silly.{feature}")
+    if feature.startswith(TIKTOK):  # a TikTok Lab idea (#1064): "tiktok.<idea>"
+        module = importlib.import_module(f"yaptracker.tiktok_lab.{feature[len(TIKTOK) :]}")
+    else:
+        module = importlib.import_module(f"yaptracker.silly.{feature}")
     return [value for value in vars(module).values() if isinstance(value, str)]
 
 

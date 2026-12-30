@@ -90,6 +90,12 @@ def _check_silly() -> bool:
 
     found = [name for name in silly.modules() if not name.startswith("_")]
     print(f"smoke test: silly lab: {len(found)} features found, {len(silly.features())} load")
+    from yaptracker import tiktok_lab
+
+    ideas = [name for name in tiktok_lab.modules() if not name.startswith("_")]
+    print(f"smoke test: tiktok lab: {len(ideas)} ideas found, {len(tiktok_lab.ideas())} load")
+    if "_make" not in tiktok_lab.modules() or len(tiktok_lab.ideas()) != len(ideas):
+        return False
     return "_lab" in silly.modules() and len(silly.features()) == len(found)
 
 
@@ -651,6 +657,11 @@ def _read_aloud(smoke_test: bool) -> None:
         app.on_startup(runtime.live_voice.start)
     app.on_shutdown(runtime.live_voice.stop)
     app.on_shutdown(runtime.read_aloud.stop)
+    from yaptracker.tiktok_lab._worker import worker  # (#1064)
+
+    if not smoke_test:
+        app.on_startup(worker.sync)  # starts nothing unless "Draft after the evening" is on
+    app.on_shutdown(worker.stop)
 
 
 def run_options(dev: bool) -> dict:

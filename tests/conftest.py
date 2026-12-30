@@ -85,3 +85,15 @@ def _no_online_voice(monkeypatch):
         raise AssertionError("a test tried to reach OpenRouter for a voice")
 
     monkeypatch.setattr(online, "connect", refuse)
+
+
+@pytest.fixture
+def midday(monkeypatch):
+    """The clock stands at about 13:00 of today and runs on from there: a made-up evening of
+    an hour or two never straddles the 05:00 cut between two days, whenever CI runs (#1067)."""
+    import time
+    from datetime import datetime
+
+    real = time.time
+    shift = datetime.now().replace(hour=13, minute=0, second=0).timestamp() - real()
+    monkeypatch.setattr(time, "time", lambda: real() + shift)

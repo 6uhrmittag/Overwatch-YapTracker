@@ -201,6 +201,7 @@ is the Silly Lab's own tiles (#901, below).
   rounded square. Items: Live · Yappers · Sessions · Search · Settings (bottom).
   A Silly Lab feature may add one item of its own between Search and the spacer while it is
   switched on (#970, e.g. the slug's diary); the icon is drawn like the others, never an emoji.
+  The TikTok Lab adds one item, "TikTok", while one of its ideas is on (#1064).
   Clicking the **current** tab does nothing on its main view, and from a sub-page (profile,
   transcript, calibration) goes back to the tab's main view, with no opening animation (#404).
 - **Status pill:** Listening (green, pulsing) · Paused (orange) · Waiting for
@@ -299,6 +300,32 @@ How to write one: the docstring of `silly/__init__.py`.
   things to read in one go, like the slug's whole diary. It is in the menu only while the
   feature is on, comes and goes without a restart, and says in words when it is empty. Switched
   off or crashed while open: Live opens.
+
+## TikTok Lab (Settings → TikTok Lab, #1064)
+
+Experimental videos YapTracker makes by itself from an evening, each idea one module in
+`src/yaptracker/tiktok_lab/` with its own switch. How to write one: the docstring of
+`tiktok_lab/__init__.py`.
+
+- **Off by default, off means off:** no timer, thread, process or menu entry. The "TikTok" tab
+  is in the menu only while an idea is on. "Draft after the evening" is one more switch.
+- **The tab:** pick an evening (tonight or an older one), a card per idea, *Preview* makes a
+  draft and plays it **with sound**, *Another one* takes other lines, *Make the video* copies it
+  to the Videos folder and shows the done screen every clip has. At most 3 choices in view
+  (Sound, and an idea's own); the rest under *More*.
+- **Never while Overwatch runs:** nothing is drawn and no voice is made. A click then says
+  "Ready after the game." and waits.
+- **Drafts** live in the data folder (`tiktok-lab/drafts`, the last 10). A draft made by itself
+  shows as a small count on the tab, never as a popup.
+- **What a video may show** is decided in one place (`tiktok_lab/_night.py`): own and crew lines
+  as "me" and "my duo", other players' as "somebody", never a name, never a flagged or deleted
+  line, a Nope player's line, a note or a sticker, never a result. One test checks every idea.
+- **Everything spoken is on screen.** A video with a voice shows "AI voice" in its footer,
+  always (the voice model's license asks for it), and the done screen reminds of TikTok's own
+  AI label. Only the PC's voices, no online voices. No voice downloaded: music and text only.
+- 1080x1920, 30 fps, inside `clip.SAFE`, 8 to 25 s, the first frame already shows the hook and
+  has Overwatch in it. Music and effects are made by the app (`video_sound.py`): no sound files.
+- The six rules of #753 hold, as in the Silly Lab. The app never posts or uploads.
 
 ## Every UI PR
 

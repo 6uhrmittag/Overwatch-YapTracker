@@ -11,6 +11,7 @@ from nicegui import Client, app, ui
 
 from yaptracker import demo, runtime
 from yaptracker.silly import _lab
+from yaptracker.tiktok_lab import _state as tiktok_state
 from yaptracker.ui import (
     icons,
     look,
@@ -19,6 +20,7 @@ from yaptracker.ui import (
     search,
     sessions,
     silly_lab,
+    tiktok_lab,
     timing,
     views,
     yapped_demo,
@@ -77,22 +79,32 @@ def _view(key: str) -> View:
 
 
 class _LabTabs:
-    """The Silly Lab's own tabs in the rail (#970): there while their feature is on, and they
-    follow its switches at once."""
+    """The labs' own tabs in the rail: a Silly Lab feature's (#970) while it is on, and the
+    TikTok Lab's one tab (#1064) while one of its ideas is. They follow the switches at once."""
 
     def __init__(self, buttons: dict[str, ui.element], on_click: Callable[[str], None]) -> None:
         self.views: dict[str, View] = {}
         self._buttons, self._on_click, self._seen = buttons, on_click, None
         self._slot = ui.element("div").classes("yt-rail-lab")
+        self._count: ui.label | None = None  # drafts waiting in the TikTok tab
+        self._counted = 0
         self.follow(None)
 
     def follow(self, open_view: str | None, leave: Callable[[], None] | None = None) -> None:
         """`leave` when the view that is open was one of these and is gone now (switched off or
         crashed)."""
-        if self._seen == _lab.version():
+        self._waiting(open_view)
+        seen = (_lab.version(), tiktok_state.version())
+        if self._seen == seen:
             return
-        self._seen = _lab.version()
-        now = {silly_lab.page_key(f): f for f in silly_lab.pages()}
+        self._seen = seen
+        now = {
+            silly_lab.page_key(f): View(silly_lab.page_key(f), f.page.label, f.page.icon,
+                                        functools.partial(silly_lab.page, f))
+            for f in silly_lab.pages()
+        }  # fmt: skip
+        if tiktok_lab.shown():
+            now[tiktok_lab.KEY] = View(tiktok_lab.KEY, "TikTok", tiktok_lab.ICON, tiktok_lab.page)
         if list(now) == list(self.views):
             return
         was_mine = open_view in self.views
@@ -100,15 +112,30 @@ class _LabTabs:
             del self._buttons[gone]
         self.views.clear()
         self._slot.clear()
+        self._count, self._counted = None, 0
         with self._slot:
-            for key, feature in now.items():
-                draw = functools.partial(silly_lab.page, feature)
-                self.views[key] = View(key, feature.page.label, feature.page.icon, draw)
-                self._buttons[key] = _rail_button(self.views[key], self._on_click)
+            for key, view in now.items():
+                self.views[key] = view
+                self._buttons[key] = _rail_button(view, self._on_click)
+                if key == tiktok_lab.KEY:
+                    self._buttons[key].classes(add="yt-rail-item--counted")
+                    with self._buttons[key]:
+                        self._count = ui.label().classes("yt-rail-count yt-hidden")
+                        self._count.mark("tiktok-count")
         if open_view in self.views:
             self._buttons[open_view].classes(add="is-active").props('aria-current="page"')
         elif was_mine and leave is not None:
             leave()
+
+    def _waiting(self, open_view: str | None) -> None:
+        """The small count on the TikTok tab: drafts made since it was last open."""
+        if self._count is None:
+            return
+        count = 0 if open_view == tiktok_lab.KEY else tiktok_lab.unseen()
+        if count != self._counted:
+            self._counted = count
+            self._count.set_text(str(count))
+            self._count.classes(**{"remove" if count else "add": "yt-hidden"})
 
 
 def _too_new(why: str) -> None:

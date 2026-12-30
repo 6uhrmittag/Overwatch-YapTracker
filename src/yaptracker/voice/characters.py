@@ -118,7 +118,11 @@ def dressed(audio: np.ndarray, rate: int, voice: int) -> np.ndarray:
     """A trimmed sound with the character's effect on it, its loudest sample at 1 again. A
     plain voice's sound comes back as it is. After trimming, so an echo's tail isn't cut as
     "silence"; the tail ends where it is too quiet to hear, in a short fade."""
-    character = of(voice)
+    return dressed_as(audio, rate, of(voice))
+
+
+def dressed_as(audio: np.ndarray, rate: int, character: Character | None) -> np.ndarray:
+    """`dressed` for a character given as it is (a video's voice, #1064)."""
     if character is None or not character.effect or not len(audio):
         return audio
     out = _loudest_at_one(_EFFECTS[character.effect](audio.astype(np.float64), rate))
