@@ -21,6 +21,10 @@ from yaptracker.ui import shell
 KEY = "00000000-0000-0000-0000-000000000000:fx"  # made up
 NOW = time.time()
 
+# The translation comes from another thread: on a loaded runner later than the test browser's
+# three looks of 0.1 s (#1047). Every wait for one gets this many looks.
+WAIT = 50
+
 
 class FakeDeepL:
     """What api-free.deepl.com would answer; keeps every request."""
@@ -144,7 +148,9 @@ async def test_translate_in_live_only_while_switched_on(user: User, store, monke
     await user.should_see("gg buenas curas")
     (button,) = user.find(marker="translate-line").elements  # not on the system line
     UserInteraction(user, {button}, None).click()
-    await user.should_see("↳ “(made-up translation of) gg buenas curas” (from Spanish)")
+    await user.should_see(
+        "↳ “(made-up translation of) gg buenas curas” (from Spanish)", retries=WAIT
+    )
 
 
 async def test_translate_in_a_profile_says_what_went_wrong_and_tries_again(
@@ -162,10 +168,10 @@ async def test_translate_in_a_profile_says_what_went_wrong_and_tries_again(
     user.find(marker="yapper").click()
     await user.should_see("Your verdict")
     user.find(marker="translate-line").click()
-    await user.should_see(f"\u21b3 {translate.NO_KEY}")
+    await user.should_see(f"\u21b3 {translate.NO_KEY}", retries=WAIT)
     key["now"] = KEY
     user.find(marker="translate-line").click()  # again: in the same place
-    await user.should_see("\u21b3 \u201cgg, nice heals\u201d (from Spanish)")
+    await user.should_see("\u21b3 \u201cgg, nice heals\u201d (from Spanish)", retries=WAIT)
     assert len(user.find(marker="translation").elements) == 1
 
 
@@ -184,13 +190,13 @@ async def test_a_translation_is_kept_with_the_line_and_never_asked_again(
     await user.open("/")
     await user.should_see("gg buenas curas")
     user.find(marker="translate-line").click()
-    await user.should_see("↳ “gg, nice heals” (from Spanish)")
+    await user.should_see("↳ “gg, nice heals” (from Spanish)", retries=WAIT)
     (said,) = [m for m in store.messages(tracker.match_id) if m.channel != "system"]
     assert (said.translation, said.translation_from, said.translation_to) == (
         "gg, nice heals", "ES", "EN")  # fmt: skip
     monkeypatch.setattr(runtime, "translator", DeepL(lambda: KEY, lambda: "EN", send=fake))
     await user.open("/")  # a fresh translator: nothing in memory
-    await user.should_see("↳ “gg, nice heals” (from Spanish)")
+    await user.should_see("↳ “gg, nice heals” (from Spanish)", retries=WAIT)
     assert len(fake.sent) == 1
 
 
@@ -211,7 +217,7 @@ async def test_a_kept_translation_shows_with_the_switch_off_and_goes_with_an_edi
     await user.should_not_see(marker="translate-line")
     config.save_translate_chat(True)
     await user.open("/")
-    await user.should_see("↳ “gg good heals” (from Spanish)")
+    await user.should_see("↳ “gg good heals” (from Spanish)", retries=WAIT)
     store.edit_message(said.id, "gg buenos tanques", NOW + 5)
     (label,) = user.find(marker="translation").elements
     for _ in range(50):  # Live reads the match again about every second
