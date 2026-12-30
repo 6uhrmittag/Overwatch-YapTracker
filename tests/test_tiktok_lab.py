@@ -416,6 +416,20 @@ def test_the_same_lines_with_other_names_take_the_old_drafts_place(rig, tmp_path
     assert _make.drafts(tmp_path / "drafts") == [again, other], "other lines stay"
 
 
+def test_a_card_says_what_its_idea_is_and_what_a_preview_has(rig, tmp_path):
+    """A card with no draft says what the video will be (not six times the same sentence),
+    and a preview says how long it is and what sounds in it."""
+    for idea in tiktok_lab.ideas():
+        said = tiktok_ui.what(idea)
+        assert said.endswith(".") and 20 < len(said) < 100 and "sent" not in said, idea.id
+    night = tiktok_rig.evening(rig)
+    assert tiktok_ui.about(make(DEMO, night, tmp_path)).endswith(" s \u00b7 with a voice")
+    quiet = make(DEMO, night, tmp_path, pick=1, sound="none")
+    assert tiktok_ui.about(quiet).endswith(" s \u00b7 no sound")
+    named = make(DEMO, _night.Night(night.day, names="heroes"), tmp_path, pick=2, sound="none")
+    assert tiktok_ui.about(named).endswith("no sound \u00b7 with hero names")
+
+
 def test_posting_copies_into_videos_with_a_folder_name_without_chat(rig, tmp_path):
     draft = make(DEMO, tiktok_rig.evening(rig), tmp_path)
     kit = _make.post(draft, root=tmp_path / "Videos", now=1_800_000_000)
@@ -794,7 +808,7 @@ async def test_a_card_says_making_it_only_for_its_own_day(rig, monkeypatch, tmp_
         user.find(marker="nav-tiktok").click()
         await user.should_see("Making it…")
         user.find(marker=f"tiktok-day-{older}").click()
-        await user.should_see(tiktok_ui.EMPTY)
+        await user.should_see(tiktok_ui.what(DEMO))  # no draft: the card says what it is
         await user.should_not_see("Making it…")
         user.find(marker=f"tiktok-day-{night.day}").click()
         await user.should_see("Making it…")
