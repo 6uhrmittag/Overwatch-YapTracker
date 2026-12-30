@@ -25,6 +25,12 @@ from yaptracker.snaps import MAX_LINES, SnapLine, Style, _font, _mix, _runs
 WIDTH, HEIGHT, FPS = 1080, 1920, 30
 # Free of every app's buttons and captions: the overlap of TikTok's, Reels' and Shorts' safe zones.
 SAFE = (60, 210, 940, 1540)
+# Where what is centred stands (a logo, a headline, a number, the footer): the safe zone,
+# made as narrow on the left as TikTok's buttons make it on the right, so its middle is the
+# picture's (Marv, 2026-12-30: centred in the safe zone, 40 px to the left, the logo and the
+# headlines look pushed aside). The chat bubbles keep the whole safe zone: they are a
+# column that starts on the left, and 80 px less would cost every line a tenth of its room.
+ZONE = (WIDTH - SAFE[2], SAFE[1], SAFE[2], SAFE[3])
 BEATS = (100, 120, 140)  # beats a minute; a line pops in on a beat
 LENGTHS = (None, 15, 30)  # seconds; None = as long as the lines need
 
@@ -53,7 +59,7 @@ def placed_logo(logo: Image.Image) -> tuple[Image.Image, tuple[int, int, int, in
     """The user's logo as it is drawn (resized, aspect kept) and its box: centred, at the top of
     the safe zone. The hook and a clip's last picture put it in the same place."""
     small = video_art.fitted(logo.convert("RGBA"), LOGO_HIGH, LOGO_WIDE, grow=True)
-    left, top = (SAFE[0] + SAFE[2] - small.width) // 2, SAFE[1] + _LOGO_TOP
+    left, top = (ZONE[0] + ZONE[2] - small.width) // 2, SAFE[1] + _LOGO_TOP
     return small, (left, top, left + small.width, top + small.height)
 
 
@@ -63,7 +69,7 @@ def picked_logo(
     """Which of the user's logos goes on this ground, placed (#840): `logo_dark` where the ground
     behind the logo box is light, else `logo`; with only one of them, that one. None without one.
     `ground`: the whole picture as rendered, before anything stands on the logo's place."""
-    left, top = (SAFE[0] + SAFE[2] - LOGO_WIDE) // 2, SAFE[1] + _LOGO_TOP
+    left, top = (ZONE[0] + ZONE[2] - LOGO_WIDE) // 2, SAFE[1] + _LOGO_TOP
     chosen = logo_for(logo, logo_dark, ground, (left, top, left + LOGO_WIDE, top + LOGO_HIGH))
     return None if chosen is None else placed_logo(chosen)
 
@@ -473,7 +479,7 @@ class Clip(Frames):
             layer = Image.new("RGBA", (width, height), colour)
             layer.putalpha(mask)
             picture.alpha_composite(layer)
-        left = (SAFE[0] + SAFE[2] - width) // 2
+        left = (ZONE[0] + ZONE[2] - width) // 2
         top = SAFE[3] - height - 4
         return picture, (left, top, left + width, top + height)
 

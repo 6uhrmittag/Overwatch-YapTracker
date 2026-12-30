@@ -4,6 +4,14 @@ What changed in YapTracker, newest first, in plain words. Every merge is a pre-r
 
 ## v1.4: on the way to v1.4.0
 
+### 2026-12-30 · YAPPED video and clips: logo and headlines stand in the middle (#1122)
+- YAPPED video: your logo, the headlines and the share picture stand in the middle of the picture now. They were a bit to the left.
+- Clips: the logo, the opening headline and the footer too.
+
+### 2026-12-30 · The slug has her whole eyes (#1116)
+- In "Slug diary, read aloud", a sliver was missing at the top of the slug's eyes. They are whole now.
+- Behind the scenes: the slug video can read short clips of her from your own data folder. Nothing plays them yet.
+
 ### 2026-12-30 · TikTok Lab: headlines stand in the middle (#1120)
 - TikTok Lab: every headline, and all else a video centres, stands in the middle of the picture now, like the logo. It was a bit to the left.
 

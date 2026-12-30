@@ -155,7 +155,7 @@ def settled(clip: YappedClip, index: int) -> Image.Image:
 
 def big(box) -> None:
     assert box is not None and box[2] - box[0] >= 400 and box[1] >= SAFE[1]
-    assert abs((box[0] + box[2]) / 2 - (SAFE[0] + SAFE[2]) / 2) <= 1
+    assert abs((box[0] + box[2]) / 2 - WIDTH / 2) <= 1  # the picture's middle (Marv, 2026-12-30)
 
 
 def small(box) -> None:
@@ -193,7 +193,7 @@ def test_the_logo_is_big_on_the_hook_the_first_cards_and_the_cover():
         big(found(clip.cover()))
         share = clip._items[-1][0]
         assert share.top > clip._marks[-1][1][3] and share.top + share.height <= SAFE[3]
-        assert share.picture.width > 800
+        assert share.picture.width >= 760  # still big: as wide as fits around the middle
         y = yapped_demo.year()  # the picture that is also the PNG has no logo in it
         assert clip.scenes[-1].picture == yapped_share.render(y, None, yapped_demo._AI.tagline)
 
@@ -203,7 +203,7 @@ def test_the_small_logo_stands_left_of_the_footers_words_centred_together():
     clip = YappedClip(best.scenes, best.year, logo=logo())
     (_, words), (_, mark) = clip._feet[1]
     assert mark[2] < words[0] and mark[1] < (words[1] + words[3]) / 2 < mark[3]
-    assert abs((mark[0] + words[2]) / 2 - (SAFE[0] + SAFE[2]) / 2) <= 1
+    assert abs((mark[0] + words[2]) / 2 - WIDTH / 2) <= 1
     assert found(settled(clip, 1)) == mark  # drawn where its box says
     assert len(clip._feet[0]) == 1 and clip._feet[-1] == []  # the big logo's scenes: no small one
     assert all(len(foot) == 1 for foot in best._feet[:-1])  # no logo: the words alone
@@ -389,7 +389,7 @@ def test_every_number_slide_shows_its_number_by_its_mid_point(own):
                 tuple(row.replace(final, "") for row in rows[:-1]), item.family, item.size,
                 item.fill)  # fmt: skip
             assert sprite.tobytes() != blank.tobytes()
-            left = (SAFE[0] + SAFE[2]) // 2 - sprite.width // 2
+            left = WIDTH // 2 - sprite.width // 2
             box = (left, item.top, left + sprite.width, item.top + sprite.height)
             drawn = hooked.image(FRAMES + mid).crop(box)
             stage = clip._stage(index).convert("RGB").crop(box)
@@ -417,8 +417,8 @@ def test_a_light_ground_gets_the_dark_logo(monkeypatch):
 def test_without_a_logo_the_video_is_as_it_was():
     clip = video()
     assert clip._marks == [None] * len(clip.scenes)
-    assert (clip._items[0][0].top, clip._items[-1][0].top) == (572, 325)
-    assert clip._items[-1][0].picture.size == (880, 1100)
+    assert (clip._items[0][0].top, clip._items[-1][0].top) == (572, 375)
+    assert clip._items[-1][0].picture.size == (800, 1000)  # as wide as fits around the middle
     before = settled(clip, 1)
     assert found(settled(YappedClip(clip.scenes, clip.year, logo=logo()), 1))  # no shared cache
     assert settled(YappedClip(clip.scenes, clip.year), 1) == before
