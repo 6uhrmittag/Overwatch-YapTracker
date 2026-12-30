@@ -4,6 +4,10 @@ What changed in YapTracker, newest first, in plain words. Every merge is a pre-r
 
 ## v1.4: on the way to v1.4.0
 
+### 2026-12-30 · TikTok tab: Names makes the previews again (#1127)
+- TikTok tab: a click on Names makes the previews you see again, with that choice and the same lines. Before, it only counted for the next video.
+- The buttons of Sound and Names have room around their words.
+
 ### 2026-12-30 · TikTok Lab: the last 30 drafts are kept (#1125)
 - TikTok Lab: the last 30 drafts stay in your data folder now. It was 10.
 
