@@ -73,23 +73,36 @@ def _own(rows: "Sequence[_Row]", n: int) -> bool:
 
 def acts(rows: "Sequence[_Row]", clips: Sequence[Clip],
          good: Callable[[Clip], bool] = lambda clip: True) -> list[tuple[int, Clip]]:  # fmt: skip
-    """(row, its clip) by words: the most matching words win, then the order of clips.json. At
-    most one on a sheet of paper, MOST in a video, none twice. `good` is asked last, and only
-    for a clip that would play: it reads the whole file."""
+    """(row, its clip) by words. On a sheet of paper the most matching words win, then the
+    more special clip, the one with fewer words of its own (salt before cake, which fits
+    whenever she ate something), then the earlier sentence, then the order of clips.json. At
+    most one on a sheet, MOST in a video, none twice. `good` is asked last, and only for a clip
+    that would play: it reads the whole file."""
+    said = {n: set(re.findall(r"\w+", row.part.text.casefold()))
+            for n, row in enumerate(rows) if _own(rows, n)}  # fmt: skip
     out: list[tuple[int, Clip]] = []
-    for n, row in enumerate(rows):
+    for number in dict.fromkeys(row.sheet for row in rows):
         if len(out) == MOST:
             break
-        if not _own(rows, n) or any(rows[other].sheet == row.sheet for other, _ in out):
-            continue
-        said = set(re.findall(r"\w+", row.part.text.casefold()))
-        sheet = [other for other in rows if other.sheet == row.sheet]
+        sheet = [row for row in rows if row.sheet == number]
         used = {clip.path for _, clip in out}
-        able = [c for c in clips if said & c.words and c.path not in used and _fits(c, sheet)]
-        able.sort(key=lambda clip: -len(said & clip.words))
-        best = next((clip for clip in able if good(clip)), None)
+        able = [
+            (n, clip)
+            for n in said
+            if rows[n].sheet == number
+            for clip in clips
+            if said[n] & clip.words and clip.path not in used and _fits(clip, sheet)
+        ]
+        able.sort(
+            key=lambda one: (
+                -len(said[one[0]] & one[1].words),
+                len(one[1].words),
+                one[0],
+            )
+        )
+        best = next((one for one in able if good(one[1])), None)
         if best is not None:
-            out.append((n, best))
+            out.append(best)
     return out
 
 
@@ -148,5 +161,7 @@ def act(rows: "Sequence[_Row]", seconds: float, clips: Sequence[Clip], longest: 
             made = _timed(rows, seconds, picked, stands, speed, calm)
             if round(made[1] * FPS) / FPS <= longest:
                 return made
-        picked = picked[:-1]
+        # too long even faster: the least special clip goes, of two alike the later one
+        goes = max(range(len(picked)), key=lambda n: (len(picked[n][1].words), n))
+        picked = [*picked[:goes], *picked[goes + 1 :]]
     return None

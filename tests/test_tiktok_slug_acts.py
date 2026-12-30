@@ -86,6 +86,20 @@ def test_most_words_win_then_the_order_of_the_list_and_always_the_same(give):
         assert picks(clips, "a leaf and moss.") == [("a leaf and moss.", "two")]
 
 
+def test_on_a_sheet_the_more_special_clip_wins_and_stays_when_time_is_short(give, monkeypatch):
+    clips = give(cake=["ate", "cake", "pie", "sweet"], salt=["salt"], hat=["hat", "cap"])
+    assert picks(clips, "i ate a pie. then there was salt.") == [("i ate a pie.", "cake")]
+    assert picks(clips, "i ate. then there was salt.") == [("then there was salt.", "salt")]
+    assert picks(clips, "i ate salt.") == [("i ate salt.", "salt")], "fewer words of its own"
+    monkeypatch.setattr(_acts, "still", lambda clip: (4, 4))
+    slow = tuple(replace(clip, fps=8.0) for clip in clips)  # 3.5 s each
+    script, left = script_of("i ate.", "there was salt.", "a hat."), set()
+    for each in np.arange(3.0, 6.2, 0.05):
+        made = _acts.act(*slug._staged(script, takes(script, round(float(each), 2))), slow, LIMIT)
+        left.add(tuple(act.clip.path.stem for act in made[2]) if made else ())
+    assert left == {("cake", "salt", "hat"), ("salt", "hat"), ("salt",), ()}, left
+
+
 def test_a_line_she_quotes_is_never_acted_nor_the_words_that_say_who_typed_it(give):
     clips = give(boat=["boat"], loud=["loud"], hide=["hid"])
     page = 'dear diary. a loud one typed "who put a boat here". i hid.'
@@ -185,7 +199,7 @@ def test_the_video_stays_short_a_clip_gets_faster_and_then_goes(give, monkeypatc
             continue
         _, seconds, acts = made
         assert round(seconds * 30) / 30 <= LIMIT + 1e-6
-        assert [act.clip for act in acts] == list(clips[: len(acts)]), "the last one goes first"
+        assert [act.clip for act in acts] == list(clips[: len(acts)]), "of alike ones the last"
         for act in acts:
             assert 1.0 <= act.speed <= 1.3
             lasts = act.frames / 30 * act.speed * 8
