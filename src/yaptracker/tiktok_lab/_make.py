@@ -298,7 +298,8 @@ def make(idea: Idea, night: Night, pick: int = 0, sound: str = "all", root: Path
     folder = _folder(root or drafts_dir(), idea.id, now)
     caption = f"{plan.caption}\n\n{TAGS}\n"
     draft = Draft(str(folder), idea.id, night.day, pick, caption, plan.mood, voiced,
-                  track is not None, round(frames.seconds, 1), now, night.names)  # fmt: skip
+                  track is not None, round(frames.seconds, 1), now,
+                  night.names if idea.labels else "hidden")  # fmt: skip
     try:
         write_mp4(draft.video, frames.bgrx(), WIDTH, HEIGHT, opener=opener, count=frames.frames,
                   sound=track)  # fmt: skip

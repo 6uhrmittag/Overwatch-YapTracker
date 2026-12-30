@@ -86,6 +86,12 @@ def _fits(label: str) -> bool:
     return len(label) <= 24 and all(ord(c) < 0x180 for c in label) and slug.calm(label)
 
 
+def _one_word(name: str) -> bool:
+    """An Overwatch name is one word. With a space or a bracket in it, the reader glued
+    something else to the name (a hero, the start of the line): not for a video."""
+    return bool(name) and not any(c.isspace() or c in "()[]:" for c in name)
+
+
 def _nearest(known: list[tuple[float, str]] | None, ts: float) -> str:
     """The hero they were on when they typed: the last one seen before the line, else the
     first one seen after it."""
@@ -227,7 +233,8 @@ class Night:
                 speaker = speakers.setdefault(raw.strip().casefold(), len(speakers) + 2)
             label = who
             if self.names == "names":  # as it stands in chat, without a BattleTag's number
-                label = words.no_account((raw or "").strip()) or who
+                label = words.no_account((raw or "").strip())
+                label = label if _one_word(label) else who
             elif self.names == "heroes":
                 label = _nearest(heroes.get((match, (raw or "").strip().casefold())), ts) or who
             if label != who and _like_any(raw or "", nope):

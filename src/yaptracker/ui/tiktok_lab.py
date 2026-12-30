@@ -44,7 +44,7 @@ LOGO = (
 )
 NAMES = (
     "Who stands over a line: nobody, the name from chat, or their hero. Hidden again at "
-    "every start. Never a Nope player or a flagged line."
+    "every start. The slug keeps her own nicknames."
 )
 WITH = {"names": "With player names", "heroes": "With hero names"}
 EMPTY = "Nothing here yet. Preview makes a draft from the evening you picked."

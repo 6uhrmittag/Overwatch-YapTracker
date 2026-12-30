@@ -135,6 +135,9 @@ class Idea:
     ai: bool = False  # may ask the AI (through night.ai); without a key its house version runs
     order: int = 50
     more: Callable[[Any], None] | None = None  # draws its own choices under More (ui given)
+    # It shows who typed a line (`Line.label`), so the tab's Names choice changes its videos.
+    # The slug doesn't: she has her own nicknames for everybody.
+    labels: bool = True
 
 
 @functools.cache

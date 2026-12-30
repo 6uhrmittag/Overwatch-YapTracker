@@ -958,6 +958,48 @@ def test_a_name_the_fonts_cannot_draw_or_with_a_touchy_word_is_not_shown(rig):
 
 
 @pytest.mark.parametrize("mode", ["names", "heroes"])
+@pytest.mark.parametrize("idea", tiktok_lab.ideas.__wrapped__(), ids=lambda idea: idea.id)
+def test_every_idea_still_makes_its_video_with_names_on(idea, mode, rig, tmp_path):
+    """Through `make` and its last look at the whole plan, as the app does it."""
+    hidden = tiktok_rig.evening(rig, 5)
+    tiktok_rig.seed(idea, hidden)
+    night = _night.Night(hidden.day, names=mode)
+    assert night.labels
+    draft = make(idea, night, tmp_path)
+    assert draft is not None, "what Hidden can make, the other choices can too"
+    assert draft.names == (mode if idea.labels else "hidden")
+    for name in tiktok_rig.NAMES:
+        assert name.lower() not in (draft.caption + draft.folder).lower()
+    for pick in range(4):
+        plan = idea.plan(night, pick)
+        said = "" if plan is None else tiktok_rig.everything_said(plan)
+        assert tiktok_rig.NOPE.lower() not in said.lower()
+        assert not any(bad in said for bad in tiktok_rig.FORBIDDEN), (idea.id, pick)
+
+
+def test_every_hero_can_be_a_label():
+    from yaptracker import game_lists
+
+    heroes = game_lists.lists()["heroes"]
+    assert len(heroes) > 40 and all(_night._fits(hero) for hero in heroes)
+    # One hero has the sign in its name that parts a label from its line.
+    assert _make._unlabelled("Soldier: 76: hello", {"Soldier: 76", "Ana"}) == "hello"
+    assert _make._unlabelled("Soldier: 76:", {"Soldier: 76"}) == ""
+    assert _make._unlabelled("hello Ana", {"Ana"}) == "hello Ana", "only in front of a line"
+
+
+def test_a_name_the_reader_glued_something_to_is_not_shown(rig):
+    rig.start("Ilios", ago=5000)
+    rig.say("Noodle (Ana)", "one", ago=4990)
+    rig.say("Noodle hello", "two", ago=4980)
+    rig.say("Noodle", "three", ago=4970)
+    rig.end(ago=4000)
+    night = _night.Night(days.day_of(rig.tracker.match_started_at), names="names")
+    labels = {line.text: line.label for line in night.lines()}
+    assert labels == {"one": "somebody", "two": "somebody", "three": "Noodle"}
+
+
+@pytest.mark.parametrize("mode", ["names", "heroes"])
 def test_with_names_on_a_name_stands_only_as_a_label_in_every_idea(rig, monkeypatch, mode):
     monkeypatch.setattr(tiktok_lab, "ideas", tiktok_lab.ideas.__wrapped__)
     for idea in tiktok_lab.ideas():
