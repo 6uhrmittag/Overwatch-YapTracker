@@ -224,6 +224,24 @@ def test_a_row_with_an_icon_at_a_doubtful_distance_is_still_a_new_line():
     assert len(parse(rows, has_icon=lambda box: False)) == 1
 
 
+def test_a_badge_under_the_end_of_a_line_is_not_its_wrap():
+    """A round game badge behind the chat, below and right of the end of a line, was read as
+    "◇ 2" and joined onto the line (#848). A wrap row starts where its line starts."""
+    line = OcrLine("[Noodle]: that was close", 0.97, Region(60, 600, 420, 34))
+    badge = OcrLine("\u25c7 2", 0.6, Region(430, 640, 60, 40))
+    lines = parse([line, badge])
+    assert [(parsed.kind, parsed.text) for parsed in lines] == [
+        ("message", "that was close"), ("unknown", "\u25c7 2")]  # fmt: skip
+    assert lines[0].box == line.box  # the line's picture is its own row, not two rows high
+    # a real wrap row, under the line's start, is still joined
+    wrap = OcrLine("see you all next time", 0.95, Region(64, 640, 300, 34))
+    (joined,) = parse([line, wrap])
+    assert joined.text == "that was close see you all next time"
+    # also a short one, and one a little to the right of the start
+    (joined,) = parse([line, OcrLine("gg", 0.95, Region(120, 640, 40, 34))])
+    assert joined.text == "that was close gg"
+
+
 def test_no_sure_wrap_where_tall_scenery_rows_blew_the_row_height_up():
     """#676: with a frame's row height at 37 (scenery read as tall rows), two messages 34 px
     apart looked as close as a wrap; there the icon decides again."""
