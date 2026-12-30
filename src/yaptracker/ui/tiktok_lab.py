@@ -205,12 +205,17 @@ def page() -> None:
     def renamed() -> None:
         """Another Names choice: every preview in view is made again with it, same lines. A
         click that changes nothing in view looks broken (Marv, 2026-12-30, #1127)."""
-        chosen, made = _state.names(), _make.drafts()
+        chosen, made, day = _state.names(), _make.drafts(), state["day"]
         for idea in _state.active():
-            shown = next((d for d in made if d.idea == idea.id and d.day == state["day"]), None)
-            if shown is None or not idea.labels or shown.names == chosen:
+            shown = next((d for d in made if d.idea == idea.id and d.day == day), None)
+            # One on its way was asked for with another choice, maybe: it is asked for again
+            # (the worker drops a waiting job of that card; the same job twice is one).
+            waits = worker.busy(idea.id, day)
+            if not idea.labels or not (waits or (shown is not None and shown.names != chosen)):
                 continue
-            said = worker.ask(idea.id, state["day"], shown.pick, _state.sound(), chosen)
+            # the lines last asked for: "Another one" may be on its way
+            pick = state["picks"].get((idea.id, day), shown.pick if shown else 0)
+            said = worker.ask(idea.id, day, pick, _state.sound(), chosen)
             label = state["notes"].get(idea.id)
             if label is not None and not label.is_deleted:
                 label.set_text(said)

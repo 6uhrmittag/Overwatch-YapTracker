@@ -290,6 +290,11 @@ def make(idea: Idea, night: Night, pick: int = 0, sound: str = "all", root: Path
     except BaseException:
         shutil.rmtree(folder, ignore_errors=True)
         raise
+    for old in drafts(root):  # the same lines with other names: this one takes its place,
+        if (old.idea, old.day, old.pick) == (draft.idea, draft.day, pick) and (
+            old.names != draft.names
+        ):  # or trying the Names choices would fill the kept drafts with look-alikes (#1127)
+            shutil.rmtree(old.folder, ignore_errors=True)
     prune(root)
     return draft
 

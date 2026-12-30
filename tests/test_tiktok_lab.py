@@ -405,6 +405,17 @@ def test_only_the_last_thirty_drafts_stay(rig, tmp_path):
     assert f"The last {_make.KEEP} stay" in tiktok_ui.EVENING  # the hint says the same
 
 
+def test_the_same_lines_with_other_names_take_the_old_drafts_place(rig, tmp_path):
+    """Trying the Names choices must not fill the kept drafts with look-alikes (#1127)."""
+    hidden = tiktok_rig.evening(rig)
+    named = _night.Night(hidden.day, names="names")
+    first = make(DEMO, hidden, tmp_path, now=1_800_000_000)
+    other = make(DEMO, hidden, tmp_path, pick=1, now=1_800_000_060)
+    again = make(DEMO, named, tmp_path, now=1_800_000_120)
+    assert again.names == "names" and not Path(first.folder).exists()
+    assert _make.drafts(tmp_path / "drafts") == [again, other], "other lines stay"
+
+
 def test_posting_copies_into_videos_with_a_folder_name_without_chat(rig, tmp_path):
     draft = make(DEMO, tiktok_rig.evening(rig), tmp_path)
     kit = _make.post(draft, root=tmp_path / "Videos", now=1_800_000_000)
@@ -824,14 +835,25 @@ async def test_the_tab_previews_makes_and_reminds_of_the_ai_label(rig, monkeypat
         user.find(marker="tiktok-another-demo").click()
         await _until(lambda: len(asked) == 2)
         assert asked[1] == ("demo", night.day, 1, "none", "names")
-        # another Names choice makes the preview in view again, same lines (#1127)
+        # another Names choice makes the preview in view again, with the lines last asked
+        # for: "Another one" (pick 1) may be on its way (#1127)
         user.find(marker="tiktok-names-heroes").click()
         await _until(lambda: len(asked) == 3)
-        assert asked[2] == ("demo", night.day, 0, "none", "heroes")
+        assert asked[2] == ("demo", night.day, 1, "none", "heroes")
         await user.should_see("Making it…")
+        user.find(marker="tiktok-names-names").click()
+        await _until(lambda: len(asked) == 4)
+        assert asked[3] == ("demo", night.day, 1, "none", "names")
         user.find(marker="tiktok-names-hidden").click()  # as the preview is: nothing to make
         await _until(lambda: _state.names() == "hidden")
-        assert len(asked) == 3
+        assert len(asked) == 4
+        # one on its way was asked for with another choice, maybe: it is asked for again
+        monkeypatch.setattr(tiktok_ui.worker, "busy", lambda idea, day=None: True)
+        user.find(marker="tiktok-names-heroes").click()
+        await _until(lambda: len(asked) == 5)
+        user.find(marker="tiktok-names-hidden").click()
+        await _until(lambda: len(asked) == 6)
+        assert asked[5] == ("demo", night.day, 1, "none", "hidden")
         user.find(marker="tiktok-make-demo").click()
         await user.should_see("Your clip is ready", retries=40)
         await user.should_see(tiktok_ui.AI_LABEL)
