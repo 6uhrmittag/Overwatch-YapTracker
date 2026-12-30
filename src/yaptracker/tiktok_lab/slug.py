@@ -194,19 +194,20 @@ def slug_picture(mouth: float = 0.0, blink: bool = False, size: int = 6) -> Imag
     k = size * 2
 
     def at(points):
-        return [(x * k + k, y * k + 4 * k) for x, y in points]
+        return [(x * k + k, y * k + 5.5 * k) for x, y in points]
 
     def curve(start, control, end, steps=24):
         return [tuple((1 - u) ** 2 * start[i] + 2 * u * (1 - u) * control[i] + u * u * end[i]
                       for i in (0, 1)) for u in (n / steps for n in range(steps + 1))]  # fmt: skip
 
-    picture = Image.new("RGBA", (76 * k, 40 * k))
+    picture = Image.new("RGBA", (76 * k, 42 * k))
     draw = ImageDraw.Draw(picture)
     for stalk in (((58, 7), (55, -2)), ((64, 7), (69, -2))):
         line = at(stalk)
         draw.line(line, fill=_GREEN, width=round(2.4 * k))
         x, y = line[-1]
-        draw.ellipse((x - 2.6 * k, y - 2.6 * k, x + 2.6 * k, y + 2.6 * k), fill=_GREEN)
+        top = math.ceil(y - 2.6 * k)  # rounded up: the eye keeps the shape it had
+        draw.ellipse((x - 2.6 * k, top, x + 2.6 * k, y + 2.6 * k), fill=_GREEN)
         if blink:
             draw.line((x - 1.6 * k, y, x + 1.6 * k, y), fill="#26301a", width=max(1, k // 2))
         else:
@@ -217,9 +218,9 @@ def slug_picture(mouth: float = 0.0, blink: bool = False, size: int = 6) -> Imag
             *curve((66, 24), (62, 31), (50, 31))]  # fmt: skip
     draw.polygon(at(body), fill=_GREEN)
     draw.line(at(curve((14, 27), (28, 18), (44, 21))), fill="#7f9a58", width=3 * k, joint="curve")
-    x, y, open_ = 63 * k, 21 * k, (0.7 + 2.6 * max(0.0, min(1.0, mouth))) * k
+    x, y, open_ = 63 * k, 22.5 * k, (0.7 + 2.6 * max(0.0, min(1.0, mouth))) * k
     draw.ellipse((x - 2.6 * k, y - open_, x + 2.6 * k, y + open_), fill="#4a2f3a")
-    draw.ellipse((55 * k, 18.5 * k, 58.5 * k, 21 * k), fill=_MARGIN)
+    draw.ellipse((55 * k, 20 * k, 58.5 * k, 22.5 * k), fill=_MARGIN)
     return picture.resize((picture.width // 2, picture.height // 2), Image.Resampling.LANCZOS)
 
 
@@ -282,7 +283,7 @@ class Diary(Frames):
         key = (round(mouth * 6), (t % 2.7) < 0.12)
         if key not in self._slugs:
             self._slugs[key] = slug_picture(key[0] / 6, key[1])
-        _draw.put(picture, self._slugs[key], 640 + _draw.wobble(t), 1365 - 8 * mouth)
+        _draw.put(picture, self._slugs[key], 640 + _draw.wobble(t), 1362 - 8 * mouth)
         return picture
 
 
