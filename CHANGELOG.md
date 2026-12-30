@@ -7,6 +7,12 @@ What changed in YapTracker, newest first, in plain words. Every merge is a pre-r
 ### 2026-12-30 · TikTok tab: every day has its own card state, and two videos are made at once (#1111)
 - TikTok tab: a card no longer says "Making it" for another day's video. You can ask for several previews in a row; two are made at once and the others say "Waiting its turn".
 
+### 2026-12-30 · TikTok Lab: your own logo in the videos (#1109)
+- TikTok Lab: with a logo in your video-art folder, the videos open on a short card with it and the hook, and it stands small in the footer. A "Logo" switch on the TikTok tab turns it off; it is the same one as in YAPPED.
+
+### 2026-12-30 · TikTok tab: every day has its own card state, and two videos are made at once (#1111)
+- TikTok tab: a card no longer says "Making it" for another day's video. You can ask for several previews in a row; two are made at once and the others say "Waiting its turn".
+
 ### 2026-12-30 · The match clock is no chat line (#1108)
 - Fixed: the game's clock behind the chat is no longer stored as a yap by "02" saying "47".
 
