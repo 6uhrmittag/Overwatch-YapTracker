@@ -76,7 +76,7 @@ def plan(night, pick: int) -> Plan | None:
     says = [Say(CALL, JUDGE), Say(NEXT, JUDGE), *(Say(line.text, voice) for voice, _ in four[:3])]
     return Plan(HOOK, CAPTIONS[(int(line.ts) + pick) % len(CAPTIONS)], tuple(says),
                 lambda takes: film(line, four, takes),
-                shown=(f"{line.who}:", *(voice.name for voice, _ in four)),
+                shown=(f"{line.label}:", *(voice.name for voice, _ in four)),
                 score=1.2, mood="chaotic",
                 house=tuple(voice.name for voice, _ in four))  # fmt: skip
 
@@ -152,7 +152,7 @@ class Audition(Frames):
         self._colours = [colour for _, colour in four]
         self._stage = _stage()
         self._hook = _draw.title(HOOK, 118, "#ffffff", 800)
-        self._script = _paper(((f"{line.who}:", 60, "#a06a3f"), (line.text, 104, _INK)), 700)
+        self._script = _paper(((f"{line.label}:", 60, "#a06a3f"), (line.text, 104, _INK)), 700)
         self._desk = _desk()
         self._lines = [_draw.title(line.text, 128, colour, 780) for _, colour in four]
         self._names = [_draw.title(voice.name, 58, colour) for voice, colour in four]

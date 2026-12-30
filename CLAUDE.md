@@ -379,7 +379,15 @@ of view, like OBS or the Snipping Tool.
   (`tiktok_lab/`, jobs named `tiktok.<idea>`): the same key, routing, cap, checks and the 30
   requests an evening shared with the Silly Lab. Only numbers, map, mode and the user's own and
   their crew's typed lines go out, never another player's line (none of them is in
-  `_ai.WHOLE_CHAT`), though a video may *show* such a line as "somebody". Each idea's hint says
+  `_ai.WHOLE_CHAT`), though a video may *show* such a line as "somebody". Since #1110 (Marv,
+  2026-12-30: "add an option to show player names. it makes it way more realistic", "swap
+  player names for the hero character names") the TikTok tab has a choice **Names**: Hidden
+  (the default), Player names (as they stand in chat, without a BattleTag's number) or Hero
+  names (the hero somebody was on, where the app knows it). A name then stands only over a
+  line in the picture (`Line.label`, `Night.labels`): never in the caption, the folder or
+  file name, never in what goes to an AI, and never a Nope player, a flagged or a deleted
+  line. Since #1109 a video can open on the user's **own logo** from `data\video-art`, as
+  YAPPED's does (#852): the app still never bundles or downloads one. Each idea's hint says
   what is sent, and each has a house version without a key. Videos use only the PC's voice:
   no online voice (#1032) in a video until those providers' terms for publishing are checked.
   The app never posts or uploads a video.

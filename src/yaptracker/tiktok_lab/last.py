@@ -66,8 +66,9 @@ class Last(Frames):
         self._hook = _draw.title(hook, 96, "#ffffff")
         self._label = _draw.title(FIRST, 72, _BLUE)
         self._first_time = _draw.title(at(first.ts), 110, _BLUE)
-        self._bubble = _draw.bubble(last.who, last.text, NIGHT, 840, big=len(last.text) < 16)
-        self._first = _draw.bubble(first.who, first.text, NIGHT, 840)
+        self._bubble = _draw.bubble(last.who, last.text, NIGHT, 840, last.over,
+                                    big=len(last.text) < 16)  # fmt: skip
+        self._first = _draw.bubble(first.who, first.text, NIGHT, 840, first.over)
 
     def _state(self, frame: int) -> tuple:
         return (frame,)  # the clock breathes, the bubbles sway

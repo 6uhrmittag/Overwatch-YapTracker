@@ -754,10 +754,109 @@ def test_the_hints_are_plain(monkeypatch):
     from test_hint_texts import problems
 
     for text in (tiktok_ui.INTRO, tiktok_ui.EVENING, tiktok_ui.NO_VOICE, tiktok_ui.NO_KEY,
+                 tiktok_ui.LOGO, tiktok_ui.NAMES,
                  *(idea.hint for idea in tiktok_lab.ideas.__wrapped__())):  # fmt: skip
         assert problems(text) == [], text
     assert json.dumps(config.tiktok_lab()) == "{}"
     assert DUO and ME
+
+
+# --- names and heroes over the lines (#1110) -----------------------------------------------
+
+
+def named(rig, mode, matches=2):
+    night = tiktok_rig.evening(rig, matches)
+    return _night.Night(night.day, names=mode)
+
+
+def test_names_are_hidden_until_the_user_picks_another_choice(rig):
+    night = named(rig, None)
+    assert night.names == "hidden" and night.labels == set()
+    assert {line.label for line in night.lines()} == {"me", "my duo", "somebody"}
+    assert all(line.over == "" for line in night.lines())
+    _state.save_choice("names", "names")
+    assert _night.Night(night.day).names == "names"
+    _state.save_choice("names", "everything")
+    assert _night.Night(night.day).names == "hidden", "a choice it doesn't know is no choice"
+
+
+def test_player_names_stand_over_the_lines_without_a_battletag_number(rig):
+    rig.start("Ilios", ago=5000)
+    rig.say("Noodle#12345", "is this the bus", ago=4990)
+    rig.say(ME, "it is now", ago=4980)
+    rig.end(ago=4000)
+    night = named(rig, "names")
+    by_text = {line.text: line for line in night.lines()}
+    assert (
+        by_text["is this the bus"].label == "Noodle"
+        and by_text["is this the bus"].who == "somebody"
+    )
+    assert by_text["it is now"].label == ME and by_text["it is now"].who == "me"
+    assert tiktok_rig.STRANGER in night.labels and "Noodle" in night.labels
+    shown = " ".join(f"{line.label} {line.text}" for line in [*night.lines(), *night.wheel()])
+    assert tiktok_rig.NOPE not in shown, "a Nope player is in no video, names on or off"
+    assert not any(text in shown for text in tiktok_rig.FORBIDDEN)
+    sent = night.sendable(night.lines(own=True))
+    assert sent and all(line.who in ("you", "crew") for line in sent), "an AI gets no name"
+
+
+def test_hero_names_where_the_app_knows_who_played_whom(rig):
+    rig.start("Ilios", ago=5000)
+    rig.say(tiktok_rig.STRANGER, "first", ago=4990)
+    rig.say(tiktok_rig.STRANGER, "Group up with me!", hero="Lucio", channel="team", ago=4980)
+    rig.say(tiktok_rig.STRANGER, "second", ago=4970)
+    rig.say("", f"{tiktok_rig.STRANGER} switched to Ana (was Lúcio).", channel="system", ago=4960)
+    rig.say(tiktok_rig.STRANGER, "third", ago=4950)
+    rig.say(ME, "hello", ago=4940)
+    rig.say("PixelPanda", "who am i", ago=4930)
+    rig.end(ago=4000)
+    night = _night.Night(days.day_of(rig.tracker.match_started_at), names="heroes")
+    labels = {line.text: line.label for line in night.lines()}
+    assert labels["first"] == "Lúcio", "known only later in the match: still that hero"
+    assert labels["second"] == "Lúcio" and labels["third"] == "Ana", "the game's own spelling"
+    assert labels["hello"] == "me" and labels["who am i"] == "somebody", "not known: as hidden"
+    assert night.labels == {"Lúcio", "Ana"}
+
+
+@pytest.mark.parametrize("mode", ["names", "heroes"])
+def test_with_names_on_a_name_stands_only_as_a_label_in_every_idea(rig, monkeypatch, mode):
+    monkeypatch.setattr(tiktok_lab, "ideas", tiktok_lab.ideas.__wrapped__)
+    for idea in tiktok_lab.ideas():
+        _state.switch(idea.id, True)
+    rig.start("Ilios", ago=9000)
+    rig.say(tiktok_rig.STRANGER, "Group up with me!", hero="Ana", channel="team", ago=8990)
+    rig.end(ago=8900)
+    night = named(rig, mode, 4)
+    free = {form for label in night.labels for form in (label, f"{label}:")}
+    assert free, "the made-up evening has names and a hero to show"
+    made = 0
+    for idea in tiktok_lab.ideas():
+        for pick in range(3):
+            plan = idea.plan(night, pick)
+            if plan is None:
+                continue
+            made += 1
+            for text in _make._texts(plan):
+                assert tiktok_rig.NOPE not in text, (idea.id, text)
+                assert not any(bad in text for bad in tiktok_rig.FORBIDDEN), (idea.id, text)
+                if text in free or text in plan.house:
+                    continue  # a label, or the idea's own words with a label in front
+                assert night.names_nobody_here(text), (idea.id, text)
+            assert tiktok_rig.STRANGER not in plan.caption and tiktok_rig.STRANGER not in plan.hook
+    assert made >= 6
+
+
+def test_a_label_may_stand_in_a_video_but_a_name_elsewhere_still_stops_it(rig, tmp_path):
+    from dataclasses import replace
+
+    night = named(rig, "names", 1)
+    plan = DEMO.plan(night, 0)
+    labelled = replace(plan, shown=(f"{tiktok_rig.STRANGER}:", tiktok_rig.STRANGER))
+    assert make(replace(DEMO, plan=lambda n, p: labelled), night, tmp_path) is not None
+    hooked = replace(plan, hook=f"{tiktok_rig.STRANGER} said a thing in Overwatch")
+    assert make(replace(DEMO, plan=lambda n, p: hooked), night, tmp_path) is None
+    hidden = _night.Night(night.day, names="hidden")
+    assert make(replace(DEMO, plan=lambda n, p: labelled), hidden, tmp_path) is None
 
 
 # --- what the review found (#1067) --------------------------------------------------------

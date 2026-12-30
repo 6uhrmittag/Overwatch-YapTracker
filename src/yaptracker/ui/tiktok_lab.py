@@ -9,7 +9,7 @@ from nicegui import app, run, ui
 
 from yaptracker import config, days, video_art
 from yaptracker.silly import _ai
-from yaptracker.tiktok_lab import Idea, _make, _state, _voice, ideas
+from yaptracker.tiktok_lab import Idea, _make, _night, _state, _voice, ideas
 from yaptracker.tiktok_lab._night import evenings, today
 from yaptracker.tiktok_lab._worker import worker
 from yaptracker.ui.clip_done import done_screen
@@ -39,8 +39,12 @@ NO_VOICE = (
 NO_KEY = "No OpenRouter key yet, so it uses its house version."
 AI_LABEL = "TikTok asks for its AI label when a voice sounds real. Switch it on when posting."
 LOGO = (
-    "Your own logo from the video-art folder: on a short opening card and small in the footer. "
-    "The same switch as in YAPPED."
+    "Your own logo from the video-art folder. It opens the video and stands small in the "
+    "footer. The same switch as in YAPPED."
+)
+NAMES = (
+    "Who stands over a line: nobody, the name from chat, or their hero. The slug keeps her "
+    "own nicknames. Never a Nope player or a flagged line."
 )
 EMPTY = "Nothing here yet. Preview makes a draft from the evening you picked."
 MORE_DAYS = 7  # evenings to pick besides tonight
@@ -121,6 +125,30 @@ def _url(draft: _make.Draft) -> str:
     return f"{MEDIA}/{draft.video.parent.name}/video.mp4?v={int(draft.made_at)}"
 
 
+def _look(names_row: ui.element, logo_row: ui.element, state: dict, seg: Callable,
+          redraw: Callable[[], None]) -> None:  # fmt: skip
+    """Who stands over a line (#1110), and the Logo switch, only with a logo in the video-art
+    folder (#1109; the one YAPPED has)."""
+
+    def pick_names(choice: str) -> None:
+        _state.save_choice("names", choice)
+        redraw()
+
+    def pick_logo(on: bool) -> None:
+        config.save_clip_choices({**config.clip_choices(), "logo": on})
+
+    seg(names_row, _night.NAMES, _night.saved_names(), pick_names, "tiktok-names")
+    there = bool(video_art.logo() or video_art.logo_dark())
+    if state.get("logo") == there:
+        return
+    state["logo"] = there
+    logo_row.clear()
+    if there:
+        with logo_row:
+            switch("Logo", config.clip_choices().get("logo") is not False, pick_logo,
+                   hint=LOGO).mark("tiktok-logo")  # fmt: skip
+
+
 def page() -> None:
     """The tab: pick an evening, then a card per idea that is on."""
     _serve()
@@ -142,6 +170,11 @@ def page() -> None:
             ui.label("Sound").classes("yt-meta")
             with ui.element("div").classes("yt-seg").mark("tiktok-sound") as sound_row:
                 pass
+        with ui.element("div").classes("yt-tiktok-choice"):
+            ui.label("Names").classes("yt-meta")
+            with ui.element("div").classes("yt-seg").mark("tiktok-names") as names_row:
+                pass
+        ui.label(NAMES).classes("yt-hint")
         logo_row = ui.element("div").classes("yt-switches")
         cards = ui.element("div").classes("yt-tiktok-cards")
         shelf = ui.element("div")
@@ -168,27 +201,12 @@ def page() -> None:
         _state.save_sound(choice)
         draw()
 
-    def pick_logo(on: bool) -> None:
-        config.save_clip_choices({**config.clip_choices(), "logo": on})
-
-    def draw_logo() -> None:
-        """The Logo switch, only with a logo in the video-art folder (the one YAPPED has)."""
-        there = bool(video_art.logo() or video_art.logo_dark())
-        if state.get("logo") == there:
-            return
-        state["logo"] = there
-        logo_row.clear()
-        if there:
-            with logo_row:
-                switch("Logo", config.clip_choices().get("logo") is not False, pick_logo,
-                       hint=LOGO).mark("tiktok-logo")  # fmt: skip
-
     def draw() -> None:
         state["seen"] = (worker.done, _state.version())
         names = {tonight: "Tonight", **{day: days.title(day, "%a, %b %d") for day in older}}
         seg(day_row, names, state["day"], pick_day, "tiktok-day")
         seg(sound_row, _state.SOUNDS, _state.sound(), pick_sound, "tiktok-sound")
-        draw_logo()
+        _look(names_row, logo_row, state, seg, draw)
         made = _make.drafts()
         active = _state.active()
         drawn: dict = state["drawn"]

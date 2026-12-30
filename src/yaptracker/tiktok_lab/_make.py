@@ -254,7 +254,9 @@ def make(idea: Idea, night: Night, pick: int = 0, sound: str = "all", root: Path
     if plan.finish is not None:
         done = plan.finish()
         plan = done if safe(done, plan, night) else plan
-    if not all(slug.calm(text) and (text in house or night.names_nobody_here(text))
+    # With Names on (#1110), a label the evening handed out ("Noodle", "Noodle:") may stand.
+    free = house | {form for label in night.labels for form in (label, f"{label}:")}
+    if not all(slug.calm(text) and (text in free or night.names_nobody_here(text))
                for text in _texts(plan)):  # fmt: skip
         log.warning("tiktok lab: %s wanted to show something it may not; no video", idea.id)
         return None
