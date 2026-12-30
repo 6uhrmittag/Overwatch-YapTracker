@@ -12,6 +12,12 @@ of the line can be said (then it is skipped). What it does:
   "OwO" are (#1018).
 - "sooooo" -> "soo", "!!!!!" -> "!", "hahahaha" -> "haha".
 - swearing is read as typed.
+- what identifies an account is left out (#1096, Marv 2026-12-30), for the PC's voice and the
+  online ones alike, so no full BattleTag or handle is spoken or leaves the PC:
+  "Noodle#12345" -> "Noodle", "@noodle" -> "a handle". Also as the reader spaces a tag
+  ("Noodle #1234", "Noodle# 1234", "Noodle#12 345"). "#1", "top #500", "@8", "@all" and
+  "meet @ point" are no accounts.
+  `no_account` does the same for the name in front of a line. The stored line keeps it all.
 """
 
 import re
@@ -37,6 +43,22 @@ _LAUGH = re.compile(
     re.IGNORECASE,
 )
 _BRACKETS = re.compile(r"\(([^()]*)\)")
+# A BattleTag's number (#1096): digits, also read as letters (I, l, O), with at least one real
+# digit. Right behind a name from three on, whatever follows it, also with one space the
+# reader put inside ("Noodle#12 345"). Anywhere else behind a # from four on: after a space
+# ("Noodle #1234"), alone, behind another tag. "top #500" is a rank and "#1" a place.
+_N = r"[\dIlOo]"
+_TAG = re.compile(
+    rf"(?<=\w)#\s*(?=[IlOo ]{{0,6}}\d)"
+    rf"(?:{_N}{{3,}}(?:\s{_N}{{1,3}}(?!\w))?|{_N}{{1,2}}\s{_N}{{2,}}(?!\w))"
+)
+_TAG_NUMBER = re.compile(rf"#\s*(?=[IlOo]*\d){_N}{{4,}}")
+# "@noodle", also right behind a word ("me@noodle") or another @. A letter comes first: "@8"
+# is a time, "@_@" a face, "meet @ point" a place.
+_HANDLE = re.compile(r"@+_*[^\W\d_][\w.-]*")
+HANDLE = {"en": "a handle", "de": "ein Handle"}
+# said to many, nobody's account
+NO_HANDLE = frozenset({"all", "team", "everyone", "here", "alle"})
 _WORD = re.compile(r"[^\W_]+(?:['\u2019][^\W_]+)*")
 _VOWELS = set("aeiouyäöüáéíóúàèìòùâêîôûãõ")
 
@@ -135,12 +157,40 @@ def _face(token: str) -> bool:
     return False
 
 
+def _no_account(text: str, lang: str) -> str:
+    while True:  # "Noodle#1234#5678": what is left may be a tag again
+        less = _TAG_NUMBER.sub(" ", _TAG.sub("", text))
+        if less == text:
+            break
+        text = less
+    word = HANDLE.get(lang, HANDLE["en"])
+
+    def handle(match: re.Match) -> str:
+        if match.group(0).lstrip("@_").lower() in NO_HANDLE:
+            return match.group(0)
+        glued = match.start() > 0 and (text[match.start() - 1].isalnum()
+                                       or text[match.start() - 1] == "_")  # fmt: skip
+        return (" " if glued else "") + word
+
+    return _HANDLE.sub(handle, text)
+
+
+def no_account(text: str, lang: str = "en") -> str:
+    """Without what identifies an account (#1096): a BattleTag as its name, a handle as "a
+    handle". For the name in front of a line; `for_voice` does it for the line itself."""
+    text = unicodedata.normalize("NFKC", text or "")  # a full-width sign is the sign
+    return " ".join(_no_account(text, (lang or "en").lower()).split())
+
+
 def for_voice(text: str, lang: str = "en") -> str:
     """The line as the voice says it; "" when there is nothing to say."""
     lang = (lang or "en").lower()
     text = unicodedata.normalize("NFKC", text or "")
     text = _ICON.sub(" ", text).replace(GLYPH, " ")
     text = _LINK.sub(" ", text)
+    # After icons and links are out (an icon between name and number, an @ in a link), and
+    # before anything else: nothing after it may bring a tag back together.
+    text = _no_account(text, lang)
     text = " ".join(token for token in text.split() if not _face(token))
     text = _EMOTICON.sub(" ", text)
     # emoji and other pictures: symbols, private-use and unassigned characters

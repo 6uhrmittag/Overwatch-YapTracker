@@ -15,7 +15,8 @@ from yaptracker.voice import online
 WHERE = {False: "On this PC", True: "Online (OpenRouter)"}
 SENT_HINT = (
     "Online: names and lines go to OpenRouter, with your key. If that doesn't work, or the "
-    "monthly limit is reached, the PC's voice speaks."
+    "monthly limit is reached, the PC's voice speaks. A BattleTag goes without its number, "
+    "a handle not at all."
 )
 PRICE_HINT = "About 5 cents per 100 lines. It counts into the AI's monthly limit."
 NO_KEY = "Online needs an OpenRouter key. Put it in under Translate chat, AI."

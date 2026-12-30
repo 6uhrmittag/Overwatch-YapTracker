@@ -907,3 +907,25 @@ def test_what_a_sent_line_costs_goes_to_the_months_spending_and_the_log_says_it(
     assert "5 people heard, 0 changed their voice" in summary  # a first line that failed
     assert rig.live._online == {} and rig.live._cost == 0.0  # a new match counts anew
     assert rig.live._cost_evening == pytest.approx(105 * 15 / 1e6)  # the evening goes on
+
+
+def test_what_identifies_an_account_is_not_spoken_or_sent_and_the_store_keeps_it(rig):
+    """#1096: the line, the name in front of it and a translation go to the voice (the PC's
+    and an online one alike) without a BattleTag's number and without a handle."""
+    online_on()
+    config.save_read_aloud_names(True)
+    config.save_read_aloud_translation(True)
+    typed = "add my main Kettle#21834 or @kettle_tv"
+    first = rig.line(typed, who="Noodle #1234")
+    rig.wait(2.5)
+    assert rig.voice.said[-1][0] == "Noodle says: add my main Kettle or a handle"
+    assert rig.voice.online[-1] is not None  # online, like every other line of theirs
+    assert rig.store.message(first).text == typed  # the stored line keeps everything
+    assert rig.store.message(first).speaker_raw == "Noodle #1234"
+    rig.voice.finish()
+    line = rig.line("agrega a Tetera#98765 por favor", who="Lena")
+    rig.store.set_translation(line, "add Teapot#98765 please, or @teapot", "ES", "EN")
+    rig.wait(2.5)
+    assert rig.voice.said[-1][0] == "Lena says: add Teapot please, or a handle"
+    assert not any("#" in said[0] or "@" in said[0] or "21834" in said[0]
+                   for said in rig.voice.said)  # fmt: skip
