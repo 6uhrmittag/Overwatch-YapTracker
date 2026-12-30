@@ -63,6 +63,7 @@ POLL_S = 0.5
 # Set by `_make.make` for the time of one job, for its own thread (two videos can be made at
 # once, #1111): asked while the voice works; True kills it.
 _job = threading.local()
+_starting = threading.Lock()
 
 
 @contextlib.contextmanager
@@ -82,12 +83,13 @@ def _in_a_process(folder: Path, jobs: Sequence[Job], timeout: float) -> list:
     ours, theirs = context.Pipe(duplex=False)
     process = context.Process(target=_work, name="video voice", daemon=True,
                               args=(theirs, str(folder), list(jobs)))  # fmt: skip
-    os.environ[CHILD_ENV] = "1"
-    try:
-        process.start()
-    finally:
-        os.environ.pop(CHILD_ENV, None)
-        theirs.close()
+    with _starting:  # two videos at once: one's pop must not land before the other's start
+        os.environ[CHILD_ENV] = "1"
+        try:
+            process.start()
+        finally:
+            os.environ.pop(CHILD_ENV, None)
+            theirs.close()
     try:
         waited = 0.0
         while not ours.poll(POLL_S):

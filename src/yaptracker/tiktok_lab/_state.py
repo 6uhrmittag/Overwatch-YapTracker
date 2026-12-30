@@ -2,6 +2,7 @@
 "tiktok_lab"; nothing here starts anything."""
 
 import logging
+import threading
 
 from yaptracker import config
 from yaptracker.tiktok_lab import Idea, ideas
@@ -11,6 +12,7 @@ log = logging.getLogger(__name__)
 CRASHED = "It crashed, so I switched it off. The reason is in the log."
 SOUNDS = {"all": "Voice and music", "voice": "Voice only", "none": "No sound"}
 _version = [0]  # up with every switch: the menu and an open tab look again
+_switching = threading.Lock()
 
 
 def version() -> int:
@@ -44,11 +46,12 @@ def by_id(idea_id: str) -> Idea | None:
 
 
 def switch(idea_id: str, now_on: bool, crashed: bool = False) -> None:
-    now, broken = on(), crashed_ids()
-    (now.add if now_on else now.discard)(idea_id)
-    (broken.add if crashed else broken.discard)(idea_id)
-    config.save_tiktok_lab({"on": sorted(now), "crashed": sorted(broken)})
-    _version[0] += 1
+    with _switching:  # two videos can crash at the same time (#1111)
+        now, broken = on(), crashed_ids()
+        (now.add if now_on else now.discard)(idea_id)
+        (broken.add if crashed else broken.discard)(idea_id)
+        config.save_tiktok_lab({"on": sorted(now), "crashed": sorted(broken)})
+        _version[0] += 1
 
 
 def all_off() -> None:
