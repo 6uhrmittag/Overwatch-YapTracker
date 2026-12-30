@@ -317,6 +317,25 @@ def test_the_logo_stands_small_in_the_footer_and_picks_its_ground():
     assert alone.words == "" and (255, 176, 0) in colours(alone), "no words: the logo alone"
 
 
+def test_a_footer_with_the_logo_alone_reads_the_ground_under_the_logo():
+    class Split(clip.Frames):  # light where the logo stands, dark in the far corner
+        frames = 2
+
+        def image(self, frame):
+            picture = Image.new("RGB", (clip.WIDTH, clip.HEIGHT), "#101010")
+            picture.paste("#f4f4f4", (300, 0, 780, clip.HEIGHT))
+            return picture
+
+    light, dark = Image.new("RGBA", (200, 80), "#ff0000"), Image.new("RGBA", (200, 80), "#0000ff")
+    footed = _make.Footed(Split(), voiced=False, credit=False, logos=(light, dark))
+    assert footed.words == ""
+    row = footed.image(0).crop((0, clip.SAFE[3] - 80, clip.WIDTH, clip.SAFE[3]))
+    colours = {colour for _, colour in row.getcolors(100000)}
+    assert (0, 0, 255) in colours and (255, 0, 0) not in colours, "the one for light grounds"
+    plain = _make.Footed(Split(), voiced=False, credit=False)
+    assert plain.image(0).tobytes() == Split().image(0).tobytes(), "nothing to add: untouched"
+
+
 def test_the_logo_is_the_users_own_file_and_its_switch_is_yappeds(rig):
     from yaptracker import video_art
 
