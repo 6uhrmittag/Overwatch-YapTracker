@@ -172,7 +172,7 @@ def _laid_out(script: Sequence[Part], takes: Sequence[Take]) -> tuple[list[_Row]
     t, sheet, top = _START, 0, _TOP
     for n, (part, take) in enumerate(zip(script, takes, strict=True)):
         if part.who:
-            picture = _draw.bubble(part.who, part.text, NIGHT, 880, part.label,
+            picture = _draw.bubble(part.who, part.text, NIGHT, _draw.ROOM, part.label,
                                    big=len(part.text) < 20)  # fmt: skip
             size = (round(picture.width * _BUBBLE), round(picture.height * _BUBBLE))
             picture = picture.resize(size, Image.Resampling.LANCZOS)
@@ -227,7 +227,7 @@ class Diary(Frames):
     def __init__(self, rows: list[_Row], seconds: float, sub: str, mouth: list[float]) -> None:
         self.rows, self.frames = rows, round(seconds * FPS)
         self._mouth = mouth
-        self._hook = _draw.title(HOOK, 104, "#ffffff")
+        self._hook = _draw.title(HOOK, 98, "#ffffff")  # two rows in the room there is
         self._sub = _draw.title(sub, 64, _GREEN)
         self._ground = _draw.ground(NIGHT, 3)
         self._font = _draw.body(58)
