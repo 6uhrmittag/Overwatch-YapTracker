@@ -29,7 +29,7 @@ INTRO = (
     "TikTok tab. The app never posts anything."
 )
 EVENING = (
-    "Five minutes after Overwatch closes, one draft waits in the TikTok tab. The last 10 stay "
+    "Five minutes after Overwatch closes, one draft waits in the TikTok tab. The last 30 stay "
     "in your data folder, under tiktok-lab. Your Videos folder gets one only on Make the video."
 )
 NO_VOICE = (

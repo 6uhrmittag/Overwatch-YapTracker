@@ -108,7 +108,10 @@ def acts(rows: "Sequence[_Row]", clips: Sequence[Clip],
 
 def _calm(rows: "Sequence[_Row]", clips: Sequence[Clip], good: Callable[[Clip], bool]
           ) -> list[tuple[int, Clip]]:  # fmt: skip
-    """For a video no clip fits by its words: a calm one after the last sentence."""
+    """For a video no clip fits by its words: a calm one after the last sentence, when that
+    is her own (never after a line she quotes: it would look like her answer to somebody)."""
+    if not _own(rows, len(rows) - 1):
+        return []
     clip = next((clip for clip in clips if clip.mood == "calm"), None)
     sheet = [row for row in rows if row.sheet == rows[-1].sheet]
     return [(len(rows) - 1, clip)] if clip and _fits(clip, sheet) and good(clip) else []

@@ -185,6 +185,8 @@ def test_a_calm_clip_ends_a_video_no_clip_fits(give):
     assert act.first / 30 == pytest.approx(made.rows[-1].end + 0.2, abs=0.04)
     assert made.seconds >= (act.first + act.frames) / 30 + 0.55
     assert [a.clip.path.stem for a in film(clips, "dear diary. a leaf.").frames.acts] == ["leaf"]
+    quoted = film(clips, 'dear diary. a loud one typed "who put a boat here"')
+    assert type(quoted.frames) is slug.Diary and quoted.ai_credit == "", "never after a quote"
 
 
 def test_the_video_stays_short_a_clip_gets_faster_and_then_goes(give, monkeypatch):
@@ -289,10 +291,15 @@ def test_no_blink_falls_on_the_seam_after_a_clip(acted):
     def shut(frame) -> bool:
         return acted._drawn(frame, True).tobytes() != acted._drawn(frame, False).tobytes()
 
-    acted.acts = (replace(act, first=blink - act.frames + 2),)
-    assert not shut(blink + 2) and not shut(blink + 3), "it began in the clip's last frames"
+    for last in (blink, blink + 1, blink + 3):  # the clip ends inside the blink
+        acted.acts = (replace(act, first=last - act.frames + 1),)
+        assert not any(shut(frame) for frame in range(last + 1, blink + 4)), last
+    for first in (blink + 1, blink + 2, blink + 3):  # the clip starts inside it
+        acted.acts = (replace(act, first=first),)
+        assert not any(shut(frame) for frame in range(blink, first)), first
     acted.acts = (replace(act, first=blink - act.frames - 5),)
-    assert shut(blink) and shut(blink + 3), "after the clip she blinks as always"
+    assert all(shut(frame) for frame in range(blink, blink + 4)), "after the clip, as always"
+    assert not shut(blink + 4) and not shut(blink - 1)
 
 
 def test_a_clip_that_breaks_later_is_the_stage_and_no_error(acted, monkeypatch):

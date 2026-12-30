@@ -407,9 +407,11 @@ class Stage(Diary):
 
     def _drawn(self, frame: int, blinks: bool) -> Image.Image:
         mouth = self._mouth[frame] if frame < len(self._mouth) else 0.0
-        since = frame / FPS % 2.7
-        begun = frame - int(since * FPS)  # a blink that began inside a clip is left out
-        blink = blinks and since < 0.12 and not any(act.shows(begun) for act in self.acts)
+        # She blinks every 2.7 s for four frames (whole frames, as `Diary` comes out). A blink
+        # that a clip would cut short, at its start or its end, is left out.
+        begun = frame - frame % 81
+        cut = any(act.shows(begun + n) for act in self.acts for n in range(4))
+        blink = blinks and frame % 81 < 4 and not cut
         key = (round(mouth * 6), blink)
         box = (0, 1040, WIDTH, 1510)
         if key not in self._hers:
