@@ -1,8 +1,11 @@
-"""Sound that plays while it still arrives (#1032, #1041): an online voice sends a line in pieces,
-and waiting for the last one would give away the half second it is faster by. Windows' own
-PlaySound (voice/sound.py) only plays a finished sound, so this is `waveOut` (winmm, through
-ctypes, standard library only). Only in the voice's own process. Nothing goes into the game or
-voice chat.
+"""Where the voice comes out (#982, #1078): the PC's normal sound output, through Windows'
+`waveOut` (winmm, through ctypes, standard library only). Only in the voice's own process.
+Nothing goes into the game or voice chat. Every line plays here, one after the other on one
+thread: the ones made on the PC, and the online ones.
+
+Sound plays while it still arrives (#1032, #1041): an online voice sends a line in pieces, and
+waiting for the last one would give away the half second it is faster by. A line made on the PC
+is one piece.
 
 `play` takes the pieces as they come (16 bit, mono) and returns when the last sample has played;
 `stop` is called from another thread and is silent at once.
@@ -13,7 +16,11 @@ voice chat.
 - Sound that runs dry before more came leaves no click: one block is always held back, and it
   ends in a fade when nothing follows in time; the next block begins with one.
 - The output stays open between lines: opening it took 0.1 to 0.5 s beside a match (measured on
-  Marv's PC, 2026-12-28). `close` lets it go.
+  Marv's PC, 2026-12-28). One for each rate (the PC's voice has 44.1 kHz, the online ones
+  24 kHz), so lines of both kinds in turn open nothing anew. `close` lets them go.
+- A line is over when Windows says it is done with its last block, not when its length has gone
+  by (#1011: ended by the clock, the last word was cut). `Played` has when Windows took the
+  first block and when it was done with the last one.
 - Windows reads the blocks while they play: each one and its header are held here until Windows
   says it is done with them. Asked with a look every LOOK_S, never with a callback: a callback
   would run on Windows' own thread, in the middle of Python's.
@@ -35,6 +42,7 @@ WAVE_MAPPER, WAVE_FORMAT_PCM, WHDR_DONE = 0xFFFFFFFF, 1, 0x1
 START_S = 0.15  # this much sound is there before the first sample plays
 BLOCK_S = 0.04  # the pieces handed to Windows; one of them is held back while more may come
 LOOK_S = 0.01  # how often to look for new pieces and for blocks Windows is done with
+LATE_S = 3.0  # Windows still holds a block this long after it should have played: given up
 
 
 class WAVEFORMATEX(ctypes.Structure):
@@ -61,6 +69,8 @@ class Played:
     whole: bool  # False: stopped, or the pieces ended with an error
     dry: int = 0  # how often the sound ran dry before more came
     error: str = ""  # what went wrong with the pieces ("" when nothing did)
+    started: float = 0.0  # when Windows took the first block (monotonic); 0: it never did
+    ended: float = 0.0  # when Windows was done with the last one, or the sound was cut
 
 
 class Output(Protocol):
@@ -146,8 +156,11 @@ class WaveOut:
     def __init__(self, mm=None) -> None:
         self._mm = mm or _winmm()
         self._cut = threading.Event()
-        self._handle: ctypes.c_void_p | None = None
-        self._rate = 0
+        self._handles: dict[int, ctypes.c_void_p] = {}  # rate -> its output, kept open
+        self._handle: ctypes.c_void_p | None = None  # the one that plays now
+        self._playing_rate = 1
+        self._first = 0.0  # when Windows took this line's first block
+        self._due = 0.0  # when everything handed to Windows so far should have played
 
     def stop(self) -> None:
         self._cut.set()
@@ -155,18 +168,19 @@ class WaveOut:
     def open(self, rate: int) -> None:
         """The sound output for this rate, kept open. Before a line's first piece is there, so
         opening it costs the line nothing. Raises OSError when Windows has none."""
-        if self._handle is not None and self._rate == rate:
-            return
-        self.close()
-        handle = ctypes.c_void_p()
-        form = WAVEFORMATEX(WAVE_FORMAT_PCM, 1, rate, rate * 2, 2, 16, 0)
-        if self._mm.waveOutOpen(ctypes.byref(handle), WAVE_MAPPER, ctypes.byref(form), 0, 0, 0):
-            raise OSError("Windows has no sound output for the voice")
-        self._handle, self._rate = handle, rate
+        handle = self._handles.get(rate)
+        if handle is None:
+            handle = ctypes.c_void_p()
+            form = WAVEFORMATEX(WAVE_FORMAT_PCM, 1, rate, rate * 2, 2, 16, 0)
+            if self._mm.waveOutOpen(ctypes.byref(handle), WAVE_MAPPER, ctypes.byref(form),
+                                    0, 0, 0):  # fmt: skip
+                raise OSError("Windows has no sound output for the voice")
+            self._handles[rate] = handle
+        self._handle, self._playing_rate = handle, rate
 
     def close(self) -> None:
-        handle, self._handle = self._handle, None
-        if handle is not None:
+        handles, self._handles, self._handle = self._handles, {}, None
+        for handle in handles.values():
             self._mm.waveOutReset(handle)
             self._mm.waveOutClose(handle)
 
@@ -176,8 +190,11 @@ class WaveOut:
         feed = _Feed(chunks)
         held: deque = deque()  # (header, buffer) Windows still reads: kept until it is done
         broken = False
+        self._first = self._due = 0.0
         try:
-            return self._play(feed, rate, gain, held)
+            played = self._play(feed, rate, gain, held)
+            played.started, played.ended = self._first, time.monotonic()
+            return played
         except OSError:  # the output went away (a headset unplugged): the next line opens anew
             broken = True
             raise
@@ -237,6 +254,10 @@ class WaveOut:
                     dry, dried, started = True, dried + (0 if over else 1), over
             if over and not ready and not held:
                 return Played(played / 2 / rate, not feed.error, dried, feed.error)
+            if held and time.monotonic() > self._due + LATE_S:
+                # Windows never called a block done (the output went away in the middle):
+                # the line is given up, and the next one opens the output anew.
+                raise OSError("Windows never finished the sound")
             time.sleep(LOOK_S)
         return Played(played / 2 / rate, False, dried, feed.error)
 
@@ -249,6 +270,9 @@ class WaveOut:
         held.append((header, buffer))  # from here on Windows may read it
         if self._mm.waveOutWrite(self._handle, ctypes.byref(header), size):
             raise OSError("Windows didn't take the sound")
+        now = time.monotonic()
+        self._first = self._first or now
+        self._due = max(self._due, now) + len(piece) / 2 / self._playing_rate
         return len(piece)
 
 
@@ -270,8 +294,9 @@ class SilentOutput:
         except Exception as failed:
             error = f"{type(failed).__name__}: {failed}"
         sound = size // 2 / rate
+        started = time.monotonic()
         cut = self._cut.wait(min(self._seconds, sound))
-        return Played(sound, not cut and not error, 0, error)
+        return Played(sound, not cut and not error, 0, error, started, time.monotonic())
 
     def stop(self) -> None:
         self._cut.set()

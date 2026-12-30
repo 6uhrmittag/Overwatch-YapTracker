@@ -14,12 +14,15 @@ from yaptracker.voice import online
 
 WHERE = {False: "On this PC", True: "Online (OpenRouter)"}
 SENT_HINT = (
-    "Online: a line's words go to OpenRouter, with your key. Never a name. "
-    "A line with a known name in it stays on this PC."
+    "Online: names and lines go to OpenRouter, with your key. If that doesn't work, or the "
+    "monthly limit is reached, the PC's voice speaks."
 )
-PRICE_HINT = "About 4 cents per 100 lines. It counts into the AI's monthly limit."
+PRICE_HINT = "About 5 cents per 100 lines. It counts into the AI's monthly limit."
 NO_KEY = "Online needs an OpenRouter key. Put it in under Translate chat, AI."
-VOICES_HINT = "Every yapper gets one of the ticked online voices for a match."
+VOICES_HINT = (
+    "Every yapper gets one of the ticked online voices for a match. A hero changes nothing. "
+    "A voice from their profile stays one on this PC."
+)
 LAST_ONE = "One online voice has to stay ticked."
 AT_LIMIT = "This month's limit is reached. The PC's voice speaks."
 NOT_NOW = "Read chat aloud has to be on first. It needs its voice and a key."

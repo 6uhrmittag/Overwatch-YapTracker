@@ -1,5 +1,7 @@
 """Settings -> Read chat aloud (#982): the card over a fake voice process, no download."""
 
+import asyncio
+
 import pytest
 from nicegui.testing import User, user_simulation
 
@@ -183,13 +185,14 @@ async def test_voices_are_on_this_pc_until_online_is_chosen(user: User, service)
     await open_settings(user)
     await user.should_see("On this PC")
     await user.should_see("Online (OpenRouter)")
-    await user.should_see("Online: a line's words go to OpenRouter, with your key.")  # what is sent
+    # what is sent
+    await user.should_see("Online: names and lines go to OpenRouter, with your key.")
     await user.should_see("No chat text is sent anywhere.")
-    await user.should_not_see("About 4 cents per 100 lines.")  # nothing of it while it is off
+    await user.should_not_see("About 5 cents per 100 lines.")  # nothing of it while it is off
     assert not config.read_aloud_online()
     user.find(marker="voice-where-online").click()
     assert config.read_aloud_online()
-    await user.should_see("About 4 cents per 100 lines.")
+    await user.should_see("About 5 cents per 100 lines.")
     await user.should_see("Online needs an OpenRouter key.")  # and where to put it
     await user.should_see("The voice on your PC sends nothing. Only you hear it.")
     await user.should_not_see("No chat text is sent anywhere.")  # no longer true
@@ -231,7 +234,7 @@ async def test_try_an_online_voice_counts_like_a_line_and_stops_at_the_limit(
     user.find(marker="voice-online-try-Chip").click()
     child = service._child
     said = child.said[-1]
-    assert child.hushed == 1 and said[-1] == ("inworld/inworld-tts-2-flash", "Chip")
+    assert child.hushed == 1 and said[-2] == ("inworld/inworld-tts-2-flash", "Chip")
     assert said[0] == "Good game, well played! Thanks for the heals."  # the fixed line, no name
     spend.usd = 1.0  # the month's limit
     user.find(marker="voice-online-try-Chip").click()
@@ -251,3 +254,31 @@ async def test_the_card_says_when_the_pcs_voice_took_over(user: User, service, m
     await open_settings(user)
     await user.should_see("The PC's voice speaks for 5 minutes.")
     await user.should_see("Last: no sound within 1.5 s.")
+
+
+def hidden(user: User, marker: str) -> bool:
+    return all("yt-hidden" in element.classes for element in user.find(marker=marker).elements)
+
+
+async def test_only_the_voices_in_use_are_shown(user: User, service):
+    """#1079: online with a key hides the PC's voices, the characters and "Voice fits the
+    hero", at once and without losing a tick. On this PC, or online without a key: as ever."""
+    config.save_read_aloud_voices((1, 4))
+    config.save_read_aloud_hero(True)
+    await open_settings(user)
+    pc = ("voices", "voice-characters", "voice-hero")
+    assert not any(hidden(user, marker) for marker in pc)
+    user.find(marker="voice-where-online").click()  # online, but no key yet
+    assert not any(hidden(user, marker) for marker in pc)
+    config.save_openrouter_key("sk-mine")  # put in under Translate chat
+    await user.should_see("Hades")
+    for _ in range(50):  # the card looks twice a second
+        if all(hidden(user, marker) for marker in pc):
+            break
+        await asyncio.sleep(0.1)
+    assert all(hidden(user, marker) for marker in pc)
+    assert config.read_aloud_voices() == (1, 4) and config.read_aloud_hero()  # all kept
+    user.find(marker="voice-where-pc").click()  # back at once, no reopening
+    assert not any(hidden(user, marker) for marker in pc)
+    user.find(marker="voice-where-online").click()
+    assert all(hidden(user, marker) for marker in pc)
