@@ -572,7 +572,10 @@ def test_the_vitals_of_a_real_process_and_the_pcs_load():
     assert found.cpu_s - before.cpu_s >= 0.2
     assert found.priority == priority.class_of(os.getpid()) and found.priority is not None
     assert found.load is not None and 0 <= found.load <= 100  # 0.2 s of work lie in between
-    assert looks().load == found.load  # asked again at once: no time to measure, it still holds
+    # Asked again at once it is a load too. That it is the *same* one is the next test's, with
+    # made-up times: on a busy CI runner "at once" was long enough to measure anew (#1091).
+    again = looks().load
+    assert again is not None and 0 <= again <= 100
     assert str(found).startswith("CPU time ") and f"priority {found.priority}; PC's CPU " in (
         str(found))  # fmt: skip
     assert looks().cpu_s is None and looks(None).priority is None  # only the PC's load
