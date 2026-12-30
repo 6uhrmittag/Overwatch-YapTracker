@@ -8,7 +8,7 @@
 A video needs Windows' encoder: from WSL the frames are piped to a Windows Python that runs
 mf_writer.py (stdlib only). `--voice` is the unpacked voice model's folder; without it the video
 has music and text only. Neither stills of real chat nor such videos ever go to GitHub.
-Nothing is drawn while Overwatch runs.
+No video and no voice while Overwatch runs; four stills are light enough.
 """
 
 import argparse
@@ -131,8 +131,8 @@ def main() -> None:
     parser.add_argument("--pick", type=int, default=0)
     parser.add_argument("--sound", default="all", choices=["all", "voice", "none"])
     args = parser.parse_args()
-    if game_runs():
-        sys.exit("Overwatch runs: nothing is drawn now.")
+    if (args.video or args.voice) and game_runs():
+        sys.exit("Overwatch runs: no video and no voice now. Four stills are fine.")
     if args.data and "AppData" in str(args.data.resolve()):
         sys.exit("--data must be a copy, never the live data folder.")
     scratch = tempfile.mkdtemp(prefix="tiktok-lab-demo-", dir=Path.home())
