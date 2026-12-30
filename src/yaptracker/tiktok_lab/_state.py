@@ -54,8 +54,21 @@ def switch(idea_id: str, now_on: bool, crashed: bool = False) -> None:
         _version[0] += 1
 
 
+NAMES = ("hidden", "names", "heroes")
+_names = ["hidden"]  # the tab's Names choice (#1110): never saved, hidden at every start
+
+
+def names() -> str:
+    return _names[0]
+
+
+def pick_names(choice: str) -> None:
+    _names[0] = choice if choice in NAMES else "hidden"
+
+
 def all_off() -> None:
     """Every idea off, and "Draft after the evening" with them."""
+    _names[0] = "hidden"
     config.save_tiktok_lab({"on": [], "evening": False})
     _version[0] += 1
 

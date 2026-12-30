@@ -73,6 +73,11 @@ def made_up(now: float) -> str:
                               speaker_raw=who,
                               match_id=match, hero=None, role=ROLE.get(who),
                               player_id=players[who])  # fmt: skip
+        for k, (who, hero) in enumerate(((ME, "Lúcio"), (DUO, "Mercy"), (OTHER, "Reinhardt"))):
+            store.add_message(ts=start + 20 + k, channel="team", text="Group up with me!",
+                              speaker_raw=who, match_id=match, hero=hero, role=ROLE.get(who),
+                              player_id=players.setdefault(who, store.add_player(who, start))
+                              if who not in players else players[who])  # fmt: skip
         store.end_match(match, start + 600, "victory")
         if n < len(PAGES):
             pages.append({"match": match, "day": days.day_of(start), "at": start + 610,
@@ -131,6 +136,7 @@ def main() -> None:
     parser.add_argument("--pick", type=int, default=0)
     parser.add_argument("--sound", default="all", choices=["all", "voice", "none"])
     parser.add_argument("--logo", type=Path, help="a picture to stand in as the user's logo")
+    parser.add_argument("--names", default="hidden", choices=["hidden", "names", "heroes"])
     args = parser.parse_args()
     if (args.video or args.voice) and game_runs():
         sys.exit("Overwatch runs: no video and no voice now. Four stills are fine.")
@@ -157,7 +163,7 @@ def main() -> None:
     idea = next((i for i in tiktok_lab.ideas() if i.id == args.idea), None)
     if idea is None:
         sys.exit(f"no such idea: {args.idea} (there are: {[i.id for i in tiktok_lab.ideas()]})")
-    night = Night(day)
+    night = Night(day, names=args.names)
 
     def speak(jobs):
         if args.voice:

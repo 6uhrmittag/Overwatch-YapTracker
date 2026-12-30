@@ -793,9 +793,11 @@ async def test_the_tab_previews_makes_and_reminds_of_the_ai_label(rig, monkeypat
         await user.should_see("Voice and music")
         user.find(marker="tiktok-preview-demo").click()
         await user.should_see("Making it…")
-        assert asked == [("demo", night.day, 0, "all")]
+        assert asked == [("demo", night.day, 0, "all", "hidden")]
         user.find(marker="tiktok-sound-none").click()
         await _until(lambda: _state.sound() == "none")
+        user.find(marker="tiktok-names-names").click()
+        await _until(lambda: _state.names() == "names")
         make(DEMO, night, tmp_path)  # the worker's job, done
         tiktok_ui.worker.done += 1
         await user.should_see("Another one", retries=40)
@@ -803,7 +805,7 @@ async def test_the_tab_previews_makes_and_reminds_of_the_ai_label(rig, monkeypat
         await user.should_see("Drafts")
         user.find(marker="tiktok-another-demo").click()
         await _until(lambda: len(asked) == 2)
-        assert asked[1] == ("demo", night.day, 1, "none")
+        assert asked[1] == ("demo", night.day, 1, "none", "names")
         user.find(marker="tiktok-make-demo").click()
         await user.should_see("Your clip is ready", retries=40)
         await user.should_see(tiktok_ui.AI_LABEL)
@@ -825,10 +827,225 @@ def test_the_hints_are_plain(monkeypatch):
     from test_hint_texts import problems
 
     for text in (tiktok_ui.INTRO, tiktok_ui.EVENING, tiktok_ui.NO_VOICE, tiktok_ui.NO_KEY,
+                 tiktok_ui.LOGO, tiktok_ui.NAMES,
                  *(idea.hint for idea in tiktok_lab.ideas.__wrapped__())):  # fmt: skip
         assert problems(text) == [], text
     assert json.dumps(config.tiktok_lab()) == "{}"
     assert DUO and ME
+
+
+# --- names and heroes over the lines (#1110) -----------------------------------------------
+
+
+def named(rig, mode, matches=2):
+    night = tiktok_rig.evening(rig, matches)
+    return _night.Night(night.day, names=mode)
+
+
+def test_names_are_hidden_until_picked_and_the_choice_is_never_saved(rig):
+    night = named(rig, None)
+    assert night.names == "hidden" and night.labels == set()
+    assert {line.label for line in night.lines()} == {"me", "my duo", "somebody"}
+    assert all(line.over == "" for line in night.lines())
+    _state.pick_names("names")
+    assert _night.Night(night.day).names == "names"
+    assert "names" not in json.dumps(config.tiktok_lab()), "like Hide names of the clips (#789)"
+    assert _night.Night(night.day, names="everything").names == "hidden", "not known: no names"
+    _state.pick_names("everything")
+    assert _state.names() == "hidden"
+    _state.pick_names("heroes")
+    _state.all_off()
+    assert _state.names() == "hidden"
+
+
+def test_a_video_has_the_names_of_its_click_and_a_draft_by_itself_never_has_any(rig, monkeypatch):
+    install(monkeypatch, DEMO)
+    _state.switch(DEMO.id, True)
+    night = tiktok_rig.evening(rig, 2)
+    seen = []
+    worker = _worker.Worker(runs=lambda: False, spawn=INLINE,
+                            make=lambda idea, night, *a, **k: seen.append(night.names))  # fmt: skip
+    worker.ask(DEMO.id, night.day, 0, "all", "names")
+    _state.pick_names("heroes")  # changed after the click: the queued video keeps its own
+    worker.step()
+    assert seen == ["names"]
+    worker._day = night.day
+    worker.evening_draft()
+    assert seen == ["names", "hidden"]
+    worker.stop()
+
+
+def test_player_names_stand_over_the_lines_without_a_battletag_number(rig):
+    rig.start("Ilios", ago=5000)
+    rig.say("Noodle#12345", "is this the bus", ago=4990)
+    rig.say(ME, "it is now", ago=4980)
+    rig.end(ago=4000)
+    night = named(rig, "names")
+    by_text = {line.text: line for line in night.lines()}
+    assert (
+        by_text["is this the bus"].label == "Noodle"
+        and by_text["is this the bus"].who == "somebody"
+    )
+    assert by_text["it is now"].label == ME and by_text["it is now"].who == "me"
+    assert tiktok_rig.STRANGER in night.labels and "Noodle" in night.labels
+    shown = " ".join(f"{line.label} {line.text}" for line in [*night.lines(), *night.wheel()])
+    assert tiktok_rig.NOPE not in shown, "a Nope player is in no video, names on or off"
+    assert not any(text in shown for text in tiktok_rig.FORBIDDEN)
+    sent = night.sendable(night.lines(own=True))
+    assert sent and all(line.who in ("you", "crew") for line in sent), "an AI gets no name"
+
+
+def test_hero_names_where_the_app_knows_who_played_whom(rig):
+    rig.start("Ilios", ago=5000)
+    rig.say(tiktok_rig.STRANGER, "first", ago=4990)
+    rig.say(tiktok_rig.STRANGER, "Group up with me!", hero="Lucio", channel="team", ago=4980)
+    rig.say(tiktok_rig.STRANGER, "second", ago=4970)
+    rig.say("", f"{tiktok_rig.STRANGER} switched to Ana (was Lúcio).", channel="system", ago=4960)
+    rig.say(tiktok_rig.STRANGER, "third", ago=4950)
+    rig.say(ME, "hello", ago=4940)
+    rig.say("PixelPanda", "who am i", ago=4930)
+    rig.end(ago=4000)
+    night = _night.Night(days.day_of(rig.tracker.match_started_at), names="heroes")
+    labels = {line.text: line.label for line in night.lines()}
+    assert labels["first"] == "Lúcio", "known only later in the match: still that hero"
+    assert labels["second"] == "Lúcio" and labels["third"] == "Ana", "the game's own spelling"
+    assert labels["hello"] == "me" and labels["who am i"] == "somebody", "not known: as hidden"
+    assert night.labels == {"Lúcio", "Ana"}
+
+
+def test_before_a_switch_they_were_on_the_hero_the_row_names(rig):
+    rig.start("Ilios", ago=5000)
+    rig.say(tiktok_rig.STRANGER, "early", ago=4990)
+    rig.say("", f"{tiktok_rig.STRANGER} switched to Ana (was Mercy).", channel="system", ago=4960)
+    rig.say(tiktok_rig.STRANGER, "late", ago=4950)
+    wheel = rig.say("PixelPanda", "Hello!", hero="Genji", channel="team", ago=4940)
+    rig.say("PixelPanda", "who am i", ago=4930)
+    rig.store.delete_message(
+        wheel, time.time()
+    )  # a misread the user removed says nothing about a hero
+    rig.end(ago=4000)
+    night = _night.Night(days.day_of(rig.tracker.match_started_at), names="heroes")
+    labels = {line.text: line.label for line in night.lines()}
+    assert labels["early"] == "Mercy" and labels["late"] == "Ana"
+    assert labels["who am i"] == "somebody"
+
+
+@pytest.mark.parametrize("mode", ["names", "heroes"])
+def test_a_nope_players_line_under_another_reading_of_the_name_is_left_out(rig, mode):
+    rig.start("Ilios", ago=5000)
+    rig.say(tiktok_rig.NOPE, "first", ago=4990, verdict="avoid")
+    misread = tiktok_rig.NOPE.replace("l", "1")
+    assert misread != tiktok_rig.NOPE
+    rig.say(misread, "typed under a misread name", ago=4980)
+    rig.say(misread, "Hello!", hero="Ana", channel="team", ago=4975)
+    rig.say(ME, "hello", ago=4970)
+    rig.end(ago=4000)
+    night = _night.Night(days.day_of(rig.tracker.match_started_at), names=mode)
+    assert [line.text for line in night.lines()] == ["hello"]
+    assert not any(misread in label or tiktok_rig.NOPE in label for label in night.labels)
+
+
+def test_a_name_the_fonts_cannot_draw_or_with_a_touchy_word_is_not_shown(rig):
+    rig.start("Ilios", ago=5000)
+    rig.say("Лапша", "one", ago=4990)
+    rig.say("TrollMaster", "two", ago=4980)
+    rig.say("AVeryLongNameThatGoesOnAndOnAndOn", "three", ago=4970)
+    rig.say("Noodle", "four", ago=4960)
+    rig.end(ago=4000)
+    night = _night.Night(days.day_of(rig.tracker.match_started_at), names="names")
+    labels = {line.text: line.label for line in night.lines()}
+    assert labels == {"one": "somebody", "two": "somebody", "three": "somebody", "four": "Noodle"}
+
+
+@pytest.mark.parametrize("mode", ["names", "heroes"])
+@pytest.mark.parametrize("idea", tiktok_lab.ideas.__wrapped__(), ids=lambda idea: idea.id)
+def test_every_idea_still_makes_its_video_with_names_on(idea, mode, rig, tmp_path):
+    """Through `make` and its last look at the whole plan, as the app does it."""
+    hidden = tiktok_rig.evening(rig, 5)
+    tiktok_rig.seed(idea, hidden)
+    night = _night.Night(hidden.day, names=mode)
+    assert night.labels
+    draft = make(idea, night, tmp_path)
+    assert draft is not None, "what Hidden can make, the other choices can too"
+    assert draft.names == (mode if idea.labels else "hidden")
+    for name in tiktok_rig.NAMES:
+        assert name.lower() not in (draft.caption + draft.folder).lower()
+    for pick in range(4):
+        plan = idea.plan(night, pick)
+        said = "" if plan is None else tiktok_rig.everything_said(plan)
+        assert tiktok_rig.NOPE.lower() not in said.lower()
+        assert not any(bad in said for bad in tiktok_rig.FORBIDDEN), (idea.id, pick)
+
+
+def test_every_hero_can_be_a_label():
+    from yaptracker import game_lists
+
+    heroes = game_lists.lists()["heroes"]
+    assert len(heroes) > 40 and all(_night._fits(hero) for hero in heroes)
+    # One hero has the sign in its name that parts a label from its line.
+    assert _make._unlabelled("Soldier: 76: hello", {"Soldier: 76", "Ana"}) == "hello"
+    assert _make._unlabelled("Soldier: 76:", {"Soldier: 76"}) == ""
+    assert _make._unlabelled("hello Ana", {"Ana"}) == "hello Ana", "only in front of a line"
+
+
+def test_a_name_the_reader_glued_something_to_is_not_shown(rig):
+    rig.start("Ilios", ago=5000)
+    rig.say("Noodle (Ana)", "one", ago=4990)
+    rig.say("Noodle hello", "two", ago=4980)
+    rig.say("Noodle", "three", ago=4970)
+    rig.end(ago=4000)
+    night = _night.Night(days.day_of(rig.tracker.match_started_at), names="names")
+    labels = {line.text: line.label for line in night.lines()}
+    assert labels == {"one": "somebody", "two": "somebody", "three": "Noodle"}
+
+
+@pytest.mark.parametrize("mode", ["names", "heroes"])
+def test_with_names_on_a_name_stands_only_as_a_label_in_every_idea(rig, monkeypatch, mode):
+    monkeypatch.setattr(tiktok_lab, "ideas", tiktok_lab.ideas.__wrapped__)
+    for idea in tiktok_lab.ideas():
+        _state.switch(idea.id, True)
+    rig.start("Ilios", ago=9000)
+    rig.say(tiktok_rig.STRANGER, "Group up with me!", hero="Ana", channel="team", ago=8990)
+    rig.end(ago=8900)
+    night = named(rig, mode, 4)
+    assert night.labels, "the made-up evening has names and a hero to show"
+    made = 0
+    for idea in tiktok_lab.ideas():
+        for pick in range(3):
+            plan = idea.plan(night, pick)
+            if plan is None:
+                continue
+            made += 1
+            for text in _make._texts(plan):
+                assert tiktok_rig.NOPE not in text, (idea.id, text)
+                assert not any(bad in text for bad in tiktok_rig.FORBIDDEN), (idea.id, text)
+            for text in (plan.hook, plan.caption, *(say.shown for say in plan.says)):
+                assert text in plan.house or night.names_nobody_here(text), (idea.id, text)
+            for text in plan.shown:  # a name only as the label, alone or in front of its line
+                rest = _make._unlabelled(text, night.labels)
+                assert text in plan.house or night.names_nobody_here(rest), (idea.id, text)
+    assert made >= 6
+
+
+def test_a_label_may_stand_in_a_video_but_a_name_elsewhere_still_stops_it(rig, tmp_path):
+    from dataclasses import replace
+
+    night = named(rig, "names", 1)
+    plan = DEMO.plan(night, 0)
+    labelled = replace(plan, shown=(f"{tiktok_rig.STRANGER}:", tiktok_rig.STRANGER))
+    assert make(replace(DEMO, plan=lambda n, p: labelled), night, tmp_path) is not None
+    hooked = replace(plan, hook=f"{tiktok_rig.STRANGER} said a thing in Overwatch")
+    assert make(replace(DEMO, plan=lambda n, p: hooked), night, tmp_path) is None
+    for field in ("hook", "caption"):  # a label is for the picture, never for these
+        named_so = replace(plan, **{field: tiktok_rig.STRANGER})
+        assert make(replace(DEMO, plan=lambda n, p, x=named_so: x), night, tmp_path) is None
+    said = replace(plan, says=(tiktok_lab.Say(f"{tiktok_rig.STRANGER}:", plan.says[0].voice),))
+    assert make(replace(DEMO, plan=lambda n, p: said), night, tmp_path) is None
+    inside = replace(plan, shown=(f"{tiktok_rig.STRANGER}: thanks {tiktok_rig.STRANGER}",))
+    assert make(replace(DEMO, plan=lambda n, p: inside), night, tmp_path) is None
+    assert make(replace(DEMO, plan=lambda n, p: labelled), night, tmp_path).names == "names"
+    hidden = _night.Night(night.day, names="hidden")
+    assert make(replace(DEMO, plan=lambda n, p: labelled), hidden, tmp_path) is None
 
 
 # --- what the review found (#1067) --------------------------------------------------------

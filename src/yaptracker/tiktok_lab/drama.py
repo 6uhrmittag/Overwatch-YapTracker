@@ -179,6 +179,7 @@ class Beat:
     text: str
     who: str = ""
     speaker: int = 0
+    over: str = ""  # with Names on: the name or hero that stands over the bubble
 
 
 def script(talk: Sequence, place: str, ending: str) -> list[Beat]:
@@ -187,11 +188,11 @@ def script(talk: Sequence, place: str, ending: str) -> list[Beat]:
         if before is not None and line.ts - before.ts >= LATER_S:
             beats.append(Beat("card", LATER))
         if not drawn(line.text):
-            beats.append(Beat("line", line.text, line.who, line.speaker))
+            beats.append(Beat("line", line.text, line.who, line.speaker, line.over))
         elif "\u253b" in line.text or "\u256f" in line.text:
-            beats.append(Beat("flip", line.text, line.who, line.speaker))
+            beats.append(Beat("flip", line.text, line.who, line.speaker, line.over))
         else:
-            beats.append(Beat("face", line.text, line.who, line.speaker))
+            beats.append(Beat("face", line.text, line.who, line.speaker, line.over))
     return [*beats, Beat("card", ending)]
 
 
@@ -283,7 +284,7 @@ class Drama(Frames):
         self._name = _draw.title(name, 76, PASTEL.accent)
         self._cards = {n: _draw.title(beat.text, 116, "#ffffff", 800)
                        for n, beat in enumerate(beats) if beat.kind == "card"}  # fmt: skip
-        self._bubbles = {n: _draw.bubble(beat.who, beat.text, PASTEL, 840)
+        self._bubbles = {n: _draw.bubble(beat.who, beat.text, PASTEL, 840, beat.over)
                          for n, beat in enumerate(beats) if beat.kind == "line"}  # fmt: skip
 
     def _state(self, frame: int) -> tuple:

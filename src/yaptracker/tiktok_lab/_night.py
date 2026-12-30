@@ -15,11 +15,12 @@ from functools import cached_property
 from pathlib import Path
 from types import SimpleNamespace
 
-from yaptracker import config, days, paths, yapped, yapped_ai
+from yaptracker import config, days, game_lists, hero_switches, paths, yapped, yapped_ai
 from yaptracker.auto_translate import outgoing
-from yaptracker.identity import Identity
+from yaptracker.identity import MATCH, Identity, clean
 from yaptracker.silly import _files, slug
 from yaptracker.silly._ai import OwnLine, lab_ai
+from yaptracker.voice import words
 
 log = logging.getLogger(__name__)
 ME, DUO, SOMEBODY = "me", "my duo", "somebody"
@@ -45,10 +46,62 @@ class Line:
     speaker: int  # 0 me, 1 my duo, 2.. each somebody of this evening: for a voice, never a name
     channel: str
     wheel: bool = False  # a comms wheel line ("Group up with me!")
+    # What stands over the line in the picture (#1110): `who`, or with Names on the name as
+    # it stands in chat, or the hero they were on. Ideas ask `who` for what they do and
+    # `label` for what they show.
+    label: str = ""
 
     @property
     def own(self) -> bool:
         return self.who != SOMEBODY
+
+    @property
+    def over(self) -> str:
+        """For `_draw.bubble(..., label=)`: the label when it isn't just `who`."""
+        return "" if self.label == self.who else self.label
+
+
+NAMES = {"hidden": "Hidden", "names": "Player names", "heroes": "Hero names"}
+# An Overwatch name has 12 letters at most and the longest hero 13; more is a misread, and a
+# subtitle row has no room for it.
+LONGEST = 16
+
+
+def saved_names() -> str:
+    """The Names choice of the TikTok tab (#1110): hidden at every start of the app, like
+    Hide names of the clips (#789: a video goes to a public place)."""
+    from yaptracker.tiktok_lab import _state  # it imports the ideas, which import us
+
+    return _state.names()
+
+
+def _like_any(raw: str, names: list[str]) -> bool:
+    """`raw` reads like one of these names, as speakers are matched (#23)."""
+    from yaptracker.players import similarity
+
+    read = clean(words.no_account(raw.strip()))
+    return bool(read) and any(similarity(read, name) >= MATCH for name in names)
+
+
+def _fits(label: str) -> bool:
+    """A label a video can carry: letters the fonts draw (no empty boxes over a line), at
+    most LONGEST of them, and no word the lab leaves out of every line."""
+    return len(label) <= LONGEST and all(ord(c) < 0x180 for c in label) and slug.calm(label)
+
+
+def _one_word(name: str) -> bool:
+    """An Overwatch name is one word. With a space or a bracket in it, the reader glued
+    something else to the name (a hero, the start of the line): not for a video."""
+    return bool(name) and not any(c.isspace() or c in "()[]:" for c in name)
+
+
+def _nearest(known: list[tuple[float, str]] | None, ts: float) -> str:
+    """The hero they were on when they typed: the last one seen before the line, else the
+    first one seen after it."""
+    if not known:
+        return ""
+    before = [hero for when, hero in known if when <= ts]
+    return before[-1] if before else known[0][1]
 
 
 def _span(day: str) -> tuple[float, float]:
@@ -62,8 +115,11 @@ def today(now: float) -> str:
 
 
 class Night:
-    def __init__(self, day: str, db: Path | None = None, identity: Identity | None = None) -> None:
+    def __init__(self, day: str, db: Path | None = None, identity: Identity | None = None,
+                 names: str | None = None) -> None:  # fmt: skip
         self.day = day
+        # None: the tab's choice. Anything it doesn't know means no names.
+        self.names = saved_names() if names is None else names if names in NAMES else "hidden"
         self._db = db or paths.db_file()
         self._identity = identity or config.identity()
         self.ai = lab_ai  # .ask("tiktok.<idea>:<what>", TASK, facts, night.sendable(lines))
@@ -160,6 +216,8 @@ class Night:
             "c.flagged IS NULL ORDER BY c.ts, c.id", tuple(ids))  # fmt: skip
         speakers: dict[str, int] = {}
         found = []
+        heroes = self._heroes(ids) if self.names == "heroes" else {}
+        nope = self._nope_names() if self.names != "hidden" else []
         for ts, channel, raw, text, role, match, hero, verdict in rows:
             now = self._identity.role(raw)
             plain = outgoing(text or "").strip()
@@ -176,8 +234,52 @@ class Night:
             else:
                 who = SOMEBODY
                 speaker = speakers.setdefault(raw.strip().casefold(), len(speakers) + 2)
-            found.append(Line(who, plain, ts, match, speaker, channel or "", bool(hero)))
+            label = who
+            if self.names == "names":  # as it stands in chat, without a BattleTag's number
+                label = words.no_account((raw or "").strip())
+                label = label if _one_word(label) else who
+            elif self.names == "heroes":
+                label = _nearest(heroes.get((match, (raw or "").strip().casefold())), ts) or who
+            if label != who and _like_any(raw or "", nope):
+                continue  # a Nope player's line the app filed under another reading of the name
+            if label != who and not _fits(label):
+                label = who
+            found.append(Line(who, plain, ts, match, speaker, channel or "", bool(hero), label))
         return found
+
+    def _heroes(self, ids: list[int]) -> dict[tuple[int, str], list[tuple[float, str]]]:
+        """(match, speaker) -> [(when, hero)]: what the app knows of who played whom, from
+        comms wheel lines and the game's "switched to" rows, in the game's own spelling."""
+        rows = self.read(
+            "SELECT match_id, ts, speaker_raw, hero, text FROM live_messages WHERE "
+            f"match_id IN ({','.join('?' * len(ids))}) AND "
+            "(hero IS NOT NULL OR text LIKE '%switched to%') ORDER BY ts", tuple(ids))  # fmt: skip
+        known: dict[tuple[int, str], list[tuple[float, str]]] = {}
+        for match, ts, raw, hero, text in rows:
+            switch = None if hero else hero_switches.find(text or "")
+            name, played = (raw, game_lists.hero(hero)) if hero else (
+                (switch.name, switch.to) if switch else (None, None))  # fmt: skip
+            if name and played:
+                seen = known.setdefault((match, name.strip().casefold()), [])
+                if switch and not seen:  # the row says who they were on until now
+                    seen.append((float("-inf"), switch.was))
+                seen.append((ts, played))
+        return known
+
+    def _nope_names(self) -> list[str]:
+        """Every name and other spelling of the players with a Nope sticker. Not readable:
+        the error goes up and `lines` is empty."""
+        rows = self.read(
+            "SELECT p.display_name FROM players p WHERE p.verdict = 'avoid' UNION "
+            "SELECT a.alias FROM player_aliases a JOIN players p ON p.id = a.player_id "
+            "WHERE p.verdict = 'avoid'")  # fmt: skip
+        return [clean(name) for (name,) in rows if name and clean(name)]
+
+    @property
+    def labels(self) -> set[str]:
+        """The names and heroes handed out as labels: what a video may show over a line
+        although it is somebody's name. Empty with Names hidden."""
+        return {line.label for line in self._all if line.label != line.who}
 
     def lines(self, match: int | None = None, own: bool = False) -> list[Line]:
         """What people typed, oldest first (no comms wheel). `own`: only me and my duo."""

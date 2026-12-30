@@ -319,5 +319,6 @@ IDEA = Idea(
     nothing=NOTHING,
     order=10,
     more=more,
+    labels=False,
 )
 assert WIDTH == 1080 and HEIGHT == 1920

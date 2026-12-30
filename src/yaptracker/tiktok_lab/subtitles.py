@@ -70,7 +70,7 @@ OWN = (HOOK, *CAPTIONS, WIND, END, MORE)
 
 
 def subtitle(line) -> str:
-    return f"{line.who}: {line.text}"
+    return f"{line.label}: {line.text}"
 
 
 def plan(night, pick: int) -> Plan | None:

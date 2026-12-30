@@ -52,6 +52,7 @@ class Draft:
     sound: bool
     seconds: float
     made_at: float
+    names: str = "hidden"  # who stands over its lines (#1110): "hidden" | "names" | "heroes"
 
     @property
     def video(self) -> Path:
@@ -225,6 +226,16 @@ def _folder(root: Path, idea: str, now: float) -> Path:
             folder = root / f"{base}-{n}"
 
 
+def _unlabelled(text: str, labels: set[str]) -> str:
+    """A shown text without the speaker's label it is, or begins with ("Noodle: hello")."""
+    for label in sorted(labels, key=len, reverse=True):
+        if text == label or text == f"{label}:":
+            return ""
+        if text.startswith(f"{label}: "):
+            return text[len(label) + 2 :]
+    return text
+
+
 def _texts(plan: Plan) -> list[str]:
     return [plan.hook, plan.caption, *plan.shown, *(say.shown for say in plan.says)]
 
@@ -258,8 +269,14 @@ def make(idea: Idea, night: Night, pick: int = 0, sound: str = "all", root: Path
     if plan.finish is not None:
         done = plan.finish()
         plan = done if safe(done, plan, night) else plan
+    # With Names on (#1110), a label the evening handed out ("Noodle", "Noodle:") may stand
+    # in the picture, alone or in front of its line. Never in the hook, the caption (it
+    # names the folder and the file) or in what a voice says.
+    labels = night.labels
+    strict = (plan.hook, plan.caption, *(say.shown for say in plan.says))
+    pictured = [_unlabelled(text, labels) for text in plan.shown if text not in house]
     if not all(slug.calm(text) and (text in house or night.names_nobody_here(text))
-               for text in _texts(plan)):  # fmt: skip
+               for text in (*strict, *pictured)):  # fmt: skip
         log.warning("tiktok lab: %s wanted to show something it may not; no video", idea.id)
         return None
     with _voice.stopping(stop):
@@ -281,7 +298,8 @@ def make(idea: Idea, night: Night, pick: int = 0, sound: str = "all", root: Path
     folder = _folder(root or drafts_dir(), idea.id, now)
     caption = f"{plan.caption}\n\n{TAGS}\n"
     draft = Draft(str(folder), idea.id, night.day, pick, caption, plan.mood, voiced,
-                  track is not None, round(frames.seconds, 1), now)  # fmt: skip
+                  track is not None, round(frames.seconds, 1), now,
+                  night.names if idea.labels else "hidden")  # fmt: skip
     try:
         write_mp4(draft.video, frames.bgrx(), WIDTH, HEIGHT, opener=opener, count=frames.frames,
                   sound=track)  # fmt: skip
