@@ -653,6 +653,10 @@ def test_a_finished_plan_that_may_not_be_shown_falls_back_and_an_unsafe_plan_mak
     assert not _make.safe(replace(plan, hook="we lost that Overwatch match"), plan, night)
     assert _make.safe(replace(plan, caption="the soup was never found"), plan, night)
     assert make(replace(DEMO, plan=lambda n, p: bad), night, tmp_path) is None
+    named = replace(plan, shown=(tiktok_rig.STRANGER,))  # a character of the app, by chance
+    assert make(replace(DEMO, plan=lambda n, p: named), night, tmp_path) is None
+    own = replace(named, house=(tiktok_rig.STRANGER,))
+    assert make(replace(DEMO, plan=lambda n, p: own), night, tmp_path) is not None
     lost = replace(plan, hook="we lost that Overwatch match")
     assert make(replace(DEMO, plan=lambda n, p: lost), night, tmp_path) is None
     falls_back = replace(DEMO, plan=lambda n, p: replace(plan, finish=lambda: bad))
