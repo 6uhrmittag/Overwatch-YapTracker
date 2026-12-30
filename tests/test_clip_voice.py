@@ -78,3 +78,19 @@ def test_the_track_is_as_long_as_the_video_and_each_voice_starts_at_its_pop(tmp_
     assert kit.voiced and tiktok_rig.Encoder.made[-1].with_sound
     assert not clip_kit.export(Clip(CHAT[:1]), "chaotic", root=tmp_path,
                                opener=tiktok_rig.Encoder).voiced  # fmt: skip
+
+
+def test_a_short_line_is_read_in_its_speakers_language():
+    german = [
+        SnapLine("team", "Me", "wie geht es dir heute"),
+        SnapLine("team", "Me", "ok"),
+        SnapLine("team", "Player 2", "ok"),
+        SnapLine("match", "Player 3", "that was a really good game for all of us"),
+    ]
+    # my own short line is German too; somebody else's stays a guess of its own
+    assert [job[2] for job in clip_voice.jobs(german)] == ["de", "de", "en", "en"]
+    assert clip_voice.jobs([SnapLine("team", "Me", "ok")])[0][2] == "en"
+    assert clip_voice.jobs([SnapLine("match", "Me", "\u25c7"), SnapLine("system", "", "x")]) == [
+        None,
+        None,
+    ]

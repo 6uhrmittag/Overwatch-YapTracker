@@ -803,3 +803,22 @@ async def test_with_the_voice_switch_every_line_is_read_and_the_video_says_ai_vo
     # each line waits for the one before it to be said
     first = len(tiktok_rig.speak(jobs[:1])[0]) / 44_100 * 30
     assert clip.said[1] - clip.said[0] >= first
+
+
+async def test_a_clip_with_nothing_to_say_is_made_without_a_voice(user: User, store, monkeypatch):
+    """Voice on, but every line is icons: no voice is asked for, and no "AI voice" is claimed."""
+    from yaptracker.tiktok_lab import _voice
+
+    monkeypatch.setattr(clip_dialog, "no_voice", lambda: "")
+    monkeypatch.setattr(_voice, "make", lambda *a, **k: pytest.fail("no voice is needed"))
+    made: list = []
+    await open_clip(user, store, monkeypatch, made)
+    from yaptracker import clip_voice
+
+    monkeypatch.setattr(clip_voice, "jobs", lambda lines: [None] * len(lines))
+    user.find(marker="clip-voice").click()
+    await wait_for(lambda: config.clip_choices().get("voice") is True, "the choice is kept")
+    user.find(marker="clip-make").click()
+    await user.should_see("Your clip is ready", retries=300)
+    await user.should_not_see(marker="clip-ai-label")
+    assert not made[0][0].video.voiced

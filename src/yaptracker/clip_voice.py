@@ -27,11 +27,19 @@ Job = tuple[str, Voice, str]  # as `tiktok_lab._voice.make` takes them
 
 def jobs(lines: Sequence[SnapLine]) -> list[Job | None]:
     """What the voice says for each line, in whose voice; None: nothing (a system line, a
-    line of icons). The same speaker has the same voice through all the lines given."""
+    line of icons). The same speaker has the same voice through all the lines given.
+    A line too short to tell its language ("ja genau") is read in the one its speaker's
+    other lines here are in, as Read chat aloud does; nobody else's language is guessed
+    onto them."""
+    clear = [None if line.channel == "system" else live.language(line.text) for line in lines]
+    theirs: dict[str, str] = {}
+    for line, lang in zip(lines, clear, strict=True):
+        if lang:
+            theirs.setdefault(line.who, lang)
     cast: dict[str, Voice] = {}
     out: list[Job | None] = []
-    for line in lines:
-        lang = live.language(line.text) or "en"
+    for line, sure in zip(lines, clear, strict=True):
+        lang = sure or theirs.get(line.who) or "en"
         words = "" if line.channel == "system" else spoken(line.text, lang)
         if not words:
             out.append(None)

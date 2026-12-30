@@ -242,15 +242,18 @@ def clip_dialog(messages: list, started_at: float | None = 0.0,  # noqa: C901 - 
 
         return clip_voice
 
-    def spoken(made: list[Clip]) -> list[list]:
+    def spoken(made: list[Clip]) -> list[list] | None:
         """Every part's lines as the PC's voice says them (None: a line with nothing to say),
         made in one go in a process of its own. The same person keeps their voice through
-        all parts."""
+        all parts. None: no line here has anything to say (icons only), so the video is made
+        as without a voice."""
         from yaptracker.tiktok_lab import _voice
         from yaptracker.tiktok_lab._worker import game_runs
 
         jobs = clip_voice().jobs([line for part in made for line in part.lines])
         todo = [job for job in jobs if job is not None]
+        if not todo:
+            return None
         try:
             with _voice.stopping(game_runs):
                 heard = _voice.make(todo, timeout=_voice.TIMEOUT_S
@@ -429,12 +432,15 @@ def clip_dialog(messages: list, started_at: float | None = 0.0,  # noqa: C901 - 
                 pics = pictures(chosen["logo"])
                 made = clips(chosen, look, pics, seen_receipts)
                 tracks: list[bytes] = []
-                if chosen["speaks"]:
-                    voices = spoken(made)
+                voices = spoken(made) if chosen["speaks"] else None
+                if chosen["speaks"] and voices is None:  # nothing to say: no "AI voice" either
+                    chosen["speaks"] = False
+                    made = clips(chosen, look, pics, seen_receipts)
+                if voices is not None:
                     made = clips(chosen, look, pics, seen_receipts,
                                  [clip_voice().waits(voice) for voice in voices])  # fmt: skip
                 wanted = hooked(made, chosen, pics)
-                if chosen["speaks"]:  # a hook plays before part 1: its lines come that much later
+                if voices is not None:  # a hook plays before part 1: its lines come later
                     both = zip(wanted, made, voices, strict=True)
                     tracks = [clip_voice().track(whole.frames, part.said, voice,
                                                  whole.frames - part.frames)
