@@ -219,6 +219,14 @@ def main() -> None:
     for idea in tiktok_lab.ideas():
         if args.tiktok == "all" or idea.id in args.tiktok.split(","):
             tiktok_state.switch(idea.id, True)
+    if args.tiktok:  # a made-up logo in the video-art folder: the tab's Logo switch shows
+        from PIL import Image, ImageDraw
+
+        from yaptracker import video_art
+
+        mark = Image.new("RGBA", (440, 230), (0, 0, 0, 0))
+        ImageDraw.Draw(mark).ellipse((120, 15, 320, 215), fill="#ffb000")
+        mark.save(video_art.ensure() / "logo.png")
 
     def page() -> None:
         shell.root()

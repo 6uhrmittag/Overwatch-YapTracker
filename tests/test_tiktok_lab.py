@@ -10,7 +10,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 from nicegui import ui
-from PIL import Image
+from PIL import Image, ImageChops, ImageDraw
 
 import tiktok_rig
 from silly_rig import DUO, ME
@@ -269,6 +269,84 @@ def test_a_draft_has_video_sound_cover_and_caption_and_stays_in_data(rig, tmp_pa
     assert _make.drafts(tmp_path / "drafts") == [draft]
 
 
+def a_logo(colour: str = "#ffb000") -> Image.Image:
+    """A made-up mark: nobody's logo."""
+    out = Image.new("RGBA", (440, 230), (0, 0, 0, 0))
+    ImageDraw.Draw(out).ellipse((120, 15, 320, 215), fill=colour)
+    return out
+
+
+def test_with_a_logo_the_video_opens_on_a_card_with_it_and_the_hook(rig, tmp_path):
+    """#1109: the user's own logo, big, from the first frame; then the idea as it is."""
+    night = tiktok_rig.evening(rig)
+    plain = make(DEMO, night, tmp_path)
+    frames, heard = tiktok_rig.Encoder.made[-1].frames, tiktok_rig.Encoder.made[-1].heard
+    draft = make(DEMO, night, tmp_path, logos=(a_logo(), None))
+    encoder = tiktok_rig.Encoder.made[-1]
+    assert encoder.frames == frames + _make.LEAD and draft.seconds > plain.seconds + 1
+    assert encoder.heard == heard + _make.LEAD * 1470 * 4, "sound and pictures stay together"
+    inner = Plain()
+    opened = _make.Opened(inner, "my Overwatch chat as a film", (a_logo(), None))
+    first, later = opened.image(0).convert("RGB"), opened.image(_make.LEAD - 1).convert("RGB")
+    box = ImageChops.difference(first, opened._ground).getbbox()
+    assert SAFE[0] <= box[0] and box[2] <= SAFE[2] and SAFE[1] <= box[1] and box[3] <= SAFE[3] - 60
+    orange = sum(1 for _, c in first.crop(opened._box).getcolors(99999) if c == (255, 176, 0))
+    assert orange, "the logo is there on the very first frame"
+    assert first.tobytes() != later.tobytes(), "it lands and breathes: never frozen"
+    assert opened.image(_make.LEAD).tobytes() == inner.image(0).tobytes()
+    assert opened._state(_make.LEAD) == inner._state(0) and opened.frames == inner.frames + 36
+    assert opened.cover().tobytes() == inner.cover().tobytes()
+
+
+def test_the_logo_stands_small_in_the_footer_and_picks_its_ground():
+    plain, light = Plain(), Plain("#f6eedb")
+    both = (a_logo("#ffb000"), a_logo("#203040"))
+    footed = _make.Footed(plain, voiced=True, logos=both)
+    box = footed.box()
+    assert box[0] > _make.Footed(plain, voiced=True).box()[0], "the words move right of it"
+    row = (SAFE[0], SAFE[3] - 70, SAFE[2], SAFE[3])
+
+    def colours(picture):
+        return {c for _, c in picture.image(0).crop(row).getcolors(99999)}
+
+    assert (255, 176, 0) in colours(footed) and (32, 48, 64) not in colours(footed)
+    on_light = _make.Footed(light, voiced=True, logos=both)
+    assert (32, 48, 64) in colours(on_light), "the dark one on a light ground"
+    assert (255, 176, 0) in colours(_make.Footed(light, voiced=True, logos=(both[0], None)))
+    alone = _make.Footed(plain, voiced=False, credit=False, logos=both)
+    assert alone.words == "" and (255, 176, 0) in colours(alone), "no words: the logo alone"
+
+
+def test_a_footer_with_the_logo_alone_reads_the_ground_under_the_logo():
+    class Split(clip.Frames):  # light where the logo stands, dark in the far corner
+        frames = 2
+
+        def image(self, frame):
+            picture = Image.new("RGB", (clip.WIDTH, clip.HEIGHT), "#101010")
+            picture.paste("#f4f4f4", (300, 0, 780, clip.HEIGHT))
+            return picture
+
+    light, dark = Image.new("RGBA", (200, 80), "#ff0000"), Image.new("RGBA", (200, 80), "#0000ff")
+    footed = _make.Footed(Split(), voiced=False, credit=False, logos=(light, dark))
+    assert footed.words == ""
+    row = footed.image(0).crop((0, clip.SAFE[3] - 80, clip.WIDTH, clip.SAFE[3]))
+    colours = {colour for _, colour in row.getcolors(100000)}
+    assert (0, 0, 255) in colours and (255, 0, 0) not in colours, "the one for light grounds"
+    plain = _make.Footed(Split(), voiced=False, credit=False)
+    assert plain.image(0).tobytes() == Split().image(0).tobytes(), "nothing to add: untouched"
+
+
+def test_the_logo_is_the_users_own_file_and_its_switch_is_yappeds(rig):
+    from yaptracker import video_art
+
+    assert _make.own_logos() == (None, None), "no file: no logo, the videos as before"
+    a_logo().save(video_art.ensure() / "logo.png")
+    logo, dark = _make.own_logos()
+    assert logo is not None and dark is None
+    config.save_clip_choices({"logo": False})
+    assert _make.own_logos() == (None, None)
+
+
 def test_the_footer_says_ai_voice_whenever_a_voice_sounds():
     plain = Plain()
     assert _make.Footed(plain, voiced=True, credit=True).words == "AI voice · made with YapTracker"
@@ -287,7 +365,7 @@ def test_with_the_yaptracker_line_off_ai_voice_still_shows(rig, tmp_path, monkey
     asked = []
     real = _make.Footed
 
-    def footed(inner, voiced, credit=True, stop=None):
+    def footed(inner, voiced, credit=True, stop=None, **more):
         asked.append((voiced, credit))
         return real(inner, voiced, credit, stop)
 
@@ -650,6 +728,26 @@ async def test_the_card_has_a_switch_per_idea_and_the_tab_follows_it(rig, monkey
         user.find(marker="tiktok-all-off").click()
         await _until(lambda: not _found(user, "nav-tiktok"))
         assert _state.on() == set() and not _state.evening()
+
+
+async def test_the_logo_switch_is_there_only_with_a_logo_file(rig, monkeypatch, tmp_path):
+    from yaptracker import video_art
+
+    install(monkeypatch, DEMO)
+    _state.switch("demo", True)
+    monkeypatch.setattr(_make, "drafts_dir", lambda: tmp_path / "drafts")
+    monkeypatch.setattr(tiktok_ui, "_served", [False])
+    async with rig.live() as user:
+        user.find(marker="nav-tiktok").click()
+        await user.should_see("Preview")
+        assert not _found(user, "tiktok-logo")
+    a_logo().save(video_art.ensure() / "logo.png")
+    async with rig.live() as user:
+        user.find(marker="nav-tiktok").click()
+        await user.should_see("Logo")
+        await user.should_see("The same switch as in YAPPED.")
+        user.find(marker="tiktok-logo").click()
+        await _until(lambda: config.clip_choices().get("logo") is False)
 
 
 async def test_a_card_says_making_it_only_for_its_own_day(rig, monkeypatch, tmp_path):
