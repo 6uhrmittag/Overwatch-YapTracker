@@ -334,7 +334,8 @@ def post(draft: Draft, root: Path | None = None, now: float | None = None) -> cl
         if draft.cover.is_file():
             shutil.copyfile(draft.cover, kit.cover)
         kit.caption_file.write_text(draft.caption, encoding="utf-8")
-        kit.sounds_file.write_text(tiktok.sounds_text(draft.mood), encoding="utf-8")
+        kit.sounds_file.write_text(tiktok.sounds_text(draft.mood, draft.voiced),
+                                   encoding="utf-8")  # fmt: skip
     except OSError:
         shutil.rmtree(folder, ignore_errors=True)
         raise

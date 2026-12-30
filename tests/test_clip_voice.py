@@ -76,8 +76,11 @@ def test_the_track_is_as_long_as_the_video_and_each_voice_starts_at_its_pop(tmp_
     kit = clip_kit.export(clip, "chaotic", root=tmp_path, opener=tiktok_rig.Encoder,
                           sound=clip_voice.track(clip.frames, clip.said, heard))  # fmt: skip
     assert kit.voiced and tiktok_rig.Encoder.made[-1].with_sound
-    assert not clip_kit.export(Clip(CHAT[:1]), "chaotic", root=tmp_path,
-                               opener=tiktok_rig.Encoder).voiced  # fmt: skip
+    # the usual tip (original sound 0 %) would mute the voice
+    assert "it is the voice" in kit.sounds_file.read_text(encoding="utf-8")
+    silent = clip_kit.export(Clip(CHAT[:1]), "chaotic", root=tmp_path,
+                             opener=tiktok_rig.Encoder)  # fmt: skip
+    assert not silent.voiced and "0 %" in silent.sounds_file.read_text(encoding="utf-8")
 
 
 def test_a_short_line_is_read_in_its_speakers_language():

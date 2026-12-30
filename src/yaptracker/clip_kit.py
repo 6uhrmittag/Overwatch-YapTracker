@@ -121,7 +121,7 @@ def _export(clips, mood, heroes, pick, root, now, opener, progress, sounds=None)
             clip.cover().convert("RGB").save(part.cover, "JPEG", quality=92)
             done += clip.frames
         kit.caption_file.write_text(text, encoding="utf-8")
-        kit.sounds_file.write_text(tiktok.sounds_text(mood), encoding="utf-8")
+        kit.sounds_file.write_text(tiktok.sounds_text(mood, kit.voiced), encoding="utf-8")
     except BaseException as error:  # nothing half-made stays in Videos
         shutil.rmtree(folder, ignore_errors=True)
         if isinstance(error, OSError):

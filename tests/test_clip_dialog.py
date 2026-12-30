@@ -822,3 +822,23 @@ async def test_a_clip_with_nothing_to_say_is_made_without_a_voice(user: User, st
     await user.should_see("Your clip is ready", retries=300)
     await user.should_not_see(marker="clip-ai-label")
     assert not made[0][0].video.voiced
+
+
+async def test_overwatch_starting_while_the_dialog_is_open_greys_the_switch_and_says_so(
+    user: User, store, monkeypatch
+):
+    why = [""]
+    monkeypatch.setattr(clip_dialog, "no_voice", lambda: why[0])
+    made: list = []
+    await open_clip(user, store, monkeypatch, made)
+    user.find(marker="clip-voice").click()
+    await wait_for(lambda: config.clip_choices().get("voice") is True, "the choice is kept")
+    (voice,) = user.find(marker="clip-voice").elements
+    assert "disabled" not in voice.props
+    why[0] = clip_dialog._GAME  # Overwatch starts
+    await wait_for(lambda: "disabled" in voice.props, "the switch to notice", 30.0)
+    user.find(marker="clip-make").click()
+    await user.should_see("Your clip is ready", retries=300)
+    await user.should_see(marker="clip-silent")
+    await user.should_see(clip_dialog._SILENT)
+    assert not made[0][0].video.voiced

@@ -65,6 +65,8 @@ _NO_VOICE = "Download the voice first: Settings, Read chat aloud."
 _GAME = "Not while Overwatch runs: the voice needs the CPU. The video is made without it."
 _VOICE_FAILED = "The voice didn't work, so no video was made. Try again, or switch Voice off."
 _VOICE_STOPPED = "Overwatch started, so the voice stopped. Try again after the game."
+_CLOSED = "The dialog was closed, so no video was made."
+_SILENT = "Made without the voice."
 VOICING = "the voices are warming up\u2026"
 _LONGER = "Longer with the voice."
 BUSY = "yapping at 30 fps\u2026"
@@ -254,12 +256,14 @@ def clip_dialog(messages: list, started_at: float | None = 0.0,  # noqa: C901 - 
         todo = [job for job in jobs if job is not None]
         if not todo:
             return None
-        try:
-            with _voice.stopping(game_runs):
+        try:  # nobody waits for it any more once the dialog is closed
+            with _voice.stopping(lambda: game_runs() or body.is_deleted):
                 heard = _voice.make(todo, timeout=_voice.TIMEOUT_S
                                     + clip_voice().PER_LINE_S * len(todo))  # fmt: skip
         except _voice.Stopped as error:
-            raise VideoUnavailable(_VOICE_STOPPED) from error
+            raise VideoUnavailable(_CLOSED if body.is_deleted else _VOICE_STOPPED) from error
+        if body.is_deleted:
+            raise VideoUnavailable(_CLOSED)
         if heard is None or not any(sound is not None and len(sound) for sound in heard):
             raise VideoUnavailable(_VOICE_FAILED)
         sounds = iter(heard)
@@ -421,7 +425,8 @@ def clip_dialog(messages: list, started_at: float | None = 0.0,  # noqa: C901 - 
         if state["busy"]:
             return
         chosen, look = dict(state), style()
-        chosen["speaks"] = state["voice"] and not no_voice()
+        why = no_voice()
+        chosen["speaks"] = state["voice"] and not why
         controls()  # the Voice switch as it counts now: Overwatch may have started since
         state.update(busy=True, failed=False, done=0, frames=1, voicing=chosen["speaks"])
         make.props("disabled")
@@ -473,17 +478,21 @@ def clip_dialog(messages: list, started_at: float | None = 0.0,  # noqa: C901 - 
         body.clear()
         with body:
             done_screen(kit)
+            if state["voice"] and why:  # asked for, not made: never a silent surprise
+                ui.label(f"{_SILENT} {why}").classes("yt-hint").mark("clip-silent")
 
     def art_changed() -> None:
         """A picture put into the folder while the dialog is open shows in the preview, and
         the Logo switch with it: the video never has what the preview didn't show."""
-        now = video_art.listing()
-        if now != state["art"] and not state["busy"]:
-            state["art"] = now
+        now, why = video_art.listing(), no_voice()
+        # Overwatch started or closed, or the voice was downloaded, while the dialog is open:
+        # the Voice switch and the preview's "AI voice" say what Make would do right now
+        if (now, why) != (state["art"], state["why"]) and not state["busy"]:
+            state["art"], state["why"] = now, why
             controls()
             redraw()
 
-    state["art"] = video_art.listing()
+    state["art"], state["why"] = video_art.listing(), no_voice()
     with body:
         ui.timer(0.2, tell)
         ui.timer(2.0, art_changed)
