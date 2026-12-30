@@ -824,6 +824,14 @@ async def test_the_tab_previews_makes_and_reminds_of_the_ai_label(rig, monkeypat
         user.find(marker="tiktok-another-demo").click()
         await _until(lambda: len(asked) == 2)
         assert asked[1] == ("demo", night.day, 1, "none", "names")
+        # another Names choice makes the preview in view again, same lines (#1127)
+        user.find(marker="tiktok-names-heroes").click()
+        await _until(lambda: len(asked) == 3)
+        assert asked[2] == ("demo", night.day, 0, "none", "heroes")
+        await user.should_see("Making it…")
+        user.find(marker="tiktok-names-hidden").click()  # as the preview is: nothing to make
+        await _until(lambda: _state.names() == "hidden")
+        assert len(asked) == 3
         user.find(marker="tiktok-make-demo").click()
         await user.should_see("Your clip is ready", retries=40)
         await user.should_see(tiktok_ui.AI_LABEL)

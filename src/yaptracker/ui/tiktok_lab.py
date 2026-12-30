@@ -43,8 +43,8 @@ LOGO = (
     "The same switch as in YAPPED."
 )
 NAMES = (
-    "Who stands over a line: nobody, the name from chat, or their hero. Hidden again at "
-    "every start. The slug keeps her own nicknames."
+    "Who stands over a line: nobody, the name from chat, or their hero. A preview in view is "
+    "made again, except the slug's. Hidden again at every start."
 )
 WITH = {"names": "With player names", "heroes": "With hero names"}
 EMPTY = "Nothing here yet. Preview makes a draft from the evening you picked."
@@ -127,13 +127,13 @@ def _url(draft: _make.Draft) -> str:
 
 
 def _look(names_row: ui.element, logo_row: ui.element, state: dict, seg: Callable,
-          redraw: Callable[[], None]) -> None:  # fmt: skip
+          picked: Callable[[], None]) -> None:  # fmt: skip
     """Who stands over a line (#1110), and the Logo switch, only with a logo in the video-art
     folder (#1109; the one YAPPED has)."""
 
     def pick_names(choice: str) -> None:
         _state.pick_names(choice)
-        redraw()
+        picked()
 
     def pick_logo(on: bool) -> None:
         config.save_clip_choices({**config.clip_choices(), "logo": on})
@@ -202,12 +202,26 @@ def page() -> None:
         _state.save_sound(choice)
         draw()
 
+    def renamed() -> None:
+        """Another Names choice: every preview in view is made again with it, same lines. A
+        click that changes nothing in view looks broken (Marv, 2026-12-30, #1127)."""
+        chosen, made = _state.names(), _make.drafts()
+        for idea in _state.active():
+            shown = next((d for d in made if d.idea == idea.id and d.day == state["day"]), None)
+            if shown is None or not idea.labels or shown.names == chosen:
+                continue
+            said = worker.ask(idea.id, state["day"], shown.pick, _state.sound(), chosen)
+            label = state["notes"].get(idea.id)
+            if label is not None and not label.is_deleted:
+                label.set_text(said)
+        draw()
+
     def draw() -> None:
         state["seen"] = (worker.done, _state.version())
         names = {tonight: "Tonight", **{day: days.title(day, "%a, %b %d") for day in older}}
         seg(day_row, names, state["day"], pick_day, "tiktok-day")
         seg(sound_row, _state.SOUNDS, _state.sound(), pick_sound, "tiktok-sound")
-        _look(names_row, logo_row, state, seg, draw)
+        _look(names_row, logo_row, state, seg, renamed)
         made = _make.drafts()
         active = _state.active()
         drawn: dict = state["drawn"]
