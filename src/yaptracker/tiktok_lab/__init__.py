@@ -119,6 +119,10 @@ class Plan:
     # The slow part (an AI answer), done only when the video is really made, never when the
     # evening's ideas are compared: gives the plan to use instead of this one.
     finish: "Callable[[], Plan] | None" = None
+    # Texts of `shown` and `says` that are the idea's own words and no chat ("Little gremlin",
+    # a character of the app): not read as a player's name when somebody happens to be called
+    # like that. Only what the first plan says counts, never what a finished one adds.
+    house: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
