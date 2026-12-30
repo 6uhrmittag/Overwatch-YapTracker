@@ -133,7 +133,7 @@ async def test_choices_are_remembered_but_hide_names_is_not(user: User, store, m
     user.find(marker="clip-mood-sus").click()
     assert config.clip_choices() == {"seconds": 15, "bpm": 140, "preset": "pastel",
                                      "wordmark": False, "hook": True, "logo": True,
-                                     "receipt": False}  # fmt: skip
+                                     "receipt": False, "voice": False}  # fmt: skip
     user.find(marker="clip-make").click()
     await user.should_see("Your clip is ready", retries=300)
     hooked, mood, _, _ = made[0]
@@ -152,7 +152,7 @@ def test_odd_saved_choices_fall_back(tmp_path):
     config.save_clip_choices({"seconds": 99, "bpm": "fast", "preset": "neon", "wordmark": "no"})
     assert clip_dialog._choices() == {"seconds": None, "bpm": 120, "preset": None,
                                       "wordmark": True, "hook": True, "logo": True,
-                                      "receipt": False}  # fmt: skip
+                                      "receipt": False, "voice": False}  # fmt: skip
 
 
 async def test_a_failed_video_says_why_and_can_be_tried_again(user: User, store, monkeypatch):
@@ -746,3 +746,99 @@ async def test_all_lines_takes_what_the_transcript_shows(
     assert not any("started playing" in text for text in said)
     (mention,) = [text for text in said if text.startswith("gg ")]
     assert mention.startswith("gg Player ")  # named only in a row that isn't in the video
+
+
+# --- a voice reads the lines (#1133) ------------------------------------------------------
+
+
+async def test_without_a_voice_on_this_pc_the_switch_says_so(user: User, store, monkeypatch):
+    made: list = []
+    await open_clip(user, store, monkeypatch, made)
+    (voice,) = user.find(marker="clip-voice").elements
+    assert "disabled" in voice.props and voice.props["title"] == clip_dialog._NO_VOICE
+    assert voice.props["aria-checked"] == "false"
+    user.find(marker="clip-make").click()
+    await user.should_see("Your clip is ready", retries=300)
+    await user.should_not_see(marker="clip-ai-label")
+    assert not made[0][0].video.voiced
+
+
+async def test_with_the_voice_switch_every_line_is_read_and_the_video_says_ai_voice(
+    user: User, store, monkeypatch
+):
+    import tiktok_rig
+    from yaptracker.tiktok_lab import _voice
+
+    monkeypatch.setattr(clip_dialog, "no_voice", lambda: "")
+    asked: list = []
+
+    def make(jobs, timeout=0.0):
+        asked.append((list(jobs), timeout))
+        return tiktok_rig.speak(jobs)
+
+    monkeypatch.setattr(_voice, "make", make)
+    heard: list = []
+
+    def export(clip, mood, heroes=(), pick=0, **kwargs):
+        heard.append((clip, kwargs.get("sound")))
+        return REAL_EXPORT(clip, mood, heroes, pick, opener=tiktok_rig.Encoder, **kwargs)
+
+    await open_clip(user, store, monkeypatch, [])
+    monkeypatch.setattr(clip_dialog.clip_kit, "export", export)  # over open_clip's own
+    user.find(marker="clip-voice").click()
+    await wait_for(lambda: config.clip_choices().get("voice") is True, "the choice is kept")
+    user.find(marker="clip-make").click()
+    await user.should_see("Your clip is ready", retries=300)
+    await user.should_see(marker="clip-ai-label")
+    ((jobs, timeout),) = asked
+    # only what stands in the bubbles, never a name; two people, two voices
+    assert len(jobs) == 2 and jobs[1][0] == "lol what"
+    assert not any("Noodle" in words or "Player" in words for words, _, _ in jobs)
+    assert jobs[0][1] != jobs[1][1] and timeout > _voice.TIMEOUT_S
+    ((hooked, sound),) = heard
+    clip = hooked.video
+    assert clip.voiced and sound is not None and len(sound) == hooked.frames * 1470 * 4
+    encoder = tiktok_rig.Encoder.made[-1]
+    assert encoder.with_sound and encoder.heard == len(sound)
+    # each line waits for the one before it to be said
+    first = len(tiktok_rig.speak(jobs[:1])[0]) / 44_100 * 30
+    assert clip.said[1] - clip.said[0] >= first
+
+
+async def test_a_clip_with_nothing_to_say_is_made_without_a_voice(user: User, store, monkeypatch):
+    """Voice on, but every line is icons: no voice is asked for, and no "AI voice" is claimed."""
+    from yaptracker.tiktok_lab import _voice
+
+    monkeypatch.setattr(clip_dialog, "no_voice", lambda: "")
+    monkeypatch.setattr(_voice, "make", lambda *a, **k: pytest.fail("no voice is needed"))
+    made: list = []
+    await open_clip(user, store, monkeypatch, made)
+    from yaptracker import clip_voice
+
+    monkeypatch.setattr(clip_voice, "jobs", lambda lines: [None] * len(lines))
+    user.find(marker="clip-voice").click()
+    await wait_for(lambda: config.clip_choices().get("voice") is True, "the choice is kept")
+    user.find(marker="clip-make").click()
+    await user.should_see("Your clip is ready", retries=300)
+    await user.should_not_see(marker="clip-ai-label")
+    assert not made[0][0].video.voiced
+
+
+async def test_overwatch_starting_while_the_dialog_is_open_greys_the_switch_and_says_so(
+    user: User, store, monkeypatch
+):
+    why = [""]
+    monkeypatch.setattr(clip_dialog, "no_voice", lambda: why[0])
+    made: list = []
+    await open_clip(user, store, monkeypatch, made)
+    user.find(marker="clip-voice").click()
+    await wait_for(lambda: config.clip_choices().get("voice") is True, "the choice is kept")
+    (voice,) = user.find(marker="clip-voice").elements
+    assert "disabled" not in voice.props
+    why[0] = clip_dialog._GAME  # Overwatch starts
+    await wait_for(lambda: "disabled" in voice.props, "the switch to notice", 30.0)
+    user.find(marker="clip-make").click()
+    await user.should_see("Your clip is ready", retries=300)
+    await user.should_see(marker="clip-silent")
+    await user.should_see(clip_dialog._SILENT)
+    assert not made[0][0].video.voiced

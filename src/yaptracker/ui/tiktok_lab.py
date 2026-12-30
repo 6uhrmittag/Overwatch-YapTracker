@@ -12,7 +12,7 @@ from yaptracker.silly import _ai
 from yaptracker.tiktok_lab import Idea, _make, _night, _state, _voice, ideas
 from yaptracker.tiktok_lab._night import evenings, today
 from yaptracker.tiktok_lab._worker import worker
-from yaptracker.ui.clip_done import done_screen
+from yaptracker.ui.clip_done import AI_LABEL, done_screen
 from yaptracker.ui.components import button, switch
 
 log = logging.getLogger(__name__)
@@ -37,7 +37,6 @@ NO_VOICE = (
     "music and text only."
 )
 NO_KEY = "No OpenRouter key yet, so it uses its house version."
-AI_LABEL = "TikTok asks for its AI label when a voice sounds real. Switch it on when posting."
 AI_VIDEO_LABEL = "TikTok asks for its AI label on AI-made video. Switch it on when posting."
 LOGO = (
     "Your own logo from the video-art folder. A short card with it opens every video. "

@@ -37,6 +37,7 @@ class Kit:
     sounds_file: Path
     caption: str
     parts: tuple[Part, ...] = ()  # empty for one video; else every part, part 1 first
+    voiced: bool = False  # a voice sounds in it (#1133): the done screen reminds of TikTok's label
 
     @property
     def videos(self) -> tuple[Part, ...]:
@@ -67,9 +68,11 @@ def export(
     now: float | None = None,
     opener: Opener = windows_writer,
     progress: Callable[[int], None] | None = None,
+    sound: bytes | None = None,
 ) -> Kit:
-    """Write the clip's folder. A failed video leaves no empty folder behind."""
-    return _export([clip], mood, heroes, pick, root, now, opener, progress)
+    """Write the clip's folder. A failed video leaves no empty folder behind. `sound`
+    (#1133): its sound track, as `write_mp4` takes it."""
+    return _export([clip], mood, heroes, pick, root, now, opener, progress, [sound])
 
 
 def export_parts(
@@ -81,15 +84,18 @@ def export_parts(
     now: float | None = None,
     opener: Opener = windows_writer,
     progress: Callable[[int], None] | None = None,
+    sounds: Sequence[bytes | None] | None = None,
 ) -> Kit:
-    """One folder, part-1.mp4, part-1.jpg, ...; `progress` counts frames over all parts."""
+    """One folder, part-1.mp4, part-1.jpg, ...; `progress` counts frames over all parts.
+    `sounds`: a sound track for each part, or None."""
     if not clips:
         raise ValueError("A kit needs at least one clip.")
-    return _export(list(clips), mood, heroes, pick, root, now, opener, progress)
+    return _export(list(clips), mood, heroes, pick, root, now, opener, progress, sounds)
 
 
-def _export(clips, mood, heroes, pick, root, now, opener, progress) -> Kit:
+def _export(clips, mood, heroes, pick, root, now, opener, progress, sounds=None) -> Kit:
     total = len(clips)
+    sounds = list(sounds) if sounds else [None] * total
     folder = _new_folder(root or paths.videos_dir(), mood, time.time() if now is None else now)
     if total == 1:
         names = [("video.mp4", "cover.jpg")]
@@ -104,17 +110,18 @@ def _export(clips, mood, heroes, pick, root, now, opener, progress) -> Kit:
         Part(folder / v, folder / c, cap) for (v, c), cap in zip(names, captions, strict=True)
     )
     kit = Kit(folder, parts[0].video, parts[0].cover, folder / "caption.txt",
-              folder / "sounds.txt", captions[0], parts if total > 1 else ())  # fmt: skip
+              folder / "sounds.txt", captions[0], parts if total > 1 else (),
+              any(sound is not None for sound in sounds))  # fmt: skip
     try:
         done = 0
-        for clip, part in zip(clips, parts, strict=True):
+        for clip, part, sound in zip(clips, parts, sounds, strict=True):
             heard = None if progress is None else (lambda n, base=done: progress(base + n))
             write_mp4(part.video, clip.bgrx(), WIDTH, HEIGHT, opener=opener, progress=heard,
-                      count=clip.frames)  # fmt: skip
+                      count=clip.frames, sound=sound)  # fmt: skip
             clip.cover().convert("RGB").save(part.cover, "JPEG", quality=92)
             done += clip.frames
         kit.caption_file.write_text(text, encoding="utf-8")
-        kit.sounds_file.write_text(tiktok.sounds_text(mood), encoding="utf-8")
+        kit.sounds_file.write_text(tiktok.sounds_text(mood, kit.voiced), encoding="utf-8")
     except BaseException as error:  # nothing half-made stays in Videos
         shutil.rmtree(folder, ignore_errors=True)
         if isinstance(error, OSError):

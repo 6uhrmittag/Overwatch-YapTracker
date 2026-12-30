@@ -394,6 +394,9 @@ of view, like OBS or the Snipping Tool.
   them sends nothing. Each idea's hint says
   what is sent, and each has a house version without a key. Videos use only the PC's voice:
   no online voice (#1032) in a video until those providers' terms for publishing are checked.
+  The same holds for the **Voice** switch of a yap clip (#1133, Marv 2026-12-30: "add the ai
+  voices to the make a snap feature"): the PC's voice reads the lines as the clip shows them
+  (never a name or a label), nothing is sent, and the clip says "AI voice" in its footer.
   The app never posts or uploads a video.
   Built exception (#982, Marv 2026-12-26): the **voice model download** for Read chat aloud
   (`voice/model.py`): only on the user's click in Settings, only

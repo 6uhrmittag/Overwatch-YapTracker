@@ -86,12 +86,16 @@ def caption_text(mood: str, heroes=(), pick: int = 0, part: tuple[int, int] | No
     return head + "\n\n" + " ".join(hashtags(mood, heroes)) + "\n"
 
 
-def sounds_text(mood: str) -> str:
+VOICE_TIP = "Keep the original sound up: it is the voice. Added sound low, about 20 %"
+
+
+def sounds_text(mood: str, voiced: bool = False) -> str:
+    """`voiced`: the video has a voice in it (#1133). The usual tip would mute it."""
     data = _data()
     words = "\n".join(f"- {w}" for w in _mood(mood)["sounds"])
     return (
         "Search in TikTok's Add sound:\n"
         f"{words}\n\n"
         f"Trending songs: {data['trending_songs_url']}\n\n"
-        f"Tip: {data['sound_tip']}\n"
+        f"Tip: {VOICE_TIP if voiced else data['sound_tip']}\n"
     )

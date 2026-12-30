@@ -7,6 +7,8 @@ from yaptracker import clip_kit
 from yaptracker.clip_kit import Kit
 from yaptracker.ui.components import button, set_button_label
 
+AI_LABEL = "TikTok asks for its AI label when a voice sounds real. Switch it on when posting."
+
 
 def done_screen(kit: Kit) -> None:
     """Built inside the current container (the dialog around it closes with Esc)."""
@@ -48,5 +50,7 @@ def done_screen(kit: Kit) -> None:
         copy_button = button("Copy caption", copy, "primary").mark("clip-copy")
         button("Open TikTok", lambda: clip_kit.open_tiktok(), "secondary").mark("clip-tiktok")
         show_button = button("Show file", show, "secondary").mark("clip-show")
+    if kit.voiced:  # a clip with a voice (#1133); the TikTok Lab says it for its own videos
+        ui.label(AI_LABEL).classes("yt-hint").mark("clip-ai-label")
     if many:
         choose(0)
