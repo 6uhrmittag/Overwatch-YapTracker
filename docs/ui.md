@@ -315,7 +315,7 @@ Experimental videos YapTracker makes by itself from an evening, each idea one mo
   (Sound, and an idea's own); the rest under *More*.
 - **Never while Overwatch runs:** nothing is drawn and no voice is made. A click then says
   "Ready after the game." and waits.
-- **Drafts** live in the data folder (`tiktok-lab/drafts`, the last 10). A draft made by itself
+- **Drafts** live in the data folder (`tiktok-lab/drafts`, the last 30). A draft made by itself
   shows as a small count on the tab, never as a popup.
 - **What a video may show** is decided in one place (`tiktok_lab/_night.py`): own and crew lines
   as "me" and "my duo", other players' as "somebody", never a name, never a flagged or deleted

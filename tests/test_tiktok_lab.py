@@ -394,13 +394,15 @@ def test_nothing_tonight_is_no_draft_and_a_failed_video_leaves_nothing(rig, tmp_
     assert list((tmp_path / "drafts").glob("*")) == []
 
 
-def test_only_the_last_ten_drafts_stay(rig, tmp_path):
+def test_only_the_last_thirty_drafts_stay(rig, tmp_path):
+    """Marv, 2026-12-30 (#1125): "keep at least 30 previews" (10 until then)."""
     night = tiktok_rig.evening(rig)
-    for n in range(12):
+    for n in range(32):
         make(DEMO, night, tmp_path, now=1_800_000_000 + n * 60)
     kept = _make.drafts(tmp_path / "drafts")
-    assert len(kept) == 10 and kept[0].made_at == 1_800_000_000 + 11 * 60
-    assert len(list((tmp_path / "drafts").iterdir())) == 10
+    assert len(kept) == 30 and kept[0].made_at == 1_800_000_000 + 31 * 60
+    assert len(list((tmp_path / "drafts").iterdir())) == 30
+    assert f"The last {_make.KEEP} stay" in tiktok_ui.EVENING  # the hint says the same
 
 
 def test_posting_copies_into_videos_with_a_folder_name_without_chat(rig, tmp_path):
