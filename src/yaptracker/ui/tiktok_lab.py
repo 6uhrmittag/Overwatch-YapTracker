@@ -39,8 +39,8 @@ NO_VOICE = (
 NO_KEY = "No OpenRouter key yet, so it uses its house version."
 AI_LABEL = "TikTok asks for its AI label when a voice sounds real. Switch it on when posting."
 LOGO = (
-    "Your own logo from the video-art folder: on a short opening card and small in the footer. "
-    "The same switch as in YAPPED."
+    "Your own logo from the video-art folder. It opens the video and stands small in the "
+    "footer. The same switch as in YAPPED."
 )
 EMPTY = "Nothing here yet. Preview makes a draft from the evening you picked."
 MORE_DAYS = 7  # evenings to pick besides tonight
