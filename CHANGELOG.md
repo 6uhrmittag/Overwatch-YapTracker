@@ -4,6 +4,13 @@ What changed in YapTracker, newest first, in plain words. Every merge is a pre-r
 
 ## v1.4: on the way to v1.4.0
 
+### 2026-12-30 · Settings counts yaps as Sessions does (#967)
+- Fixed: the total under Settings → Your data counts typed lines only, like Sessions. Callouts and game rows are no yaps.
+
+### 2026-12-30 · Read chat aloud: a BattleTag is read without its number (#1096)
+- A BattleTag in a line ("Noodle#12345") is read out as the name only, and an @handle as "a handle". With online voices, that is also all that is sent.
+- Your chat log keeps the full line.
+
 ### 2026-12-30 · The README says everything that can go online (#1056)
 - Behind the scenes: the README's privacy list now has AI correction and the experiments' AI too.
 
