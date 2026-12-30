@@ -128,7 +128,22 @@ def test_shorthand_with_two_meanings_is_not_guessed():
         ("my tag is #12345", "my tag is"),  # the number alone is still the account's
         ("follow @noodle on twitch", "follow a handle on twitch"),
         ("@Noodle_99 hello", "a handle hello"),
-        ("ask (@noodle.tv)", "ask (a handle)"),
+        ("ask (@noodle.tv)", "ask"),  # it looks like a link: left out, as links are
+        ("ask (@noodle)", "ask (a handle)"),
+        # the review's cases: glued, doubled, split by the reader, behind an icon, misread
+        ("add me@noodle_tv", "add me a handle"),
+        ("@@noodle hi", "a handle hi"),
+        ("_@noodle hi", "a handle hi"),
+        ("Noodle#1234#5678", "Noodle"),
+        ("Noodle#12345Kettle#1234 hi", "NoodleKettle hi"),
+        ("Noodle#1234_x", "Noodle_x"),
+        ("Noodle#12 345 hi", "Noodle hi"),
+        ("Noodle#123 45 hi", "Noodle hi"),
+        ("#l234 is mine", "is mine"),
+        ("Noodle\u25c7#I2O4 hi", "Noodle hi"),
+        ("Noodle#I234S", "NoodleS"),
+        ("follow https://tiktok.com/@noodle", "follow"),
+        ("youtube.com/@noodle pls", "please"),
     ],
 )
 def test_a_battletag_is_said_as_its_name_and_a_handle_as_a_handle(typed, said):
@@ -145,6 +160,11 @@ def test_a_battletag_is_said_as_its_name_and_a_handle_as_a_handle(typed, said):
         ("Noodle#lol", "Noodle#lol"),  # no number in it
         ("#hashtag life", "#hashtag life"),
         ("meet @ point", "meet point"),  # an @ alone was never spoken, and is no handle
+        ("see you @8", "see you @8"),  # a time
+        ("push @2min", "push @2min"),
+        ("gg @all", "good game @all"),  # said to many: nobody's account
+        ("@_@", ""),  # a face, silent as ever
+        ("x (@_@) x", "x x"),
         ("5 @ 3 is fine", "5 3 is fine"),
     ],
 )
