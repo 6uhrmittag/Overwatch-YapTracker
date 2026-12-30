@@ -79,10 +79,11 @@ def plan(night, pick: int) -> Plan | None:
         return None
     run = found[pick % len(found)]
     says = tuple(Say(line.text, WHISPER) for line in run)
+    subs = tuple(subtitle(line) for line in run)
     return Plan(HOOK, CAPTIONS[(int(run[0].ts) + pick) % len(CAPTIONS)], says,
                 lambda takes: film(run, takes),
-                shown=(WIND, END, MORE, *(subtitle(line) for line in run)),
-                score=1.1, mood="wholesome", house=(*OWN, *(subtitle(line) for line in run)))  # fmt: skip
+                shown=(WIND, END, MORE, *subs), score=1.1, mood="wholesome",
+                house=(*OWN, *subs))  # fmt: skip
 
 
 def _plain_land() -> Image.Image:
