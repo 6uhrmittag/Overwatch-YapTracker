@@ -455,12 +455,16 @@ def test_every_idea_draws_its_hook_on_the_first_frame_inside_the_safe_zone(idea,
 # --- the worker --------------------------------------------------------------------------
 
 
+def INLINE(work, job):  # a job made right inside `step`, for the tests that count steps
+    work(job)
+
+
 def worker_for(tmp_path, runs, clock=time.time):
     def made(idea, night, pick, sound, stop=None):
         return _make.make(idea, night, pick, sound, root=tmp_path / "drafts",
                           speak=tiktok_rig.speak, opener=tiktok_rig.Encoder, stop=stop)  # fmt: skip
 
-    return _worker.Worker(runs=runs, clock=clock, make=made, tick_s=0.01)
+    return _worker.Worker(runs=runs, clock=clock, make=made, tick_s=0.01, spawn=INLINE)
 
 
 def test_all_off_means_no_thread_and_nothing_to_wait_for(rig, monkeypatch, tmp_path):
@@ -528,6 +532,13 @@ def test_nothing_tonight_says_the_ideas_own_words(rig, monkeypatch, tmp_path):
     assert worker.notes[("quiet", day)] == "she has written nothing tonight"
 
 
+def _wait(done, why=""):
+    deadline = time.monotonic() + 20
+    while not done() and time.monotonic() < deadline:
+        time.sleep(0.01)
+    assert done(), why
+
+
 def test_each_day_has_its_own_state_and_two_videos_are_made_at_once(rig, monkeypatch):
     """#1111: a card of another day is free while one day's video is made; the third waits."""
     install(monkeypatch, DEMO)
@@ -535,30 +546,71 @@ def test_each_day_has_its_own_state_and_two_videos_are_made_at_once(rig, monkeyp
     go, begun, made = threading.Event(), [], []
 
     def slow(idea, night, pick, sound, stop=None):
-        begun.append(night.day)
+        begun.append((night.day, pick))
         assert go.wait(20)
-        made.append(night.day)
+        made.append((night.day, pick))
         return None
 
     worker = _worker.Worker(runs=lambda: False, make=slow, tick_s=0.01)
     assert worker.ask(DEMO.id, "2001-01-01", 0, "all") == _worker.MAKING
+    _wait(lambda: begun == [("2001-01-01", 0)], "the first is being made")
+    # The click of the bug report: another day, while the first video is still being made.
     assert worker.ask(DEMO.id, "2001-01-02", 0, "all") == _worker.MAKING
+    _wait(lambda: len(begun) == 2, "it begins at once, beside the first")
     assert worker.ask(DEMO.id, "2001-01-03", 0, "all") == _worker.WAITING
+    assert worker.ask(DEMO.id, "2001-01-01", 1, "all") == _worker.MAKING, "its card is busy"
     assert worker.busy(DEMO.id, "2001-01-01") and not worker.busy(DEMO.id, "2001-01-09")
     assert (DEMO.id, "2001-01-09") not in worker.notes, "another day's card says nothing"
-    deadline = time.monotonic() + 20
-    while len(begun) < 2 and time.monotonic() < deadline:
-        time.sleep(0.01)
-    assert sorted(begun) == ["2001-01-01", "2001-01-02"], "two at once, the third waits"
+    time.sleep(0.1)  # many looks of the worker later: still two, and no card twice
+    assert sorted(begun) == [("2001-01-01", 0), ("2001-01-02", 0)]
     assert worker.notes[(DEMO.id, "2001-01-03")] == _worker.WAITING
     go.set()
-    while len(made) < 3 and time.monotonic() < deadline:
-        time.sleep(0.01)
-    assert sorted(made) == ["2001-01-01", "2001-01-02", "2001-01-03"]
-    while worker.busy(DEMO.id) and time.monotonic() < deadline:
-        time.sleep(0.01)
-    assert not worker.busy(DEMO.id) and worker.done == 3
+    _wait(lambda: len(made) == 4 and not worker.busy(DEMO.id))
+    assert sorted(made) == [("2001-01-01", 0), ("2001-01-01", 1), ("2001-01-02", 0),
+                            ("2001-01-03", 0)]  # fmt: skip
+    assert worker.done == 4
     worker.stop()
+
+
+def test_a_video_overwatch_stopped_on_a_helper_is_made_once_the_game_is_closed(rig, monkeypatch):
+    install(monkeypatch, DEMO)
+    _state.switch(DEMO.id, True)
+    game, tries = {"runs": False}, []
+
+    def make(idea, night, pick, sound, stop=None):
+        tries.append(night.day)
+        if len(tries) == 1:
+            game["runs"] = True
+            raise _make.Stopped("Overwatch started")
+        return None
+
+    worker = _worker.Worker(runs=lambda: game["runs"], make=make, tick_s=0.01)
+    worker.ask(DEMO.id, "2001-01-01", 0, "all")
+    _wait(lambda: worker.notes.get((DEMO.id, "2001-01-01")) == _worker.AFTER_GAME)
+    time.sleep(0.1)
+    assert len(tries) == 1 and worker.busy(DEMO.id, "2001-01-01"), "it waits for the game"
+    game["runs"] = False
+    _wait(lambda: len(tries) == 2 and not worker.busy(DEMO.id), "nobody had to click again")
+    worker.stop()
+
+
+def test_two_ideas_crashing_at_once_are_both_switched_off(rig, monkeypatch):
+    names = [f"idea{n}" for n in range(8)]
+    install(monkeypatch, *(Idea(name, name, "A hint.", demo_plan) for name in names))
+    for name in names:
+        _state.switch(name, True)
+    start = threading.Barrier(len(names))
+
+    def crash(name):
+        start.wait(20)
+        _state.switch(name, False, crashed=True)
+
+    threads = [threading.Thread(target=crash, args=(name,)) for name in names]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(20)
+    assert _state.on() == set() and _state.crashed_ids() == set(names)
 
 
 def test_the_evenings_draft_comes_five_minutes_after_overwatch_closed(rig, monkeypatch, tmp_path):
@@ -837,7 +889,7 @@ def test_overwatch_starting_stops_a_video_and_it_waits_for_the_game_to_close(
 
     install(monkeypatch, DEMO)
     _state.switch(DEMO.id, True)
-    worker = _worker.Worker(runs=lambda: running["on"], make=stopped)
+    worker = _worker.Worker(runs=lambda: running["on"], make=stopped, spawn=INLINE)
     worker._queue.append(_worker.Job(DEMO.id, night.day, 0, "all"))
     worker.step()
     assert worker.notes[(DEMO.id, night.day)] == _worker.AFTER_GAME and worker.busy(DEMO.id), (
@@ -880,7 +932,8 @@ def test_the_evenings_draft_is_for_the_day_that_was_played(rig, monkeypatch):
     clock = {"now": time.time(), "runs": True}
     days_made = []
     worker = _worker.Worker(runs=lambda: clock["runs"], clock=lambda: clock["now"],
-                    make=lambda idea, night, *a, **k: days_made.append(night.day))  # fmt: skip
+                    make=lambda idea, night, *a, **k: days_made.append(night.day),
+                    spawn=INLINE)  # fmt: skip
     monkeypatch.setattr(_state, "active", lambda: [DEMO])
     monkeypatch.setattr(_state, "by_id", lambda idea: DEMO)
     monkeypatch.setattr(_state, "on", lambda: [DEMO.id])

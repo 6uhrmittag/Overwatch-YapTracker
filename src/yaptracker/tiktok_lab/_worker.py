@@ -43,14 +43,20 @@ class Job:
     sound: str
 
 
+def _helper(work: Callable, job: "Job") -> None:
+    threading.Thread(target=work, args=(job,), name="tiktok lab helper", daemon=True).start()
+
+
 class Worker:
     def __init__(self, runs: Callable[[], bool] = game_runs,
                  clock: Callable[[], float] = time.time, make: Callable = _make.make,
-                 tick_s: float = TICK_S) -> None:  # fmt: skip
+                 tick_s: float = TICK_S,
+                 spawn: Callable[[Callable, "Job"], None] | None = None) -> None:  # fmt: skip
         self._runs, self._clock, self._make, self._tick_s = runs, clock, make, tick_s
+        self._spawn = spawn or _helper  # tests make a job right inside `step`
         self._lock = threading.Lock()
         self._queue: list[Job] = []
-        self._now: list[Job] = []  # being made right now, by the thread and its helpers
+        self._now: list[Job] = []  # being made right now, each by a helper thread
         self._thread: threading.Thread | None = None
         self._wake = threading.Event()
         self._played, self._closed_at = False, None  # Overwatch was open; since when it isn't
@@ -66,9 +72,9 @@ class Worker:
         with self._lock:
             if job not in self._now and job not in self._queue:
                 self._queue = [j for j in self._queue if (j.idea, j.day) != key] + [job]
-            first = any((j.idea, j.day) == key for j in self._now) or (
-                len(self._now) + self._queue.index(job) < PARALLEL if job in self._queue else True
-            )
+            being = {(j.idea, j.day) for j in self._now}
+            ahead = [j for j in self._queue if (j.idea, j.day) not in being]
+            first = key in being or len(being) + ahead.index(job) < PARALLEL
             self.notes[key] = AFTER_GAME if self._runs() else MAKING if first else WAITING
             note = self.notes[key]
         self.sync()
@@ -83,8 +89,9 @@ class Worker:
         self.unseen = 0
 
     def _needed(self) -> bool:
-        """Call with the lock held: a queued job, or an evening to wait for."""
-        return bool(self._queue) or (_state.evening() and bool(_state.active()))
+        """Call with the lock held: a job queued or being made (it may come back when
+        Overwatch starts), or an evening to wait for."""
+        return bool(self._queue or self._now) or (_state.evening() and bool(_state.active()))
 
     def sync(self) -> None:
         """Start the thread when there is work or an evening to wait for. It ends by itself,
@@ -124,20 +131,19 @@ class Worker:
             self._wake.clear()
 
     def step(self) -> None:
-        """One look: make a queued video, or the evening's draft when its time has come."""
+        """One look: hand queued videos to helpers (up to PARALLEL at once; this thread stays
+        free, so a click while one is made starts the next at once), or make the evening's
+        draft when its time has come."""
         if self._runs():
             self._played, self._closed_at = True, None
             self._day = today(self._clock())  # the evening that is being played
             return
-        job = self._take()
-        if job is not None:
-            while (more := self._take()) is not None:  # others at the same time, up to PARALLEL
-                threading.Thread(target=self._work, args=(more,), name="tiktok lab helper",
-                                 daemon=True).start()  # fmt: skip
-            self._work(job)
-            return
+        while (job := self._take()) is not None:
+            self._spawn(self._work, job)
+            if self._runs():  # the rest waits for the game to close
+                return
         with self._lock:
-            if self._now:  # a helper still works: the evening's draft waits for a free PC
+            if self._now or self._queue:  # the evening's draft waits for a free PC
                 return
         if not (self._played and _state.evening()):
             return
@@ -148,11 +154,15 @@ class Worker:
             self.evening_draft()
 
     def _take(self) -> Job | None:
-        """The next job, when one waits and fewer than PARALLEL are being made."""
+        """The next job, when fewer than PARALLEL are being made. A card that is being made
+        right now is never made a second time beside itself: its next pick waits."""
         with self._lock:
-            if not self._queue or len(self._now) >= PARALLEL:
+            being = {(job.idea, job.day) for job in self._now}
+            free = [job for job in self._queue if (job.idea, job.day) not in being]
+            if not free or len(self._now) >= PARALLEL:
                 return None
-            job = self._queue.pop(0)
+            job = free[0]
+            self._queue.remove(job)
             self._now.append(job)
             self.notes[(job.idea, job.day)] = MAKING
             return job
@@ -174,6 +184,8 @@ class Worker:
         if idea is None or idea.id not in _state.on():
             return None
         try:
+            if self._runs():  # it started between the worker's look and this helper's start
+                raise _make.Stopped("Overwatch runs")
             draft = self._make(idea, Night(job.day), job.pick, job.sound, stop=self._runs)
         except _make.Stopped:  # Overwatch started: again when it is closed
             with self._lock:

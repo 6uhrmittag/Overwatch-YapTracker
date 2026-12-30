@@ -258,11 +258,8 @@ def make(idea: Idea, night: Night, pick: int = 0, sound: str = "all", root: Path
                for text in _texts(plan)):  # fmt: skip
         log.warning("tiktok lab: %s wanted to show something it may not; no video", idea.id)
         return None
-    _voice.stop_when = stop
-    try:
+    with _voice.stopping(stop):
         made = takes(plan, sound, speak)
-    finally:
-        _voice.stop_when = None
     if stop is not None and stop():
         raise Stopped("Overwatch started: the video waits")
     film = plan.film(made)

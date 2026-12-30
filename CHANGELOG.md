@@ -4,6 +4,9 @@ What changed in YapTracker, newest first, in plain words. Every merge is a pre-r
 
 ## v1.4: on the way to v1.4.0
 
+### 2026-12-30 · The match clock is no chat line (#1108)
+- Fixed: the game's clock behind the chat is no longer stored as a yap by "02" saying "47".
+
 ### 2026-12-30 · A flaky speed test of Live (#1093)
 - Behind the scenes: a speed test judges the middle of five renders, not the slowest.
 
