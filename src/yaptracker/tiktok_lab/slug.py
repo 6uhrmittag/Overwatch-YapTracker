@@ -43,8 +43,8 @@ _QUOTE = re.compile(r"[\"\u201c]([^\"\u201c\u201d]+)[\"\u201d]")
 _MARKS = re.compile(r"[\"\u201c\u201d]")
 _SENTENCE = re.compile(r"(?<=[.!?])\s+")
 _PAPER, _LINE, _MARGIN, _INK, _GREEN = "#f6eedb", "#d9cdb0", "#e7a6b0", "#4a3b52", "#a9c47f"
-_SHEET = (860, 800)
-_ROW, _TOP, _LEFT, _TEXT_ROOM = 88, 60, 140, 660
+_SHEET = (_draw.EDGE, 800)  # as wide as the safe zone lets it be around the middle
+_ROW, _TOP, _LEFT, _TEXT_ROOM = 88, 60, 140, 610
 _BUBBLE = 0.78  # a quote's bubble on the paper
 _START, _GAP, _PAGE_GAP, _END = 1.0, 0.32, 0.8, 1.6
 _MELODY = (72, 76, 79, 76, 74, 77, 81, 77, 71, 74, 79, 74, 72, 76, 79, 84)
@@ -227,7 +227,7 @@ class Diary(Frames):
     def __init__(self, rows: list[_Row], seconds: float, sub: str, mouth: list[float]) -> None:
         self.rows, self.frames = rows, round(seconds * FPS)
         self._mouth = mouth
-        self._hook = _draw.title(HOOK, 98, "#ffffff")  # two rows in the room there is
+        self._hook = _draw.title(HOOK, 94, "#ffffff")  # two rows in the room there is
         self._sub = _draw.title(sub, 64, _GREEN)
         self._ground = _draw.ground(NIGHT, 3)
         self._font = _draw.body(58)

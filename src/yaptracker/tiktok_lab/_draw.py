@@ -16,7 +16,8 @@ FPS = 30
 # zone's middle, 40 px to the left, a headline looks pushed aside). The safe zone leaves room
 # for TikTok's buttons on the right, so what is centred may be this wide at most.
 MIDDLE = WIDTH // 2
-ROOM = 2 * (SAFE[2] - MIDDLE)
+EDGE = 2 * (SAFE[2] - MIDDLE)  # for what stands still (a sheet of paper, a desk)
+ROOM = EDGE - 40  # for what pops, shakes or sways: 20 px on each side for that
 NIGHT, PASTEL = PRESETS["night"][1], PRESETS["pastel"][1]
 BADGES = {"me": "ME", "my duo": "DUO", "somebody": "?"}
 ROLES = {"me": "me", "my duo": "crew"}

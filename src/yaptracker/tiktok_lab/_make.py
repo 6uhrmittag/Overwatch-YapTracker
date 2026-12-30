@@ -91,7 +91,6 @@ LEAD = 36  # frames of the opening card that shows the user's logo (1.2 s)
 # A logo stands on the middle of the picture, not of the safe zone (which leaves room for
 # TikTok's buttons on the right): a round mark 40 px beside the middle looks pushed aside.
 CENTRE = WIDTH // 2
-_HOOK_ROOM = 2 * (SAFE[2] - CENTRE)  # the opening card's hook, centred there, inside the zone
 
 
 def own_logos() -> Logos:
@@ -120,7 +119,7 @@ class Opened(Frames):
         self._logo, (left, top, right, bottom) = placed
         left = CENTRE - (right - left) // 2
         self._box = (left, top, left + self._logo.width, bottom)
-        self._hook = _draw.title(hook, 104, "#ffffff", room=_HOOK_ROOM)
+        self._hook = _draw.title(hook, 98, "#ffffff")
 
     def _state(self, frame: int) -> tuple:
         return ("open", frame) if frame < LEAD else self._inner._state(frame - LEAD)
