@@ -254,7 +254,7 @@ def main() -> None:
             from yaptracker.ui import clip_dialog
 
             if view == "clip-voice":  # as on a PC with the voice downloaded, Voice on
-                clip_dialog.no_voice = lambda: ""
+                clip_dialog.no_voice = clip_dialog.pc_voice = lambda: ""
                 config.save_clip_choices({**config.clip_choices(), "voice": True})
             lines = runtime.store.messages_after(None, 400)[-6:]
             clip_dialog.clip_dialog(lines, None)

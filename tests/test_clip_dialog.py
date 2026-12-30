@@ -770,6 +770,7 @@ async def test_with_the_voice_switch_every_line_is_read_and_the_video_says_ai_vo
     from yaptracker.tiktok_lab import _voice
 
     monkeypatch.setattr(clip_dialog, "no_voice", lambda: "")
+    monkeypatch.setattr(clip_dialog, "pc_voice", lambda: "")
     asked: list = []
 
     def make(jobs, timeout=0.0):
@@ -810,12 +811,13 @@ async def test_a_clip_with_nothing_to_say_is_made_without_a_voice(user: User, st
     from yaptracker.tiktok_lab import _voice
 
     monkeypatch.setattr(clip_dialog, "no_voice", lambda: "")
+    monkeypatch.setattr(clip_dialog, "pc_voice", lambda: "")
     monkeypatch.setattr(_voice, "make", lambda *a, **k: pytest.fail("no voice is needed"))
     made: list = []
     await open_clip(user, store, monkeypatch, made)
     from yaptracker import clip_voice
 
-    monkeypatch.setattr(clip_voice, "jobs", lambda lines: [None] * len(lines))
+    monkeypatch.setattr(clip_voice, "cast", lambda lines, *a, **k: [None] * len(lines))
     user.find(marker="clip-voice").click()
     await wait_for(lambda: config.clip_choices().get("voice") is True, "the choice is kept")
     user.find(marker="clip-make").click()
@@ -842,3 +844,92 @@ async def test_overwatch_starting_while_the_dialog_is_open_greys_the_switch_and_
     await user.should_see(marker="clip-silent")
     await user.should_see(clip_dialog._SILENT)
     assert not made[0][0].video.voiced
+
+
+class Spend:
+    def __init__(self, usd=0.0):
+        self.usd = usd
+
+    def used(self):
+        return self.usd
+
+    def add(self, usd):
+        self.usd += usd
+
+
+async def test_with_voices_set_to_online_the_online_voice_reads_and_the_pcs_fills_in(
+    user: User, store, monkeypatch
+):
+    """Voices are Online in Settings (#1135): each line's text is asked for online, with no
+    name; the line that got no answer is this PC's voice's; the hint says what is sent."""
+    import tiktok_rig
+    from yaptracker import clip_voice
+    from yaptracker.tiktok_lab import _voice
+
+    config.save_read_aloud_online(True)
+    config.save_openrouter_key("k")
+    spend = Spend()
+    monkeypatch.setattr(clip_dialog, "_spend", lambda: spend)
+    monkeypatch.setattr(clip_dialog, "pc_voice", lambda: "")
+    sent: list = []
+
+    def ask_online(said, key, spent, cap, stop=None, speech=None):
+        sent.append([(line.words, line.online) for line in said if line is not None])
+        assert key == "k" and spent is spend and cap == config.ai_cap()
+        heard = tiktok_rig.speak([line.job for line in said if line is not None])
+        return [heard[0]] + [None] * (len(said) - 1)  # only the first line is answered
+
+    monkeypatch.setattr(clip_voice, "ask_online", ask_online)
+    here: list = []
+    monkeypatch.setattr(_voice, "make", lambda jobs, timeout=0.0: (
+        here.append(list(jobs)), tiktok_rig.speak(jobs))[1])  # fmt: skip
+    made: list = []
+
+    def export(clip, mood, heroes=(), pick=0, **kwargs):
+        made.append((clip, kwargs.get("sound")))
+        return REAL_EXPORT(clip, mood, heroes, pick, opener=tiktok_rig.Encoder, **kwargs)
+
+    await open_clip(user, store, monkeypatch, [])
+    monkeypatch.setattr(clip_dialog.clip_kit, "export", export)  # over open_clip's own
+    await user.should_see(clip_dialog._ONLINE_HINT)
+    user.find(marker="clip-voice").click()
+    await wait_for(lambda: config.clip_choices().get("voice") is True, "the choice is kept")
+    user.find(marker="clip-make").click()
+    await user.should_see("Your clip is ready", retries=300)
+    ((lines,),) = (sent,)
+    assert len(lines) == 2 and all(online is not None for _, online in lines)
+    assert not any("Noodle" in words or "Player" in words for words, _ in lines)
+    ((jobs,),) = (here,)
+    assert [job[0] for job in jobs] == [lines[1][0]]  # the PC's voice reads the rest
+    assert made[0][0].video.voiced and made[0][1] is not None
+
+
+async def test_online_voices_need_no_download_and_say_so_when_nobody_can_fill_in(
+    user: User, store, monkeypatch
+):
+    from yaptracker import clip_voice
+
+    config.save_read_aloud_online(True)
+    config.save_openrouter_key("k")
+    monkeypatch.setattr(clip_dialog, "_spend", lambda: Spend())
+    monkeypatch.setattr(clip_dialog, "pc_voice", lambda: clip_dialog._NO_VOICE)
+    monkeypatch.setattr(clip_voice, "ask_online", lambda said, *a, **k: [None] * len(said))
+    made: list = []
+    await open_clip(user, store, monkeypatch, made)
+    (voice,) = user.find(marker="clip-voice").elements
+    assert "disabled" not in voice.props  # no download needed for an online voice
+    user.find(marker="clip-voice").click()
+    await wait_for(lambda: config.clip_choices().get("voice") is True, "the choice is kept")
+    user.find(marker="clip-make").click()
+    await user.should_see(clip_dialog._ONLINE_FAILED, retries=300)
+    assert not made
+
+
+async def test_the_months_cap_reached_means_this_pcs_voice(user: User, store, monkeypatch):
+    config.save_read_aloud_online(True)
+    config.save_openrouter_key("k")
+    monkeypatch.setattr(clip_dialog, "_spend", lambda: Spend(config.ai_cap()))
+    assert not clip_dialog.online_voice()
+    config.save_openrouter_key("")
+    monkeypatch.setattr(clip_dialog, "_spend", lambda: Spend())
+    assert not clip_dialog.online_voice()

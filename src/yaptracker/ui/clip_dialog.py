@@ -57,9 +57,17 @@ _BEATS = {100: "Chill", 120: "Normal", 140: "Fast"}
 _CREW_WHY = "Only with Hide names: right now every name is shown."
 _RECEIPT_HINT = "Flash the real chat line before the last bubble. Names stay covered."
 _NO_RECEIPT = "No real line this time: its picture can't be shown safely."
-_VOICE_HINT = (
-    "This PC's AI voices read the lines, one voice a person. The video then runs as long "
-    "as they need. Nothing is sent."
+_PC_HINT = (
+    "The voices of Read chat aloud read the lines, one voice a person. They are this PC's: "
+    "nothing is sent. The video runs as long as they need."
+)
+_ONLINE_HINT = (
+    "The online voices of Read chat aloud read the lines. Each line's text goes to "
+    "OpenRouter, as the clip shows it. The video runs as long as they need."
+)
+_ONLINE_FAILED = (
+    "The online voice didn't answer for every line. This PC's voice can't fill in right "
+    "now, so no video was made. Try again, or switch Voice off."
 )
 _NO_VOICE = "Download the voice first: Settings, Read chat aloud."
 _GAME = "Not while Overwatch runs: the voice needs the CPU. The video is made without it."
@@ -88,13 +96,40 @@ def _choices() -> dict:
     }
 
 
-def no_voice() -> str:
-    """Why a clip can't have a voice right now, in words; "" when it can. Only this PC's
-    voice (#1133): the one Read chat aloud downloads, never an online one."""
+def _spend():
+    """The month's AI spending, shared with the translation and Read chat aloud."""
+    from yaptracker import ai_translate, paths, runtime
+
+    shared = getattr(runtime, "ai_spend", None)
+    return shared or ai_translate.Spend(paths.data_dir() / "ai_spend.json")
+
+
+def online_voice() -> bool:
+    """A clip's lines are read by the online voices of Read chat aloud (#1135): Voices are
+    set to Online there, an OpenRouter key is set and the month's cap isn't reached."""
+    try:
+        return (config.read_aloud_online() and bool(config.openrouter_key())
+                and _spend().used() < config.ai_cap())  # fmt: skip
+    except Exception:  # the spending can't be read: nothing is sent
+        log.exception("clip voice: can't tell whether a line may go online")
+        return False
+
+
+def pc_voice() -> str:
+    """Why this PC's voice can't speak right now, in words; "" when it can."""
     from yaptracker.tiktok_lab._worker import game_runs
     from yaptracker.voice import model
 
-    return _NO_VOICE if not model.installed() else _GAME if game_runs() else ""
+    if not model.installed():
+        return _NO_VOICE
+    return _GAME if game_runs() else ""
+
+
+def no_voice() -> str:
+    """Why a clip can't have a voice right now, in words; "" when it can. The voices are the
+    ones of Settings, Read chat aloud (#1135): online ones only need the network, this PC's
+    needs its download and a PC that isn't in a game."""
+    return "" if online_voice() else pc_voice()
 
 
 def clip_dialog(messages: list, started_at: float | None = 0.0,  # noqa: C901 - a page builder: its handlers need the page's elements (#311)
@@ -131,7 +166,7 @@ def clip_dialog(messages: list, started_at: float | None = 0.0,  # noqa: C901 - 
                     )
                     hide_row.mark("clip-hide")
                     voice_row = switch(
-                        "Voice", state["voice"], lambda on: choose("voice", on), hint=_VOICE_HINT
+                        "Voice", state["voice"], lambda on: choose("voice", on), hint=_PC_HINT
                     ).mark("clip-voice")
                 button("More", lambda: more.classes(toggle="yt-hidden"), "quiet").mark("clip-more")
                 more = ui.element("div").classes("yt-clip-more yt-hidden").mark("clip-more-box")
@@ -245,29 +280,50 @@ def clip_dialog(messages: list, started_at: float | None = 0.0,  # noqa: C901 - 
         return clip_voice
 
     def spoken(made: list[Clip]) -> list[list] | None:
-        """Every part's lines as the PC's voice says them (None: a line with nothing to say),
-        made in one go in a process of its own. The same person keeps their voice through
-        all parts. None: no line here has anything to say (icons only), so the video is made
-        as without a voice."""
+        """Every part's lines as their voices say them (None: a line with nothing to say).
+        The voices are Read chat aloud's (#1135): online ones first when they are on, then
+        this PC's, made in one go in a process of its own, for every line that is left. The
+        same person keeps their voice through all parts. None: no line here has anything to
+        say (icons only), so the video is made as without a voice."""
+        from yaptracker import runtime
         from yaptracker.tiktok_lab import _voice
         from yaptracker.tiktok_lab._worker import game_runs
 
-        jobs = clip_voice().jobs([line for part in made for line in part.lines])
-        todo = [job for job in jobs if job is not None]
-        if not todo:
+        voice = clip_voice()
+        lines = [line for part in made for line in part.lines]
+        store = getattr(runtime, "store", None)
+        pc_why, online_on = pc_voice(), online_voice()
+        said = voice.cast(
+            lines, messages if len(messages) == len(lines) else None,  # one a message
+            store.voice_of if store is not None else None, online_on, not pc_why,
+        )  # fmt: skip
+        if not any(line is not None for line in said):
             return None
-        try:  # nobody waits for it any more once the dialog is closed
-            with _voice.stopping(lambda: game_runs() or body.is_deleted):
-                heard = _voice.make(todo, timeout=_voice.TIMEOUT_S
-                                    + clip_voice().PER_LINE_S * len(todo))  # fmt: skip
-        except _voice.Stopped as error:
-            raise VideoUnavailable(_CLOSED if body.is_deleted else _VOICE_STOPPED) from error
+        heard: list = [None] * len(said)
+        if online_on:
+            try:  # the key is read here, before the wait
+                heard = voice.ask_online(said, config.openrouter_key(), _spend(),
+                                         config.ai_cap(), lambda: body.is_deleted)  # fmt: skip
+            except voice.Stopped as error:
+                raise VideoUnavailable(_CLOSED) from error
+        left = [n for n, line in enumerate(said) if line is not None and heard[n] is None]
+        if left and pc_voice():  # nobody to fill in: never a video with silent lines
+            raise VideoUnavailable(_ONLINE_FAILED if online_on else _VOICE_FAILED)
+        if left:
+            try:  # nobody waits for it any more once the dialog is closed
+                with _voice.stopping(lambda: game_runs() or body.is_deleted):
+                    made_here = _voice.make([said[n].job for n in left], timeout=_voice.TIMEOUT_S
+                                            + voice.PER_LINE_S * len(left))  # fmt: skip
+            except _voice.Stopped as error:
+                raise VideoUnavailable(_CLOSED if body.is_deleted
+                                       else _VOICE_STOPPED) from error  # fmt: skip
+            for n, sound in zip(left, made_here or [], strict=False):
+                heard[n] = sound
         if body.is_deleted:
             raise VideoUnavailable(_CLOSED)
-        if heard is None or not any(sound is not None and len(sound) for sound in heard):
+        if not any(sound is not None and len(sound) for sound in heard):
             raise VideoUnavailable(_VOICE_FAILED)
-        sounds = iter(heard)
-        all_of = [next(sounds) if job is not None else None for job in jobs]
+        all_of = heard
         parts, at = [], 0
         for part in made:
             parts.append(all_of[at : at + len(part.lines)])
@@ -298,6 +354,11 @@ def clip_dialog(messages: list, started_at: float | None = 0.0,  # noqa: C901 - 
         why = no_voice()
         set_switch(voice_row, state["voice"])
         allow_switch(voice_row, not why, why)
+        voice_hint = _ONLINE_HINT if online_voice() else _PC_HINT
+        # the hint stands beside the row, in the switch's item: it says where the voices are
+        for label in voice_row.parent_slot.parent.descendants():
+            if isinstance(label, ui.label) and label.text in (_PC_HINT, _ONLINE_HINT):
+                label.set_text(voice_hint)
         segment(lengths, _LENGTHS, state["seconds"], lambda v: choose("seconds", v), "length")
         segment(moods, tiktok.moods(), state["mood"], lambda v: choose("mood", v), "mood")
         caption.set_text(f"Caption: {tiktok.caption(state['mood'], state['pick'])}")
@@ -484,7 +545,7 @@ def clip_dialog(messages: list, started_at: float | None = 0.0,  # noqa: C901 - 
     def art_changed() -> None:
         """A picture put into the folder while the dialog is open shows in the preview, and
         the Logo switch with it: the video never has what the preview didn't show."""
-        now, why = video_art.listing(), no_voice()
+        now, why = video_art.listing(), (no_voice(), online_voice())
         # Overwatch started or closed, or the voice was downloaded, while the dialog is open:
         # the Voice switch and the preview's "AI voice" say what Make would do right now
         if (now, why) != (state["art"], state["why"]) and not state["busy"]:
@@ -492,7 +553,7 @@ def clip_dialog(messages: list, started_at: float | None = 0.0,  # noqa: C901 - 
             controls()
             redraw()
 
-    state["art"], state["why"] = video_art.listing(), no_voice()
+    state["art"], state["why"] = video_art.listing(), (no_voice(), online_voice())
     with body:
         ui.timer(0.2, tell)
         ui.timer(2.0, art_changed)
