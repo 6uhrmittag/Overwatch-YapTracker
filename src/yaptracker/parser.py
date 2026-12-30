@@ -287,6 +287,12 @@ def _classify(text: str, confidence: float, box: Region) -> ChatLine:
 WRAP_FROM, WRAP_DOUBT, WRAP_SURE, WRAP_TO = 0.8, 0.95, 1.2, 1.4
 WRAP_ALIGNED = 0.5  # row heights left or right of the row above
 TALL_FRAME = 1.25  # the frame's row height against the two rows' own: above it, no sure wrap
+# A wrap row starts where its line starts: between 0.18 of the line's width left of it and 0.17
+# right of it in 36 real wraps, never more than 3.1 row heights away. A row that starts past
+# the line's middle and that far right is something on the screen behind the chat, like a game
+# badge under the end of a line (#848). Both: under a short row (the chat field's prompt), a
+# player card's name starts past the middle and is still read with it (#755).
+WRAP_START, WRAP_ASIDE = 0.5, 5.0
 # The open chat's input field is a box of its own under the chat: its prompt row stood 1.9-2.9
 # row heights under the row above it in 255 real frames, lines 1.2-1.7 under theirs (#755).
 PROMPT_APART = 1.8
@@ -352,7 +358,10 @@ def parse(
         sure = (previous and gap < WRAP_SURE * height
                 and abs(line.box.x - previous.box.x) <= WRAP_ALIGNED * height
                 and height <= TALL_FRAME * min(line.box.height, previous.box.height))  # fmt: skip
+        aside = previous and line.box.x - previous.box.x > max(
+            WRAP_START * previous.box.width, WRAP_ASIDE * height)  # fmt: skip
         if (previous and not _starts_line(line.text) and low <= gap < WRAP_TO * height
+                and not aside
                 and (sure or (gap >= doubt and not has_icon(line.box)))
                 and not hero_switches.line(previous.text)):  # one row, never wraps  # fmt: skip
             groups[-1].append(line)

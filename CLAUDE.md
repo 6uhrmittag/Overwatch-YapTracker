@@ -375,6 +375,14 @@ of view, like OBS or the Snipping Tool.
   name in it, no flagged or deleted line, and none about the result or how somebody played
   (`slug.calm`). Only the features in `_ai.WHOLE_CHAT` may (`OtherLine`, made by
   `Lab.chat_lines`); every other lab feature is refused as before.
+  The **TikTok Lab's ideas** (#1064, Marv 2026-12-29) use the same door and nothing more
+  (`tiktok_lab/`, jobs named `tiktok.<idea>`): the same key, routing, cap, checks and the 30
+  requests an evening shared with the Silly Lab. Only numbers, map, mode and the user's own and
+  their crew's typed lines go out, never another player's line (none of them is in
+  `_ai.WHOLE_CHAT`), though a video may *show* such a line as "somebody". Each idea's hint says
+  what is sent, and each has a house version without a key. Videos use only the PC's voice:
+  no online voice (#1032) in a video until those providers' terms for publishing are checked.
+  The app never posts or uploads a video.
   Built exception (#982, Marv 2026-12-26): the **voice model download** for Read chat aloud
   (`voice/model.py`): only on the user's click in Settings, only
   `https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/sherpa-onnx-supertonic-3-tts-int8-2026-05-11.tar.bz2`

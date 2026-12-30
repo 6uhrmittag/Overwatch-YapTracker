@@ -20,7 +20,7 @@ from yaptracker.matches import AFTER_END_GAP_S
 from yaptracker.reader import FAIL_LIMIT
 from yaptracker.snaps import MAX_LINES
 from yaptracker.store.backups import last_backup
-from yaptracker.ui import backlog, timing, yapped_entry
+from yaptracker.ui import backlog, tiktok_lab, timing, yapped_entry
 from yaptracker.ui.calibrate import calibrate
 from yaptracker.ui.chat_colours import chat_colours_card
 from yaptracker.ui.components import (
@@ -977,6 +977,7 @@ def settings() -> None:  # noqa: C901 - a page builder: its handlers need the pa
             startup_card()
             hotkeys_card()
             experimental_card()  # the Silly Lab (#902)
+            tiktok_lab.settings_card()  # (#1064)
             with ui.element("section").classes("yt-card").mark("data"):
                 with ui.element("div").classes("yt-card-head"):
                     ui.label("Your data").classes("yt-h2")

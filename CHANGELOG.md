@@ -4,6 +4,14 @@ What changed in YapTracker, newest first, in plain words. Every merge is a pre-r
 
 ## v1.4: on the way to v1.4.0
 
+### 2026-12-30 · TikTok Lab: the lab itself (#1067)
+- New in Settings: a card "TikTok Lab" for experimental videos YapTracker makes by itself from an evening. Every idea has its own switch, all off at first.
+- With one on, the menu gets a "TikTok" tab: pick an evening, preview a draft with sound, take "Another one", then "Make the video". Nothing is ever posted by the app.
+- "Draft after the evening" makes one draft by itself once Overwatch has been closed for 5 minutes. Nothing is drawn while Overwatch runs.
+
+### 2026-12-30 · A flaky test of the capture supervisor (#1005)
+- Behind the scenes: a test that timed out on a busy PC no longer spends its time limit on retry waits.
+
 ### 2026-12-30 · Read chat aloud: voices no longer sound as if they talk over each other (#1078)
 - Every spoken line, from the PC's voice or an online one, now comes out of one sound output, one after the other.
 - Between two yappers there is a short pause (about 0.4 s), a shorter one when the same yapper goes on. A line after a quiet moment starts at once.
