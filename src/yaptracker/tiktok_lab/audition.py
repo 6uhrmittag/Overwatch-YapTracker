@@ -183,7 +183,7 @@ class Audition(Frames):
     def _turn(self, picture: Image.Image, n: int, t: float, frame: int) -> None:
         turn = self.tries[n]
         # The line they audition for stays in sight, small, for whoever joins late or muted.
-        _draw.put(picture, self._script, MIDDLE, 300, 0.6, 0.92)
+        _draw.put(picture, self._script, MIDDLE, 222 + self._script.height / 4, 0.5, 0.92)
         on = _draw.ease((t - turn.start) / _WALK)
         off = _draw.ease((t - turn.leaves) / (turn.ends - turn.leaves)) if t > turn.leaves else 0.0
         x = MIDDLE - 260 * (1 - on) + 260 * off
