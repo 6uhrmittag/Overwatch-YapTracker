@@ -4,6 +4,13 @@ What changed in YapTracker, newest first, in plain words. Every merge is a pre-r
 
 ## v1.4: on the way to v1.4.0
 
+### 2026-12-30 · A test that failed now and then on Windows (#1091)
+- Behind the scenes: a test of the PC load reading no longer fails by chance on a busy build machine.
+
+### 2026-12-30 · TikTok tab: tidier (#1130)
+- TikTok tab: Evening, Sound and Names are three rows of the same kind now.
+- A card says what its video is before you make one, and a preview says how long it is and what sounds in it.
+
 ### 2026-12-30 · The slug acts (#1116)
 - Put short AI clips of the slug into data\video-art\slug, and she acts out her diary in "Slug diary, read aloud": up to three clips a video, each for the sentence it fits.
 - "She acts" under More switches it off. Without clips her video stays as it is.
