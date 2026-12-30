@@ -4,6 +4,31 @@ What changed in YapTracker, newest first, in plain words. Every merge is a pre-r
 
 ## v1.4: on the way to v1.4.0
 
+### 2026-12-30 · Read chat aloud: voices no longer sound as if they talk over each other (#1078)
+- Every spoken line, from the PC's voice or an online one, now comes out of one sound output, one after the other.
+- Between two yappers there is a short pause (about 0.4 s), a shorter one when the same yapper goes on. A line after a quiet moment starts at once.
+- Open logs says for every line when it really ended, and whether it was cut and why.
+
+### 2026-12-29 · Read chat aloud: Settings shows only the voices that are in use (#1079)
+- With online voices on and a key set, Settings hides "Voices on this PC", "Characters" and "Voice fits the hero". Your ticks are kept: they pick the backup voice.
+- With "On this PC", or online without a key, everything shows as before. It switches at once.
+
+### 2026-12-29 · Read chat aloud: one person, one voice for the whole match (#1077)
+- A yapper keeps one voice for the whole match: the name and every line, also after a hero switch or a slightly misread name.
+- Online voices now say the name too ("Noodle says"), so the name and the line go to OpenRouter together. Settings and the README say so.
+- With online voices on, everybody gets an online voice, except yappers with a voice picked on their profile. "Voice fits the hero" only counts with the voices on this PC, and only for a hero known before the yapper's first line.
+- If the online voice fails or the monthly limit is reached, the PC's voice speaks name and line, with the same backup voice for that yapper all match.
+
+### 2026-12-29 · Star sign of the night (#1065)
+- A day with 3 or more matches in Sessions has a new button, **Star sign of the night**: every match lights up as a star with its map and one line you typed, then the stars join and the night gets a silly name.
+- It is there while the Star map is on (Settings → Experimental). Click the sky to skip to the end.
+
+### 2026-12-29 · Private-names check trips on a common word (#1069)
+- Behind the scenes: the local check for real names treats one more common word as the word it is.
+
+### 2026-12-29 · Videos can have sound (#1066)
+- Behind the scenes: a video can carry a sound track now, made by Windows' own encoder, and YapTracker can make simple notes and noises for it by itself. Nothing uses it yet; the TikTok Lab's videos will.
+
 ### 2026-12-29 · Online voices: short names with a digit or sign in them (#1062)
 - Fixed: a line with a short known name like "K1ng" or "Mr_X" in it stays on your PC too.
 

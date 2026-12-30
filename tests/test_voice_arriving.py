@@ -94,7 +94,7 @@ def test_a_line_that_broke_off_or_was_closed_is_never_kept():
             got.append(part)
     assert b"".join(got) == ramp(100)  # what came is played
     assert broke.broke and kept == [] and broke.seconds() == 100 / RATE
-    line = Line(Arriving(Answer([ramp(100)], whole=False)), b"", 1.0, letters=3)
+    line = Line(Arriving(Answer([ramp(100)], whole=False)), 1.0, letters=3)
     with pytest.raises(BrokeOff):
         list(line.chunks())
     gate = threading.Event()
@@ -143,27 +143,13 @@ def test_louder_bends_what_would_go_past_full_scale_and_never_cuts_it_flat():
     assert louder(b"", 2.0) == b""
 
 
-def test_a_name_goes_in_front_at_the_lines_rate_and_loudness():
-    t = np.arange(4410) / 44100
-    name = np.sin(2 * np.pi * 440 * t).astype(np.float32)  # 0.1 s of a tone, loudest at 1
-    head = np.frombuffer(arriving.name_pcm(name, 44100, RATE, 0.5), "<i2").astype(float)
-    spoken, gap = head[:2400], head[2400:]
-    assert len(gap) == int(arriving.GAP_S * RATE) and not gap.any()  # the gap behind it
-    assert abs(np.abs(spoken).max() / 32767 - 0.5) < 0.03  # half of full scale
-    loudest = int(np.abs(np.fft.rfft(spoken)).argmax())
-    assert loudest * RATE / len(spoken) == 440.0  # still 440 Hz: as high as before
-    assert len(arriving.at_rate(name, 44100, 44100)) == 4410
-    assert arriving.name_pcm(name[:0], 44100, RATE, 0.5) == bytes(2 * int(arriving.GAP_S * RATE))
-
-
-def test_a_line_is_its_name_then_its_sound_and_knows_how_long_it_lasts():
+def test_a_line_plays_as_it_arrives_and_knows_how_long_it_lasts():
     gate = threading.Event()
     sound = ramp(2400)
-    head = bytes(480)
-    line = Line(Arriving(Answer([sound], gate=gate)), head, 1.0, letters=10)
+    line = Line(Arriving(Answer([sound], gate=gate)), 1.0, letters=10)
     assert line.rate == RATE
-    assert line.seconds() == 240 / RATE + 10 * arriving.LETTER_S  # a guess from its letters
+    assert line.seconds() == 10 * arriving.LETTER_S  # a guess from its letters
     gate.set()
-    assert b"".join(line.chunks()) == head + louder(sound, 1.0)
-    assert line.seconds() == (240 + 2400) / RATE  # all there: known
+    assert b"".join(line.chunks()) == louder(sound, 1.0)
+    assert line.seconds() == 2400 / RATE  # all there: known
     line.close()
