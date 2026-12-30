@@ -39,7 +39,8 @@ class Script:
         self.closed = True
 
 
-def run_until(watcher, condition, timeout=3.0):
+def run_until(watcher, condition, timeout=30.0):
+    """Waits for the condition, never for a time: a loaded CI runner is slow (#1005)."""
     watcher.start()
     end = time.monotonic() + timeout
     while not condition():
@@ -180,8 +181,10 @@ def test_a_gap_that_cant_be_written_never_ends_the_supervisor(store):
         return next(sources)
 
     windows = iter([1, 1, 1, None])
+    # retry_s: the two restarts wait a second each by default, which alone was 2.5 s of the
+    # 3 s this test had (#1005)
     watcher = CaptureWatcher(lambda: next(windows, None), open_source, health=FailsOnce(health),
-                             poll_s=0.01)  # fmt: skip
+                             poll_s=0.01, retry_s=0.01)  # fmt: skip
     run_until(watcher, lambda: len(opened) == 3 and health.gap is None and gaps(store))
     assert gaps(store) == [("crash", 1)]  # the second crash got its gap; the capture went on
 
