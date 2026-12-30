@@ -323,6 +323,10 @@ def test_the_footer_has_the_words_and_never_a_logo(rig, tmp_path):
     assert (255, 176, 0) not in {colour for _, colour in row.getcolors(99999)}
     plain = _make.Footed(Plain(), voiced=False, credit=False)
     assert plain.words == "" and plain.image(0).tobytes() == Plain().image(0).tobytes()
+    card = _make.Footed(Plain(), voiced=True, lead=_make.LEAD)
+    left, _, right, _ = card.box(0)
+    assert abs((left + right) / 2 - clip.WIDTH / 2) <= 1, "under the logo on the opening card"
+    assert card.box(_make.LEAD) == footed.box() == card.box(), "then where it always was"
 
 
 def test_the_logo_is_the_users_own_file_and_its_switch_is_yappeds(rig):
@@ -354,7 +358,7 @@ def test_with_the_yaptracker_line_off_ai_voice_still_shows(rig, tmp_path, monkey
     asked = []
     real = _make.Footed
 
-    def footed(inner, voiced, credit=True, stop=None):
+    def footed(inner, voiced, credit=True, stop=None, **more):
         asked.append((voiced, credit))
         return real(inner, voiced, credit, stop)
 

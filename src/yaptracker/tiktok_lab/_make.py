@@ -157,8 +157,9 @@ class Footed(Frames):
     beside the words was never in the middle and too small to read, Marv 2026-12-30)."""
 
     def __init__(self, inner: Frames, voiced: bool, credit: bool = True,
-                 stop: Callable[[], bool] | None = None) -> None:  # fmt: skip
+                 stop: Callable[[], bool] | None = None, lead: int = 0) -> None:  # fmt: skip
         self._inner, self.frames, self._stop = inner, inner.frames, stop
+        self._lead = lead  # the opening card's frames: there the words stand under the logo
         self.words = " \u00b7 ".join(part for part, on in ((AI_VOICE, voiced), (CREDIT, credit))
                                       if on)  # fmt: skip
 
@@ -173,10 +174,12 @@ class Footed(Frames):
         ImageDraw.Draw(mask).text((4, 2), self.words, fill=255, font=font)
         return mask
 
-    def box(self) -> tuple[int, int, int, int]:
-        """Where the words stand: in the middle of the safe zone, like an idea's pictures."""
+    def box(self, frame: int | None = None) -> tuple[int, int, int, int]:
+        """Where the words stand: in the middle of the safe zone, like an idea's pictures;
+        on the opening card in the middle of the picture, like the logo."""
         mask = self._mask
-        left = (SAFE[0] + SAFE[2]) // 2 - mask.width // 2
+        opening = frame is not None and frame < self._lead
+        left = (CENTRE if opening else (SAFE[0] + SAFE[2]) // 2) - mask.width // 2
         return (left, _FOOT_Y, left + mask.width, _FOOT_Y + mask.height)
 
     def image(self, frame: int) -> Image.Image:
@@ -185,7 +188,7 @@ class Footed(Frames):
         picture = self._inner.image(frame).convert("RGB")
         if not self.words:
             return picture
-        box = self.box()
+        box = self.box(frame)
         light = sum(ImageStat.Stat(picture.crop(box).reduce(4)).mean) / 3
         ink = (40, 34, 52) if light > 150 else (214, 210, 226)
         picture.paste(Image.new("RGB", self._mask.size, ink), box[:2], self._mask)
@@ -271,7 +274,7 @@ def make(idea: Idea, night: Night, pick: int = 0, sound: str = "all", root: Path
     logos = own_logos() if logos is None else logos
     opened = any(logos)
     inner = Opened(film.frames, plan.hook, logos) if opened else film.frames
-    frames = Footed(inner, voiced, credit, stop)
+    frames = Footed(inner, voiced, credit, stop, lead=LEAD if opened else 0)
     track = None
     if sound != "none" and film.mix is not None:
         track = film.mix.pcm(("voice",) if sound == "voice" else None)
