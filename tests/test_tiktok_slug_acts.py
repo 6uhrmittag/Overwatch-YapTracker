@@ -231,7 +231,8 @@ def test_inside_a_clip_the_picture_is_the_clips_with_the_hook_and_words_on_it(ac
     picture = acted.image(frame)
     assert picture.size == (1080, 1920) and picture.mode == "RGB"
     assert is_box(picture, round((PLAYS[index] + 50) * 1.5), 975)
-    clip = acted._big(_clips.Reader(act.clip).frame(index))
+    with _clips.Reader(act.clip) as reader:
+        clip = acted._big(reader.frame(index))
     hook, words = (80, 230, 1000, 430), (205, 480, 700, 570)
     for box in (hook, words):
         assert picture.crop(box).tobytes() != clip.crop(box).tobytes()
@@ -265,6 +266,19 @@ def test_frames_asked_in_any_order_are_the_same_and_one_reader_is_open(give, act
     for frame in (asked[-1], 0, asked[4], asked[2], asked[-2], asked[1], asked[3], asked[3]):
         assert acted.image(frame).tobytes() == in_order[frame], frame
     assert acted._state(3) == (3,)
+
+
+def test_no_blink_falls_on_the_seam_after_a_clip(acted):
+    (act,) = acted.acts
+    blink = 81  # she blinks every 2.7 s, for four frames
+
+    def shut(frame) -> bool:
+        return acted._drawn(frame, True).tobytes() != acted._drawn(frame, False).tobytes()
+
+    acted.acts = (replace(act, first=blink - act.frames + 2),)
+    assert not shut(blink + 2) and not shut(blink + 3), "it began in the clip's last frames"
+    acted.acts = (replace(act, first=blink - act.frames - 5),)
+    assert shut(blink) and shut(blink + 3), "after the clip she blinks as always"
 
 
 def test_a_clip_that_breaks_later_is_the_stage_and_no_error(acted, monkeypatch):
@@ -402,8 +416,12 @@ async def test_the_done_screen_reminds_of_the_label_for_a_clip_without_a_voice(
         await user.should_not_see(tiktok_ui.AI_LABEL)
 
 
-def test_the_new_texts_are_plain():
+def test_the_new_texts_are_plain_and_say_what_was_agreed():
     from test_hint_texts import problems
 
+    assert slug.ACTS_HINT == (
+        r"Plays short AI clips of her that you put into data\video-art\slug. Nothing is sent."
+    )
+    assert slug.CLIP_CREDIT == "AI-generated, slug clips made with mischief 2 (MiniMax H3)"
     for text in (slug.ACTS_HINT, tiktok_ui.AI_VIDEO_LABEL):
         assert problems(text) == [], text

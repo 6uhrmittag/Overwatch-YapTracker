@@ -216,7 +216,9 @@ def main() -> None:
         inner = _make.Opened(film.frames, plan.hook, logos) if any(logos) else film.frames
         frames = _make.Footed(inner, voiced=True, acted=bool(film.ai_credit))
         args.stills.mkdir(parents=True, exist_ok=True)
-        spots = (0, frames.frames // 3, frames.frames * 2 // 3, frames.frames - 1)
+        spots = [0, frames.frames // 3, frames.frames * 2 // 3, frames.frames - 1]
+        for n, act in enumerate(getattr(film.frames, "acts", ())[:2], 1):  # the slug acts there
+            spots[n] = act.first + act.frames // 2 + frames.frames - film.frames.frames
         for n, frame in enumerate(spots, 1):
             out = args.stills / f"{idea.id}-{n}.png"
             frames.image(frame).reduce(2).save(out)

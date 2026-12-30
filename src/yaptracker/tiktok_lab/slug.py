@@ -407,7 +407,10 @@ class Stage(Diary):
 
     def _drawn(self, frame: int, blinks: bool) -> Image.Image:
         mouth = self._mouth[frame] if frame < len(self._mouth) else 0.0
-        key = (round(mouth * 6), blinks and (frame / FPS % 2.7) < 0.12)
+        since = frame / FPS % 2.7
+        begun = frame - int(since * FPS)  # a blink that began inside a clip is left out
+        blink = blinks and since < 0.12 and not any(act.shows(begun) for act in self.acts)
+        key = (round(mouth * 6), blink)
         box = (0, 1040, WIDTH, 1510)
         if key not in self._hers:
             self._hers[key] = self._big(stage_picture(key[0] / 6, key[1])).crop(box)
@@ -441,15 +444,15 @@ class Stage(Diary):
     def image(self, frame: int) -> Image.Image:
         t = frame / FPS
         act = next((act for act in self.acts if act.shows(frame)), None)
-        acting = self._clip(act, frame) if act else None
+        hers = self._clip(act, frame) if act else None
         if act is None:
             self._close()
-        if act is None or acting is None:
+        if act is None or hers is None:
             picture = self._drawn(frame, blinks=act is None)
         elif act.strength(frame) < 1:
-            picture = Image.blend(self._drawn(frame, False), acting, act.strength(frame))
+            picture = Image.blend(self._drawn(frame, False), hers, act.strength(frame))
         else:
-            picture = acting.copy()
+            picture = hers.copy()
         _draw.put(picture, self._hook, MIDDLE, 330)
         now = max((row for row in self.rows if row.start <= t), key=lambda row: row.start,
                   default=self.rows[0])  # fmt: skip
