@@ -399,8 +399,9 @@ of view, like OBS or the Snipping Tool.
   voice as set in the settings. if set to online, use online"; his call, the providers' terms
   for publishing are still unread). With Voices set to Online a clip sends, through the door
   of #1032 (same key, routing, models, monthly cap and spend file), only the text of each line
-  as the clip shows it (after Hide names), spelled out for the voice: never a name in front, a
-  picture or an id, never a flagged line. A line without an answer is the PC's voice's; the
+  with names hidden as the clip hides them (the whole line, also where a long bubble is cut
+  short), spelled out for the voice: never a name in front, a picture or an id, never a
+  flagged line or a callout. A line without an answer is the PC's voice's; the
   clip says "AI voice" in its footer either way.
   The app never posts or uploads a video.
   Built exception (#982, Marv 2026-12-26): the **voice model download** for Read chat aloud

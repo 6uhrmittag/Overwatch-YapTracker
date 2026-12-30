@@ -183,3 +183,42 @@ def test_nothing_goes_out_past_the_months_cap_or_once_nobody_waits():
     assert spend.usd == 5.0
     with pytest.raises(clip_voice.Stopped):
         clip_voice.ask_online(said, "k", Spend(), 5.0, stop=lambda: True, speech=speech())
+
+
+def test_a_callout_never_goes_online_and_a_line_flagged_meanwhile_neither():
+    who = [WHO[0], Message("gremlin", 9, hero="Ana"), WHO[2]]
+    said = clip_voice.cast(TALK, who, online_on=True)
+    assert said[1].online is None and said[0].online is not None
+    later = clip_voice.cast(TALK, WHO, online_on=True, flagged=lambda m: m is WHO[1])
+    assert later[1].online is None and later[0].online is not None
+    # nobody can tell without the stored lines: nothing goes online
+    assert all(line.online is None for line in clip_voice.cast(TALK, online_on=True))
+
+
+def test_a_line_stored_without_its_player_has_that_players_voice():
+    who = [Message("NoodleBonk"), WHO[1], WHO[2]]  # the first one was stored without a player
+    said = clip_voice.cast(TALK, who, picked={7: 12}.get, online_on=True, pc_ok=False)
+    assert said[0].pc == said[2].pc and said[0].online == said[2].online
+
+
+def test_after_two_lines_without_an_answer_nothing_more_is_asked_and_an_answer_is_kept():
+    from test_voice_online import Link, Reply, speech
+
+    talk = [*TALK, SnapLine("match", "Player 2", "what a day"), TALK[0]]
+    said = clip_voice.cast(talk, [*WHO, WHO[1], WHO[0]], online_on=True)
+    piece = (np.sin(np.arange(2400) / 8) * 8000).astype("<i2").tobytes()
+    link = Link([Reply(pieces=(piece,)), Reply(status=500, pieces=()),
+                 Reply(status=500, pieces=())])  # fmt: skip
+    spend, kept = Spend(), {}
+    heard = clip_voice.ask_online(said, "k", spend, 5.0, speech=speech(link, link, link),
+                                  kept=kept)  # fmt: skip
+    # the fourth is never asked; the fifth is the first one again: its answer is there
+    assert [sound is not None for sound in heard] == [True, False, False, False, True]
+    assert len(link.sent) == 3 and len(kept) == 1
+    paid = spend.usd
+    again = Link([Reply(pieces=(piece,)) for _ in range(3)])
+    heard = clip_voice.ask_online(said, "k", spend, 5.0, speech=speech(again, again, again),
+                                  kept=kept)  # fmt: skip
+    assert all(sound is not None for sound in heard) and len(again.sent) == 3
+    assert "hello there" not in [body["input"] for _, _, body, _ in again.sent]  # not twice
+    assert spend.usd > paid

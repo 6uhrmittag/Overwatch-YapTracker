@@ -29,6 +29,7 @@ PAUSE = 8  # frames between the end of one line's voice and the next line
 LEAD = 3  # frames a bubble is there before its voice starts: the pop is seen first
 PER_LINE_S = 25.0  # how long the voice may take for one line, on top of loading itself
 ONLINE_WAIT_S = 20.0  # for an online line's first sound: nobody listens live, a video can wait
+GIVE_UP = 2  # online lines without an answer in a row: the rest is the PC's voice's
 log = logging.getLogger(__name__)
 
 Job = tuple[str, Voice, str]  # as `tiktok_lab._voice.make` takes them
@@ -54,7 +55,8 @@ class Said:
 
 def cast(lines: Sequence[SnapLine], messages: Sequence | None = None,
          picked: Callable[[int], int | None] | None = None, online_on: bool = False,
-         pc_ok: bool = True) -> list[Said | None]:  # fmt: skip
+         pc_ok: bool = True,
+         flagged: Callable[[object], bool] | None = None) -> list[Said | None]:  # fmt: skip
     """Who reads each line; None: nobody (a system line, a line of icons). The same person
     has the same voice through all the lines given.
 
@@ -62,13 +64,33 @@ def cast(lines: Sequence[SnapLine], messages: Sequence | None = None,
     player, else the name as read), as for Read chat aloud, so a yapper sounds here as there.
     `picked`: the voice picked on a player's profile; it wins and is a PC voice. `online_on`:
     Voices are set to Online and may be asked. `pc_ok`: this PC's voice can speak right now;
-    if not, online voices read for everybody, picked or not.
+    if not, online voices read for everybody, picked or not. `flagged`: whether a stored
+    line is flagged right now (the store knows; the line given may be an older reading).
+
+    Never online, as for Read chat aloud: a flagged line and a callout (a line with a hero).
+    Without `messages` nobody can tell, so nothing goes online then.
 
     A line too short to tell its language ("ja genau") is read in the one its speaker's other
     lines here are in; nobody else's language is guessed onto them."""
     behind = list(messages) if messages is not None else [None] * len(lines)
+    online_on = online_on and messages is not None
+    if flagged is None:
+        flagged = lambda m: bool(getattr(m, "flagged", None))  # noqa: E731
+    # One person, one voice: a line stored without its player (a misread) belongs to the
+    # player another line here has under the same name.
+    ids = {
+        m.speaker_raw.casefold(): m.player_id
+        for m in behind
+        if getattr(m, "player_id", None) is not None and getattr(m, "speaker_raw", None)
+    }
+
+    def player_of(m) -> int | None:
+        mine = getattr(m, "player_id", None)
+        name = getattr(m, "speaker_raw", None)
+        return mine if mine is not None or not name else ids.get(name.casefold())
+
     keys = [
-        key_of(getattr(m, "player_id", None), getattr(m, "speaker_raw", None) or line.who)
+        key_of(player_of(m), getattr(m, "speaker_raw", None) or line.who)
         for line, m in zip(lines, behind, strict=True)
     ]
     clear = [None if line.channel == "system" else live.language(line.text) for line in lines]
@@ -91,7 +113,7 @@ def cast(lines: Sequence[SnapLine], messages: Sequence | None = None,
             out.append(None)
             continue
         if key not in dealt:
-            player = getattr(m, "player_id", None)
+            player = player_of(m)
             pick = picked(player) if picked is not None and player is not None else None
             hero = heroes.character(getattr(m, "hero", None)) if as_hero else None
             if pick is not None:
@@ -100,10 +122,10 @@ def cast(lines: Sequence[SnapLine], messages: Sequence | None = None,
             else:
                 dealt[key] = hero if hero is not None else pcs.voice(key, ticked)
         ask = None
-        flagged = bool(getattr(m, "flagged", None))  # never online, as for Read chat aloud
-        if online_on and not flagged and not (key in own and pc_ok):
+        local = flagged(m) or bool(getattr(m, "hero", None))  # flagged, or a callout
+        if online_on and not local and not (key in own and pc_ok):
             ask = (model, onlines.voice(key, offered))
-        if flagged and not pc_ok:  # nobody may read it right now
+        if (local or not online_on) and not pc_ok:  # nobody may read it right now
             out.append(None)
             continue
         out.append(Said(words, lang, character(dealt[key]), ask))
@@ -126,11 +148,18 @@ def _sound(raw: bytes, rate: int, gain: float) -> np.ndarray:
 
 def ask_online(said: Sequence[Said | None], key: str, spend, cap: float,
                stop: Callable[[], bool] = lambda: False,
-               speech: online.Speech | None = None) -> list[np.ndarray | None]:  # fmt: skip
+               speech: online.Speech | None = None,
+               kept: dict | None = None) -> list[np.ndarray | None]:  # fmt: skip
     """The sound of every line that has an online voice, one request a line; None where it
     has none, the month's cap is reached, or the answer failed, came late or broke off: that
     line is the PC's voice's then. Every line that was sent is counted in the month's
-    spending, answered or not. Raises Stopped when `stop` says nobody waits any more."""
+    spending, answered or not. Raises Stopped when `stop` says nobody waits any more.
+
+    After GIVE_UP lines in a row without an answer nothing more is asked: trouble that
+    repeats would cost a wait and a line's price for every line left. `kept`: answers from an
+    earlier try, by voice and words; a line found there isn't asked, or paid for, again."""
+    kept = kept if kept is not None else {}
+    failed = 0
     mine = speech is None
     speech = speech or online.Speech(first_s=ONLINE_WAIT_S)
     out: list[np.ndarray | None] = []
@@ -142,7 +171,10 @@ def ask_online(said: Sequence[Said | None], key: str, spend, cap: float,
             if stop():
                 raise Stopped
             model, voice = line.online
-            sound, sent = None, False
+            sound, sent = kept.get((model, voice, line.words)), False
+            if sound is not None or failed >= GIVE_UP:
+                out.append(sound)
+                continue
             try:
                 if spend.used() < cap:
                     answer = speech.ask(key, model, voice, line.words)
@@ -165,6 +197,9 @@ def ask_online(said: Sequence[Said | None], key: str, spend, cap: float,
                 except Exception:  # then nothing more goes out: the cap can't be held
                     log.exception("clip voice: the month's spending can't be written")
                     cap = 0.0
+            failed = 0 if sound is not None else failed + 1
+            if sound is not None:
+                kept[(model, voice, line.words)] = sound
             out.append(sound)
     finally:
         if mine:

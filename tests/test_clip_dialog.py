@@ -873,7 +873,7 @@ async def test_with_voices_set_to_online_the_online_voice_reads_and_the_pcs_fill
     monkeypatch.setattr(clip_dialog, "pc_voice", lambda: "")
     sent: list = []
 
-    def ask_online(said, key, spent, cap, stop=None, speech=None):
+    def ask_online(said, key, spent, cap, stop=None, speech=None, kept=None):
         sent.append([(line.words, line.online) for line in said if line is not None])
         assert key == "k" and spent is spend and cap == config.ai_cap()
         heard = tiktok_rig.speak([line.job for line in said if line is not None])
@@ -933,3 +933,30 @@ async def test_the_months_cap_reached_means_this_pcs_voice(user: User, store, mo
     config.save_openrouter_key("")
     monkeypatch.setattr(clip_dialog, "_spend", lambda: Spend())
     assert not clip_dialog.online_voice()
+
+
+async def test_the_pcs_voice_failing_after_online_answers_makes_no_half_silent_video(
+    user: User, store, monkeypatch
+):
+    import tiktok_rig
+    from yaptracker import clip_voice
+    from yaptracker.tiktok_lab import _voice
+
+    config.save_read_aloud_online(True)
+    config.save_openrouter_key("k")
+    monkeypatch.setattr(clip_dialog, "_spend", lambda: Spend())
+    monkeypatch.setattr(clip_dialog, "pc_voice", lambda: "")
+
+    def ask_online(said, *a, **k):
+        heard = tiktok_rig.speak([line.job for line in said if line is not None])
+        return [heard[0]] + [None] * (len(said) - 1)
+
+    monkeypatch.setattr(clip_voice, "ask_online", ask_online)
+    monkeypatch.setattr(_voice, "make", lambda jobs, timeout=0.0: None)  # it timed out
+    made: list = []
+    await open_clip(user, store, monkeypatch, made)
+    user.find(marker="clip-voice").click()
+    await wait_for(lambda: config.clip_choices().get("voice") is True, "the choice is kept")
+    user.find(marker="clip-make").click()
+    await user.should_see(clip_dialog._VOICE_FAILED, retries=300)
+    assert not made

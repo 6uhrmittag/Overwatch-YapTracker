@@ -141,6 +141,7 @@ def clip_dialog(messages: list, started_at: float | None = 0.0,  # noqa: C901 - 
     state = {"hide": True, "crew": True, "pick": 0, "busy": False, "done": 0, "frames": 1,
              "drawn": 0, "failed": False, "hookpick": 0, "covered": {}, "unsure": False,
              "voicing": False,  # the voice is being made: no frame is drawn yet
+             "answers": {},  # online voices' answers so far: Try again doesn't pay twice
              "seen": None,  # the receipts in the preview on screen, and what they were made for
              **_choices()}  # fmt: skip
     state["mood"] = tiktok.guess_mood(snap_lines(messages, False, False, started_at))
@@ -293,9 +294,15 @@ def clip_dialog(messages: list, started_at: float | None = 0.0,  # noqa: C901 - 
         lines = [line for part in made for line in part.lines]
         store = getattr(runtime, "store", None)
         pc_why, online_on = pc_voice(), online_voice()
+
+        def flagged(m) -> bool:
+            """As the store has it now: a line can be marked spicy after the page was drawn."""
+            now = store.message(m.id) if store is not None and hasattr(m, "id") else m
+            return now is None or bool(now.flagged) or bool(getattr(m, "flagged", None))
+
         said = voice.cast(
             lines, messages if len(messages) == len(lines) else None,  # one a message
-            store.voice_of if store is not None else None, online_on, not pc_why,
+            store.voice_of if store is not None else None, online_on, not pc_why, flagged,
         )  # fmt: skip
         if not any(line is not None for line in said):
             return None
@@ -303,7 +310,8 @@ def clip_dialog(messages: list, started_at: float | None = 0.0,  # noqa: C901 - 
         if online_on:
             try:  # the key is read here, before the wait
                 heard = voice.ask_online(said, config.openrouter_key(), _spend(),
-                                         config.ai_cap(), lambda: body.is_deleted)  # fmt: skip
+                                         config.ai_cap(), lambda: body.is_deleted,
+                                         kept=state["answers"])  # fmt: skip
             except voice.Stopped as error:
                 raise VideoUnavailable(_CLOSED) from error
         left = [n for n, line in enumerate(said) if line is not None and heard[n] is None]
@@ -317,7 +325,9 @@ def clip_dialog(messages: list, started_at: float | None = 0.0,  # noqa: C901 - 
             except _voice.Stopped as error:
                 raise VideoUnavailable(_CLOSED if body.is_deleted
                                        else _VOICE_STOPPED) from error  # fmt: skip
-            for n, sound in zip(left, made_here or [], strict=False):
+            if made_here is None or len(made_here) != len(left):
+                raise VideoUnavailable(_VOICE_FAILED)  # never a video with silent lines
+            for n, sound in zip(left, made_here, strict=True):
                 heard[n] = sound
         if body.is_deleted:
             raise VideoUnavailable(_CLOSED)
