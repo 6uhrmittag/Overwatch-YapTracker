@@ -390,8 +390,11 @@ of view, like OBS or the Snipping Tool.
   speaks ("Noodle says") and the text of the line to be spoken, as one request, already spelled
   out for the voice (`voice/words.py`), other players' names and lines included, also lines with
   a known name in them (Marv, 2026-12-29, #1077: **names may go online**, so one voice says name
-  and line; until then names and lines with a known name in them stayed on the PC). Never
-  pictures or ids, never a flagged line or a callout. Same routing as the AI
+  and line; until then names and lines with a known name in them stayed on the PC). What
+  identifies an account is left out of the text for every voice, the PC's too (#1096, Marv
+  2026-12-30, `words.no_account`): a BattleTag goes out as its name only ("Noodle#12345" is
+  "Noodle"), an @handle as "a handle", in the line, in the name in front and in a translation;
+  the stored line keeps it. Never pictures or ids, never a flagged line or a callout. Same routing as the AI
   translation (`zdr: true`, `data_collection: "deny"`, `ignore: ["google-vertex"]`), the shared
   monthly cap and spend file. Only a fixed list of models, none of Google's:
   `inworld/inworld-tts-2-flash` and `mistralai/voxtral-mini-tts-3-1`. Checked 2026-12-28 with

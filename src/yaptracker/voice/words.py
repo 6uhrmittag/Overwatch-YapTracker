@@ -12,6 +12,11 @@ of the line can be said (then it is skipped). What it does:
   "OwO" are (#1018).
 - "sooooo" -> "soo", "!!!!!" -> "!", "hahahaha" -> "haha".
 - swearing is read as typed.
+- what identifies an account is left out (#1096, Marv 2026-12-30), for the PC's voice and the
+  online ones alike, so no full BattleTag or handle is spoken or leaves the PC:
+  "Noodle#12345" -> "Noodle", "@noodle" -> "a handle". Also as the reader spaces a tag
+  ("Noodle #1234", "Noodle# 1234"). "#1", "top #500" and "meet @ point" stay as typed.
+  `no_account` does the same for the name in front of a line. The stored line keeps it all.
 """
 
 import re
@@ -37,6 +42,14 @@ _LAUGH = re.compile(
     re.IGNORECASE,
 )
 _BRACKETS = re.compile(r"\(([^()]*)\)")
+# A BattleTag's number: digits, also read as letters (I, l, O), at least one real digit. Right
+# at the name from three on, after a space the reader put there from four on ("top #500" is a
+# rank); a number alone behind a # from four on is a tag's too.
+_NUMBER = r"(?=[IlOo]*\d)[\dIlOo]"
+_TAG = re.compile(rf"(\w+)(?:#\s*{_NUMBER}{{3,}}|\s+#\s*{_NUMBER}{{4,}})(?!\w)")
+_TAG_NUMBER = re.compile(r"(?<!\w)#\s*\d{4,}(?!\w)")
+_HANDLE = re.compile(r"(?<![\w@])@\w[\w.-]*")  # "@noodle"; "meet @ point" is none
+HANDLE = {"en": "a handle", "de": "ein Handle"}
 _WORD = re.compile(r"[^\W_]+(?:['\u2019][^\W_]+)*")
 _VOWELS = set("aeiouyäöüáéíóúàèìòùâêîôûãõ")
 
@@ -135,10 +148,18 @@ def _face(token: str) -> bool:
     return False
 
 
+def no_account(text: str, lang: str = "en") -> str:
+    """Without what identifies an account (#1096): a BattleTag as its name, a handle as "a
+    handle". For a line (`for_voice` does it) and for the name in front of one."""
+    text = unicodedata.normalize("NFKC", text or "")  # a full-width sign is the sign
+    text = _TAG_NUMBER.sub(" ", _TAG.sub(r"\1", text))
+    return _HANDLE.sub(HANDLE.get((lang or "en").lower(), HANDLE["en"]), text).strip()
+
+
 def for_voice(text: str, lang: str = "en") -> str:
     """The line as the voice says it; "" when there is nothing to say."""
     lang = (lang or "en").lower()
-    text = unicodedata.normalize("NFKC", text or "")
+    text = no_account(text, lang)  # first: nothing after it may bring a tag back together
     text = _ICON.sub(" ", text).replace(GLYPH, " ")
     text = _LINK.sub(" ", text)
     text = " ".join(token for token in text.split() if not _face(token))

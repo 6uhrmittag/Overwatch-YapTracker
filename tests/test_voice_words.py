@@ -57,7 +57,7 @@ CASES = [
     ("wait -- what", "en", "wait what"),
     ("", "en", ""),
     ("tsk", "en", ""),
-    ("@Ana: ty <3", "en", "@Ana: thank you"),
+    ("@Ana: ty <3", "en", "a handle: thank you"),
     ("its 0.5 not 0.0", "en", "its 0.5 not 0.0"),
     ("(nice one!)", "en", "(nice one!)"),
     ("(o_o) wow", "en", "wow"),
@@ -110,3 +110,51 @@ def test_shorthand_with_two_meanings_is_not_guessed():
     assert for_voice("im gm", "en") == "im G M"  # Grandmaster here, not "good morning"
     assert for_voice("meine kd ist gut", "de") == "meine K D ist gut"
     assert for_voice("our tank dc", "en") == "our tank D C"
+
+
+# What identifies an account is never spoken or sent (#1096) -----------------------------------
+
+
+@pytest.mark.parametrize(
+    ("typed", "said"),
+    [
+        ("add my main Noodle#12345 for comp", "add my main Noodle for comp"),
+        ("Noodle #1234 is my tag", "Noodle is my tag"),  # the reader put a space before the #
+        ("Noodle# 1234 is my tag", "Noodle is my tag"),  # or after it
+        ("Noodle # 21834", "Noodle"),
+        ("add Noodle#I2O4", "add Noodle"),  # digits read as letters
+        ("Pickle#1234, Noodle#56789!", "Pickle, Noodle!"),
+        ("Kettle＃12345", "Kettle"),  # a full-width sign
+        ("my tag is #12345", "my tag is"),  # the number alone is still the account's
+        ("follow @noodle on twitch", "follow a handle on twitch"),
+        ("@Noodle_99 hello", "a handle hello"),
+        ("ask (@noodle.tv)", "ask (a handle)"),
+    ],
+)
+def test_a_battletag_is_said_as_its_name_and_a_handle_as_a_handle(typed, said):
+    assert for_voice(typed, "en") == said
+
+
+@pytest.mark.parametrize(
+    ("typed", "said"),
+    [
+        ("we are #1", "we are #1"),
+        ("we are #2 now", "we are #2 now"),
+        ("room #12", "room #12"),
+        ("top #500 soon", "top #500 soon"),  # a rank: three digits after a space
+        ("Noodle#lol", "Noodle#lol"),  # no number in it
+        ("#hashtag life", "#hashtag life"),
+        ("meet @ point", "meet point"),  # an @ alone was never spoken, and is no handle
+        ("5 @ 3 is fine", "5 3 is fine"),
+    ],
+)
+def test_other_uses_of_the_signs_stay_as_they_are(typed, said):
+    assert for_voice(typed, "en") == said
+
+
+def test_a_handle_in_a_german_line_and_a_name_in_front():
+    from yaptracker.voice.words import no_account
+
+    assert for_voice("folgt @nudel auf twitch", "de") == "folgt ein Handle auf twitch"
+    assert no_account("Noodle#12345") == "Noodle" and no_account("Noodle #1234") == "Noodle"
+    assert no_account("Noodle") == "Noodle" and no_account("@noodle") == "a handle"
