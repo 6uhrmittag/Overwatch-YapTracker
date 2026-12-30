@@ -4,6 +4,11 @@ What changed in YapTracker, newest first, in plain words. Every merge is a pre-r
 
 ## v1.4: on the way to v1.4.0
 
+### 2026-12-30 · TikTok Lab: player names or hero names over the lines (#1110)
+- TikTok tab: a new choice "Names". Hidden is as before; "Player names" shows the names as they stand in chat, "Hero names" the hero somebody played, where the app knows it.
+- It is Hidden again at every start, and a draft the app makes by itself never has a name in it.
+- Never a Nope player or a flagged line, and no name in the caption or the file name.
+
 ### 2026-12-30 · TikTok tab: every day has its own card state, and two videos are made at once (#1111)
 - TikTok tab: a card no longer says "Making it" for another day's video. You can ask for several previews in a row; two are made at once and the others say "Waiting its turn".
 
