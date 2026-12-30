@@ -191,12 +191,16 @@ class Footed(Frames):
         if self._stop is not None and frame % 30 == 0 and self._stop():
             raise Stopped("Overwatch started: the video waits")  # asked once a second of film
         picture = self._inner.image(frame).convert("RGB")
-        box = self.box()
-        light = sum(ImageStat.Stat(picture.crop(box).reduce(4)).mean) / 3
+        if not self.words and not any(self._logos):
+            return picture
+        box, middle = self.box(), (SAFE[0] + SAFE[2]) // 2
+        # The ground where the footer stands: under the words, or with none under the logo.
+        under = box if self.words else (middle - _SMALL_WIDE // 2, SAFE[3] - 6 - _SMALL_HIGH,
+                                        middle + _SMALL_WIDE // 2, SAFE[3] - 6)  # fmt: skip
+        light = sum(ImageStat.Stat(picture.crop(under).reduce(4)).mean) / 3
         small = self._small(light > 150)
         if small is not None:
-            left = box[0] - _FOOT_GAP - small.width if self.words else (
-                (SAFE[0] + SAFE[2]) // 2 - small.width // 2)  # fmt: skip
+            left = box[0] - _FOOT_GAP - small.width if self.words else middle - small.width // 2
             bottom = SAFE[3] - 6
             picture.paste(small, (left, bottom - small.height), small)
         if not self.words:

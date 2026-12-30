@@ -155,6 +155,8 @@ def main() -> None:
 
     day = args.day or made_up(time.time())
     if args.logo:
+        if args.data:  # a copy has the user's own logo in it: that one is used, and kept
+            sys.exit("--logo is for the made-up evening only; a data copy brings its own.")
         from yaptracker import video_art
 
         (video_art.ensure() / "logo.png").write_bytes(args.logo.read_bytes())
