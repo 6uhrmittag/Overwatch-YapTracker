@@ -188,9 +188,7 @@ def test_the_last_try_may_crawl_as_long_as_something_arrives(server, tmp_path):
     server.data = DATA[:100_000]  # about four seconds at the server's crawl
     server.crawls = 99
 
-    # stall_s: on a loaded runner the crawl itself can pause for seconds; this test is about
-    # slowness, the stall has its own (#1005)
-    download = fetch(server, tmp_path, tries=2, stall_bytes=10_000_000, stall_s=20.0)
+    download = fetch(server, tmp_path, tries=2, stall_bytes=10_000_000)
 
     assert download.state == "done"  # a slow line still gets its update
     assert same(download.target, server.data)
