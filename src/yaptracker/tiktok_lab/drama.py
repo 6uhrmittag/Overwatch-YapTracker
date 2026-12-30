@@ -78,6 +78,7 @@ _DULL = (
 _BORING = frozenset(_DULL.split())
 _DARK, _BAR = "#17101f", 170
 _STACK_ROOM = 960  # the bubbles' column, top to bottom
+_COLUMN = MIDDLE - _draw.ROOM // 2  # its left edge: the column stands around the middle
 _START, _CARD_GAP, _LINE_GAP, _END = 1.3, 0.3, 0.35, 1.4
 
 
@@ -280,11 +281,11 @@ class Drama(Frames):
         self._style = PASTEL
         self._ground = _draw.ground(PASTEL, 5)
         self._dark = Image.new("RGB", (WIDTH, HEIGHT), _DARK)
-        self._hook = _draw.title(HOOK, 112, PASTEL.text)
+        self._hook = _draw.title(HOOK, 104, PASTEL.text)
         self._name = _draw.title(name, 76, PASTEL.accent)
-        self._cards = {n: _draw.title(beat.text, 116, "#ffffff", 800)
+        self._cards = {n: _draw.title(beat.text, 110, "#ffffff")
                        for n, beat in enumerate(beats) if beat.kind == "card"}  # fmt: skip
-        self._bubbles = {n: _draw.bubble(beat.who, beat.text, PASTEL, 840, beat.over)
+        self._bubbles = {n: _draw.bubble(beat.who, beat.text, PASTEL, _draw.ROOM, beat.over)
                          for n, beat in enumerate(beats) if beat.kind == "line"}  # fmt: skip
 
     def _state(self, frame: int) -> tuple:
@@ -331,11 +332,12 @@ class Drama(Frames):
             if n in self._bubbles:
                 made = self._bubbles[n]
                 sway = 3 * math.sin(t * 1.7 + n)
-                _draw.put(picture, made, 80 + made.width / 2 + shake + sway, y + high / 2,
+                _draw.put(picture, made, _COLUMN + made.width / 2 + shake + sway, y + high / 2,
                           bubbles.pop(int(age * FPS)))  # fmt: skip
             elif self.beats[n].kind == "flip":
                 flying = _flip_picture(min(1.0, age / 0.9), PASTEL.text, PASTEL.accent)
-                _draw.put(picture, flying, MIDDLE + shake, y + high / 2)
+                # its canvas is wider than the room: the thrower left, the table's flight right
+                _draw.put(picture, flying, MIDDLE - 45 + shake, y + high / 2)
             else:
                 _draw.put(picture, _face_picture(age, PASTEL.text), MIDDLE, y + high / 2)
             y += high + 36

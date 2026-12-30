@@ -123,7 +123,7 @@ class NoAnswer(Frames):
         self.runs_at, self.answered = at
         self._ground = _draw.ground(NIGHT, 3)
         self._hook = _draw.title(hook, 100, NIGHT.text)
-        self._line, self._answer = (_low(_draw.bubble(x.who, x.text, NIGHT, 800, x.over))
+        self._line, self._answer = (_low(_draw.bubble(x.who, x.text, NIGHT, _draw.ROOM, x.over))
                                     for x in (line, answer))  # fmt: skip
 
     def _state(self, frame: int) -> tuple:

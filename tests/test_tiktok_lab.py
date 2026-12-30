@@ -323,10 +323,8 @@ def test_the_footer_has_the_words_and_never_a_logo(rig, tmp_path):
     assert (255, 176, 0) not in {colour for _, colour in row.getcolors(99999)}
     plain = _make.Footed(Plain(), voiced=False, credit=False)
     assert plain.words == "" and plain.image(0).tobytes() == Plain().image(0).tobytes()
-    card = _make.Footed(Plain(), voiced=True, lead=_make.LEAD)
-    left, _, right, _ = card.box(0)
-    assert abs((left + right) / 2 - clip.WIDTH / 2) <= 1, "under the logo on the opening card"
-    assert card.box(_make.LEAD) == footed.box() == card.box(), "then where it always was"
+    left, _, right, _ = footed.box()
+    assert abs((left + right) / 2 - clip.WIDTH / 2) <= 1, "in the middle of the picture"
 
 
 def test_the_logo_is_the_users_own_file_and_its_switch_is_yappeds(rig):
@@ -442,6 +440,31 @@ def test_no_idea_lets_a_name_or_a_forbidden_line_into_a_video(idea, rig, tmp_pat
     for name in tiktok_rig.NAMES:
         assert name.lower() not in (draft.caption + draft.folder).lower()
     assert make(idea, _night.Night("2001-01-01"), tmp_path) is None, "an empty evening"
+
+
+@pytest.mark.parametrize("idea", tiktok_lab.ideas.__wrapped__(), ids=lambda idea: idea.id)
+def test_every_idea_draws_its_hook_in_the_middle_of_the_picture(idea, rig):
+    """Marv, 2026-12-30: "the headlines are still off the center. they should be centered
+    like the logo". The hook as the idea draws it, against the same frame without it."""
+    from yaptracker.tiktok_lab import _draw
+
+    assert _draw.MIDDLE == clip.WIDTH // 2 and SAFE[2] >= _draw.MIDDLE + _draw.ROOM // 2
+    night = tiktok_rig.evening(rig, 5)
+    tiktok_rig.seed(idea, night)
+    plan = idea.plan(night, 0)
+    frames = plan.film(_make.takes(plan, "none", None)).frames
+    first = frames.image(0).convert("RGB")
+    real_title = _draw.title
+    try:
+        _draw.title = lambda text, size, colour, room=_draw.ROOM: Image.new("RGBA", (1, 1))
+        bare = idea.plan(night, 0)
+        without = bare.film(_make.takes(bare, "none", None)).frames.image(0).convert("RGB")
+    finally:
+        _draw.title = real_title
+    drawn = ImageChops.difference(first, without).getbbox()
+    assert drawn is not None, "the hook is on the first frame"
+    assert abs((drawn[0] + drawn[2]) / 2 - clip.WIDTH / 2) <= 16, (idea.id, drawn)
+    assert drawn[2] <= SAFE[2], "and it leaves TikTok's buttons alone"
 
 
 @pytest.mark.parametrize("idea", tiktok_lab.ideas.__wrapped__(), ids=lambda idea: idea.id)

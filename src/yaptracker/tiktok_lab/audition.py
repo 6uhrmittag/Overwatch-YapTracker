@@ -105,13 +105,13 @@ def _paper(rows: Sequence[tuple[str, int, str]], wide: int, colour: str = _PAPER
 
 def _desk() -> Image.Image:
     """The judge's desk: a top, a front and a bell."""
-    out = Image.new("RGBA", (820, 300))
+    out = Image.new("RGBA", (_draw.EDGE, 300))  # as wide as the safe zone has room for
     draw = ImageDraw.Draw(out)
-    draw.rounded_rectangle((40, 110, 779, 299), 18, fill="#6b442d")
-    draw.rounded_rectangle((0, 80, 819, 136), 18, fill=_WOOD)
-    draw.pieslice((610, 24, 730, 144), 180, 360, fill="#ffc24b")
-    draw.rounded_rectangle((598, 76, 742, 90), 6, fill="#d99a2b")
-    draw.ellipse((660, 6, 680, 26), fill="#ffc24b")
+    draw.rounded_rectangle((40, 110, 759, 299), 18, fill="#6b442d")
+    draw.rounded_rectangle((0, 80, 799, 136), 18, fill=_WOOD)
+    draw.pieslice((590, 24, 710, 144), 180, 360, fill="#ffc24b")
+    draw.rounded_rectangle((578, 76, 722, 90), 6, fill="#d99a2b")
+    draw.ellipse((640, 6, 660, 26), fill="#ffc24b")
     return out
 
 
@@ -151,10 +151,10 @@ class Audition(Frames):
         self.frames, self.tries, self._loud = round(seconds * FPS), list(tries), loud
         self._colours = [colour for _, colour in four]
         self._stage = _stage()
-        self._hook = _draw.title(HOOK, 118, "#ffffff", 800)
+        self._hook = _draw.title(HOOK, 112, "#ffffff")
         self._script = _paper(((f"{line.label}:", 60, "#a06a3f"), (line.text, 104, _INK)), 700)
         self._desk = _desk()
-        self._lines = [_draw.title(line.text, 128, colour, 780) for _, colour in four]
+        self._lines = [_draw.title(line.text, 128, colour, 740) for _, colour in four]
         self._names = [_draw.title(voice.name, 58, colour) for voice, colour in four]
         self._next = _paper(((NEXT, 150, _INK),), 480)
         self._call = _paper(((CALL, 128, "#ffffff"),), 720, "#d9483b")
@@ -186,7 +186,7 @@ class Audition(Frames):
         _draw.put(picture, self._script, MIDDLE, 222 + self._script.height / 4, 0.5, 0.92)
         on = _draw.ease((t - turn.start) / _WALK)
         off = _draw.ease((t - turn.leaves) / (turn.ends - turn.leaves)) if t > turn.leaves else 0.0
-        x = MIDDLE - 260 * (1 - on) + 260 * off
+        x = MIDDLE - 220 * (1 - on) + 220 * off
         shown = min(1.0, (t - turn.start) * 6 + 0.1) * (1 - off)
         carded = t >= turn.carded
         speaking = turn.speaks is not None and turn.speaks <= t < turn.carded
