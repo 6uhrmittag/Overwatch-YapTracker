@@ -4,6 +4,11 @@ What changed in YapTracker, newest first, in plain words. Every merge is a pre-r
 
 ## v1.4: on the way to v1.4.0
 
+### 2026-12-30 · Yap clips: the voices of Read chat aloud, online ones too (#1135)
+- Yap clip, Voice: the voices are now the ones you set in Settings, Read chat aloud. Everybody sounds as they do there, and a voice picked on a profile wins.
+- With Voices set to Online, the online voices read the clip. Only each line's text goes to OpenRouter, as the clip shows it. Then it works without the download and while Overwatch runs.
+- A line the online voice doesn't answer is read by this PC's voice.
+
 ### 2026-12-30 · Yap clips: a voice reads the lines (#1133)
 - Yap clip: a new **Voice** switch. This PC's AI voices read each line as it pops in, one voice a person, and the video gets sound.
 - A clip with a voice says "AI voice" in its footer, and the done screen reminds you of TikTok's AI label.
