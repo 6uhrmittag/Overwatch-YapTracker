@@ -28,13 +28,8 @@ from yaptracker.tiktok_lab._voice import Stopped
 log = logging.getLogger(__name__)
 __all__ = ["VideoUnavailable"]
 
-<<<<<<< HEAD
-KEEP = 10
-AI_VOICE, AI_VIDEO, AI_BOTH = "AI voice", "AI video", "AI video and voice"
-=======
 KEEP = 30  # Marv, 2026-12-30: "keep at least 30 previews" (10 until then); about 5 MB each
-AI_VOICE = "AI voice"
->>>>>>> origin/main
+AI_VOICE, AI_VIDEO, AI_BOTH = "AI voice", "AI video", "AI video and voice"
 CREDIT = "made with YapTracker"
 TAGS = "#overwatch #overwatch2 #gaming #yaptracker"
 _FOOT_Y, _FOOT_PX = SAFE[3] - 48, 30
