@@ -29,7 +29,7 @@ log = logging.getLogger(__name__)
 __all__ = ["VideoUnavailable"]
 
 KEEP = 30  # Marv, 2026-12-30: "keep at least 30 previews" (10 until then); about 5 MB each
-AI_VOICE = "AI voice"
+AI_VOICE, AI_VIDEO, AI_BOTH = "AI voice", "AI video", "AI video and voice"
 CREDIT = "made with YapTracker"
 TAGS = "#overwatch #overwatch2 #gaming #yaptracker"
 _FOOT_Y, _FOOT_PX = SAFE[3] - 48, 30
@@ -53,6 +53,7 @@ class Draft:
     seconds: float
     made_at: float
     names: str = "hidden"  # who stands over its lines (#1110): "hidden" | "names" | "heroes"
+    acted: bool = False  # an AI clip plays in it (#1116): the AI label, as for a voice
 
     @property
     def video(self) -> Path:
@@ -151,15 +152,18 @@ def opening_sound(track: bytes, music: bool) -> bytes:
 
 class Footed(Frames):
     """Any idea's pictures with the lab's footer on them: "AI voice" whenever a voice sounds
-    (the voice model's license asks for generated content to be marked), also when the
-    YapTracker line is off. The user's logo is not here: it has the opening card (a small one
-    beside the words was never in the middle and too small to read, Marv 2026-12-30)."""
+    (the voice model's license asks for generated content to be marked), "AI video" when an AI
+    clip plays (`acted`), also when the YapTracker line is off. The user's logo is not here: it
+    has the opening card (a small one beside the words was never in the middle and too small to
+    read, Marv 2026-12-30)."""
 
     def __init__(self, inner: Frames, voiced: bool, credit: bool = True,
-                 stop: Callable[[], bool] | None = None) -> None:  # fmt: skip
+                 stop: Callable[[], bool] | None = None, acted: bool = False) -> None:  # fmt: skip
         self._inner, self.frames, self._stop = inner, inner.frames, stop
-        self.words = " \u00b7 ".join(part for part, on in ((AI_VOICE, voiced), (CREDIT, credit))
-                                      if on)  # fmt: skip
+        made_by_ai = AI_VOICE if voiced else ""
+        if acted:
+            made_by_ai = AI_BOTH if voiced else AI_VIDEO
+        self.words = " \u00b7 ".join(filter(None, (made_by_ai, CREDIT if credit else "")))
 
     def _state(self, frame: int) -> tuple:
         return self._inner._state(frame)
@@ -270,17 +274,17 @@ def make(idea: Idea, night: Night, pick: int = 0, sound: str = "all", root: Path
     logos = own_logos() if logos is None else logos
     opened = any(logos)
     inner = Opened(film.frames, plan.hook, logos) if opened else film.frames
-    frames = Footed(inner, voiced, credit, stop)
+    frames = Footed(inner, voiced, credit, stop, acted=bool(film.ai_credit))
     track = None
     if sound != "none" and film.mix is not None:
         track = film.mix.pcm(("voice",) if sound == "voice" else None)
         track = opening_sound(track, sound == "all") if opened else track
     now = time.time() if now is None else now
     folder = _folder(root or drafts_dir(), idea.id, now)
-    caption = f"{plan.caption}\n\n{TAGS}\n"
+    caption = "\n\n".join(filter(None, (plan.caption, TAGS, film.ai_credit))) + "\n"
     draft = Draft(str(folder), idea.id, night.day, pick, caption, plan.mood, voiced,
                   track is not None, round(frames.seconds, 1), now,
-                  night.names if idea.labels else "hidden")  # fmt: skip
+                  night.names if idea.labels else "hidden", bool(film.ai_credit))  # fmt: skip
     try:
         write_mp4(draft.video, frames.bgrx(), WIDTH, HEIGHT, opener=opener, count=frames.frames,
                   sound=track)  # fmt: skip

@@ -22,7 +22,8 @@ Rules (docs/ui.md → TikTok Lab):
   deleted lines, Nope players, lines about the result or how somebody played).
 - What a voice says is always made from what the picture shows (`Say.shown`), never a text of
   its own.
-- The lab draws the footer ("AI voice" whenever a voice sounds), makes the voices in a process
+- The lab draws the footer ("AI voice" whenever a voice sounds, "AI video" when an AI clip
+  plays, "AI video and voice" for both), makes the voices in a process
   of its own, never while Overwatch runs, and an idea that raises is switched off.
 - No network but `night.ai` (the Silly Lab's door), no database writes, own state only through
   `_state`.
@@ -103,6 +104,7 @@ class Take:
 class Film:
     frames: "Frames"
     mix: "Mix | None" = None  # voices as "voice", the rest as "music" and "effect"
+    ai_credit: str = ""  # set when an AI clip plays in it: says so as the caption's last line
 
 
 @dataclass(frozen=True)

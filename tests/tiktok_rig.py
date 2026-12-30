@@ -1,7 +1,10 @@
 """What the TikTok Lab's tests share (#1064): a made-up evening with everything in it that may
 never reach a video, a fake voice and a fake encoder. All names and lines are invented."""
 
+import json
+
 import numpy as np
+from PIL import Image
 
 from silly_rig import DUO, ME
 from test_mp4 import fake_mp4
@@ -121,3 +124,36 @@ def seed(idea, night) -> None:
 
 
 SEEDS: dict = {"slug": (slug_pages,)}
+
+
+# --- the slug's clips (#1116): coloured boxes made for the test, never a real one ----------
+
+GROUND, BOX = (36, 26, 58), (169, 196, 127)
+MOVES = (0, 0, 0, 200, 400, 600, 300, 0, 0)  # where the box stands: still for 3, and for the last 2
+
+
+def picture(x: int, tick: int, size=(720, 1280), box=BOX) -> Image.Image:
+    made = Image.new("RGB", size, GROUND)
+    made.paste(box, (x, 600, x + 100, 700))
+    # a small mark that is elsewhere every time: WebP joins frames that are the same
+    made.paste((255, 255, 255), (8 * tick, 0, 8 * tick + 4, 4))
+    return made
+
+
+def webp(path, moves=MOVES, size=(720, 1280), box=BOX):
+    first, *rest = [picture(x, n, size, box) for n, x in enumerate(moves)]
+    first.save(path, "WEBP", save_all=True, append_images=rest, duration=42, lossless=False,
+               quality=30, method=0)  # fmt: skip
+    with Image.open(path) as made:
+        assert getattr(made, "n_frames", 1) == len(moves), "the test's own clip lost frames"
+    return path
+
+
+def entry(file="good.webp", **other) -> dict:
+    return {"file": file, "mood": "hungry", "words": ["cake"], "at": 1.5, "top": 990,
+            "over_paper": False} | other  # fmt: skip
+
+
+def listed(root, *entries, **other) -> None:
+    whole = {"size": [720, 1280], "fps": 24, "clips": list(entries)} | other
+    (root / "clips.json").write_text(json.dumps(whole), encoding="utf-8")
