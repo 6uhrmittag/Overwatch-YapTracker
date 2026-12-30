@@ -177,7 +177,7 @@ def main() -> None:
         film = plan.film(_make.takes(plan, args.sound, speak))
         logos = _make.own_logos()
         inner = _make.Opened(film.frames, plan.hook, logos) if any(logos) else film.frames
-        frames = _make.Footed(inner, voiced=True, logos=logos)
+        frames = _make.Footed(inner, voiced=True, lead=_make.LEAD if any(logos) else 0)
         args.stills.mkdir(parents=True, exist_ok=True)
         spots = (0, frames.frames // 3, frames.frames * 2 // 3, frames.frames - 1)
         for n, frame in enumerate(spots, 1):
