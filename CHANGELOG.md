@@ -4,6 +4,12 @@ What changed in YapTracker, newest first, in plain words. Every merge is a pre-r
 
 ## v1.4: on the way to v1.4.0
 
+### 2026-12-30 · A flaky speed test of Live (#1093)
+- Behind the scenes: a speed test judges the middle of five renders, not the slowest.
+
+### 2026-12-30 · A flaky translation test (#1047)
+- Behind the scenes: a test waits for the translated row for 5 s, not 0.3 s.
+
 ### 2026-12-30 · Settings counts yaps as Sessions does (#967)
 - Fixed: the total under Settings → Your data counts typed lines only, like Sessions. Callouts and game rows are no yaps.
 
