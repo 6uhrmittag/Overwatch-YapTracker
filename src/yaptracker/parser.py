@@ -42,6 +42,9 @@ _TYPED_MISREAD = re.compile(
 # letter in ("[]: she looks like a cartoon"). Still a message of its own, by somebody.
 # Also when OCR lost the colon ("[] hi there"), as for "[Name] text".
 _TYPED_UNREAD = re.compile(r"^\[\s*\](?:" + _COLON + r"|\s+)(?P<text>.*)$")
+# The match clock read as a typed line (#1108): "[02:47" is a line by "02" saying "47". No
+# name is only digits (a BattleTag starts with a letter), so digits saying digits is no chat.
+_DIGITS = re.compile(r"\d{1,3}")
 UNREADABLE = "?"  # the speaker of such a line: shown as it is, never linked to a player
 _COMMS = re.compile(
     r"^(?P<name>[^\s\[\]()]+)\s*\((?P<hero>[^)]+)\)"
@@ -256,6 +259,8 @@ def _classify(text: str, confidence: float, box: Region) -> ChatLine:
     typed = _TYPED.match(text) or _TYPED_NO_BRACKET.match(text) or _TYPED_MISREAD.match(text)
     if m := typed:
         said = _STRAY_COLON.sub("", m["text"].strip())
+        if _DIGITS.fullmatch(m["name"]) and _DIGITS.fullmatch(said):
+            return replace(line, kind="cut")  # the game's clock or a score, behind the chat
         return replace(line, kind="message", speaker=m["name"], text=said)
     if m := _TYPED_UNREAD.match(text):
         if not re.search(r"[:：;]", text[: m.start("text")]) and _SYSTEM_PHRASE.match(m["text"]):

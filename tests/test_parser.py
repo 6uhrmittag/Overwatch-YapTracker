@@ -316,3 +316,24 @@ def test_a_wrap_row_with_brackets_in_it_stays_a_wrap():
     """Before, "lol (jk): sure" started a callout by "lol" and the line above lost its end."""
     (line,) = parse([_line("[A]: this is long", 10), _line("lol (jk): sure", 39)])
     assert (line.speaker, line.text) == ("A", "this is long lol (jk): sure")
+
+
+@pytest.mark.parametrize("row", ["[02:47", "[1:08", "[01]: 08", "[16;225", "I165l: 225"])
+def test_the_match_clock_is_never_a_chat_line(row):
+    """#1108: the clock behind the chat was stored as a line by "02" saying "47"."""
+    (line,) = parse([OcrLine(row, 0.9, Region(60, 100, 90, 24))])
+    assert line.kind == "cut"
+
+
+@pytest.mark.parametrize(
+    ("row", "speaker", "text"),
+    [
+        ("[Noodle]: 47", "Noodle", "47"),  # a number somebody typed
+        ("[Biscuit77]: 2", "Biscuit77", "2"),
+        ("[12]: gg", "12", "gg"),  # a name misread as digits still speaks
+        ("[07]: 12:30 at mine", "07", "12:30 at mine"),
+    ],
+)
+def test_a_typed_number_is_still_a_chat_line(row, speaker, text):
+    (line,) = parse([OcrLine(row, 0.9, Region(60, 100, 300, 24))])
+    assert (line.kind, line.speaker, line.text) == ("message", speaker, text)
