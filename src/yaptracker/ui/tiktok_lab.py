@@ -43,9 +43,10 @@ LOGO = (
     "footer. The same switch as in YAPPED."
 )
 NAMES = (
-    "Who stands over a line: nobody, the name from chat, or their hero. The slug keeps her "
-    "own nicknames. Never a Nope player or a flagged line."
+    "Who stands over a line: nobody, the name from chat, or their hero. Hidden again at "
+    "every start. Never a Nope player or a flagged line."
 )
+WITH = {"names": "With player names", "heroes": "With hero names"}
 EMPTY = "Nothing here yet. Preview makes a draft from the evening you picked."
 MORE_DAYS = 7  # evenings to pick besides tonight
 _served = [False]
@@ -131,7 +132,7 @@ def _look(names_row: ui.element, logo_row: ui.element, state: dict, seg: Callabl
     folder (#1109; the one YAPPED has)."""
 
     def pick_names(choice: str) -> None:
-        _state.save_choice("names", choice)
+        _state.pick_names(choice)
         redraw()
 
     def pick_logo(on: bool) -> None:
@@ -250,7 +251,7 @@ def _card(idea: Idea, draft: _make.Draft | None, state: dict) -> None:
         picks = state["picks"]
         key = (idea.id, state["day"])
         picks[key] = picks.get(key, draft.pick if draft else 0) + step if draft else 0
-        note.set_text(worker.ask(idea.id, state["day"], picks[key], _state.sound()))
+        note.set_text(worker.ask(idea.id, state["day"], picks[key], _state.sound(), _state.names()))
 
     with ui.element("section").classes("yt-card yt-tiktok-card").mark(f"tiktok-idea-{idea.id}"):
         with ui.element("div").classes("yt-card-head"):
@@ -258,6 +259,10 @@ def _card(idea: Idea, draft: _make.Draft | None, state: dict) -> None:
         with ui.element("div").classes("yt-card-body"):
             if draft is not None:
                 _player(draft)
+                if draft.names in WITH:  # what it shows, whatever the choice is by now
+                    ui.label(f"{WITH[draft.names]}.").classes("yt-meta").mark(
+                        f"tiktok-with-{idea.id}"
+                    )
             said = worker.notes.get((idea.id, state["day"]), "") or ("" if draft else EMPTY)
             note = ui.label(said).classes("yt-hint").mark(f"tiktok-note-{idea.id}")
             state["notes"][idea.id] = note
@@ -302,6 +307,7 @@ def _shelf(made: list[_make.Draft], state: dict) -> None:
                     ui.label(
                         f"{titles.get(draft.idea, draft.idea)} \u00b7 "
                         f"{days.title(draft.day, '%a, %b %d')} \u00b7 {round(draft.seconds)} s"
+                        + (f" \u00b7 {WITH[draft.names].lower()}" if draft.names in WITH else "")
                     ).classes("yt-meta")
                     ui.element("div").classes("yt-grow")
                     button("Play", lambda d=draft: _play(d, state), "quiet")

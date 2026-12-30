@@ -41,6 +41,7 @@ class Job:
     day: str
     pick: int
     sound: str
+    names: str = "hidden"  # as picked at the click, whenever the video is made (#1110)
 
 
 def _helper(work: Callable, job: "Job") -> None:
@@ -66,9 +67,9 @@ class Worker:
         self.unseen = 0  # drafts made since the tab was last open
         self.done = 0  # up with every finished job: an open tab draws again
 
-    def ask(self, idea: str, day: str, pick: int, sound: str) -> str:
+    def ask(self, idea: str, day: str, pick: int, sound: str, names: str = "hidden") -> str:
         """Queue one video; what to tell the user right now."""
-        job, key = Job(idea, day, pick, sound), (idea, day)
+        job, key = Job(idea, day, pick, sound, names), (idea, day)
         with self._lock:
             if job not in self._now and job not in self._queue:
                 self._queue = [j for j in self._queue if (j.idea, j.day) != key] + [job]
@@ -186,7 +187,8 @@ class Worker:
         try:
             if self._runs():  # it started between the worker's look and this helper's start
                 raise _make.Stopped("Overwatch runs")
-            draft = self._make(idea, Night(job.day), job.pick, job.sound, stop=self._runs)
+            night = Night(job.day, names=job.names)
+            draft = self._make(idea, night, job.pick, job.sound, stop=self._runs)
         except _make.Stopped:  # Overwatch started: again when it is closed
             with self._lock:
                 if not any((queued.idea, queued.day) == key for queued in self._queue):
@@ -212,7 +214,8 @@ class Worker:
     def evening_draft(self) -> _make.Draft | None:
         """One draft with the idea that has the best material tonight; last time's idea only
         when no other has any."""
-        night = Night(self._day or today(self._clock()))  # the evening played, not "now"
+        # The evening played, not "now". A draft made by itself never has a name in it.
+        night = Night(self._day or today(self._clock()), names="hidden")
         if not night.matches:
             return None
         last, scored = _state.last_idea(), []

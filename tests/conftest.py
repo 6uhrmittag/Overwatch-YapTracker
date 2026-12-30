@@ -12,6 +12,14 @@ def _isolated_data_dir(monkeypatch, tmp_path):
 
 
 @pytest.fixture(autouse=True)
+def _tiktok_names_hidden(monkeypatch):
+    """Every test starts like the app does: no names in the TikTok Lab's videos (#1110)."""
+    from yaptracker.tiktok_lab import _state
+
+    monkeypatch.setattr(_state, "_names", ["hidden"])
+
+
+@pytest.fixture(autouse=True)
 def _no_openrouter_model_list(monkeypatch):
     """No test asks OpenRouter for its model list (#584): it's offline here."""
     from yaptracker import ai_models

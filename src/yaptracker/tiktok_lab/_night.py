@@ -17,7 +17,7 @@ from types import SimpleNamespace
 
 from yaptracker import config, days, game_lists, hero_switches, paths, yapped, yapped_ai
 from yaptracker.auto_translate import outgoing
-from yaptracker.identity import Identity
+from yaptracker.identity import MATCH, Identity, clean
 from yaptracker.silly import _files, slug
 from yaptracker.silly._ai import OwnLine, lab_ai
 from yaptracker.voice import words
@@ -65,11 +65,25 @@ NAMES = {"hidden": "Hidden", "names": "Player names", "heroes": "Hero names"}
 
 
 def saved_names() -> str:
-    """The Names choice of the TikTok tab (#1110); hidden until the user picks another."""
+    """The Names choice of the TikTok tab (#1110): hidden at every start of the app, like
+    Hide names of the clips (#789: a video goes to a public place)."""
     from yaptracker.tiktok_lab import _state  # it imports the ideas, which import us
 
-    picked = _state.choice("names", "hidden")
-    return picked if picked in NAMES else "hidden"
+    return _state.names()
+
+
+def _like_any(raw: str, names: list[str]) -> bool:
+    """`raw` reads like one of these names, as speakers are matched (#23)."""
+    from yaptracker.players import similarity
+
+    read = clean(words.no_account(raw.strip()))
+    return bool(read) and any(similarity(read, name) >= MATCH for name in names)
+
+
+def _fits(label: str) -> bool:
+    """A label a video can carry: letters the fonts draw (no empty boxes over a line), at
+    most 24 of them, and no word the lab leaves out of every line."""
+    return len(label) <= 24 and all(ord(c) < 0x180 for c in label) and slug.calm(label)
 
 
 def _nearest(known: list[tuple[float, str]] | None, ts: float) -> str:
@@ -95,7 +109,8 @@ class Night:
     def __init__(self, day: str, db: Path | None = None, identity: Identity | None = None,
                  names: str | None = None) -> None:  # fmt: skip
         self.day = day
-        self.names = names if names in NAMES else saved_names()
+        # None: the tab's choice. Anything it doesn't know means no names.
+        self.names = saved_names() if names is None else names if names in NAMES else "hidden"
         self._db = db or paths.db_file()
         self._identity = identity or config.identity()
         self.ai = lab_ai  # .ask("tiktok.<idea>:<what>", TASK, facts, night.sendable(lines))
@@ -193,6 +208,7 @@ class Night:
         speakers: dict[str, int] = {}
         found = []
         heroes = self._heroes(ids) if self.names == "heroes" else {}
+        nope = self._nope_names() if self.names != "hidden" else []
         for ts, channel, raw, text, role, match, hero, verdict in rows:
             now = self._identity.role(raw)
             plain = outgoing(text or "").strip()
@@ -214,6 +230,10 @@ class Night:
                 label = words.no_account((raw or "").strip()) or who
             elif self.names == "heroes":
                 label = _nearest(heroes.get((match, (raw or "").strip().casefold())), ts) or who
+            if label != who and _like_any(raw or "", nope):
+                continue  # a Nope player's line the app filed under another reading of the name
+            if label != who and not _fits(label):
+                label = who
             found.append(Line(who, plain, ts, match, speaker, channel or "", bool(hero), label))
         return found
 
@@ -221,7 +241,7 @@ class Night:
         """(match, speaker) -> [(when, hero)]: what the app knows of who played whom, from
         comms wheel lines and the game's "switched to" rows, in the game's own spelling."""
         rows = self.read(
-            "SELECT match_id, ts, speaker_raw, hero, text FROM chat_messages WHERE "
+            "SELECT match_id, ts, speaker_raw, hero, text FROM live_messages WHERE "
             f"match_id IN ({','.join('?' * len(ids))}) AND "
             "(hero IS NOT NULL OR text LIKE '%switched to%') ORDER BY ts", tuple(ids))  # fmt: skip
         known: dict[tuple[int, str], list[tuple[float, str]]] = {}
@@ -230,8 +250,20 @@ class Night:
             name, played = (raw, game_lists.hero(hero)) if hero else (
                 (switch.name, switch.to) if switch else (None, None))  # fmt: skip
             if name and played:
-                known.setdefault((match, name.strip().casefold()), []).append((ts, played))
+                seen = known.setdefault((match, name.strip().casefold()), [])
+                if switch and not seen:  # the row says who they were on until now
+                    seen.append((float("-inf"), switch.was))
+                seen.append((ts, played))
         return known
+
+    def _nope_names(self) -> list[str]:
+        """Every name and other spelling of the players with a Nope sticker. Not readable:
+        the error goes up and `lines` is empty."""
+        rows = self.read(
+            "SELECT p.display_name FROM players p WHERE p.verdict = 'avoid' UNION "
+            "SELECT a.alias FROM player_aliases a JOIN players p ON p.id = a.player_id "
+            "WHERE p.verdict = 'avoid'")  # fmt: skip
+        return [clean(name) for (name,) in rows if name and clean(name)]
 
     @property
     def labels(self) -> set[str]:

@@ -384,9 +384,11 @@ of view, like OBS or the Snipping Tool.
   player names for the hero character names") the TikTok tab has a choice **Names**: Hidden
   (the default), Player names (as they stand in chat, without a BattleTag's number) or Hero
   names (the hero somebody was on, where the app knows it). A name then stands only over a
-  line in the picture (`Line.label`, `Night.labels`): never in the caption, the folder or
-  file name, never in what goes to an AI, and never a Nope player, a flagged or a deleted
-  line. Since #1109 a video can open on the user's **own logo** from `data\video-art`, as
+  line in the picture (`Line.label`, `Night.labels`): never in the hook, the caption, the
+  folder or file name or in what a voice says, never in what goes to an AI, and never a Nope
+  player (also not under a misread of their name), a flagged or a deleted line. The choice
+  is never saved (Hidden at every start, like Hide names of the clips, #789), and a draft
+  the app makes by itself after the evening never has a name in it. Since #1109 a video can open on the user's **own logo** from `data\video-art`, as
   YAPPED's does (#852): the app still never bundles or downloads one. Each idea's hint says
   what is sent, and each has a house version without a key. Videos use only the PC's voice:
   no online voice (#1032) in a video until those providers' terms for publishing are checked.
