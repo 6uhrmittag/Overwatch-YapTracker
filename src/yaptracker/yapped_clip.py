@@ -51,11 +51,16 @@ MOODS = {
     "red": ("#ff5c66", "#ff9c2a"), "indigo": ("#6f7bff", "#b98cff"),
     "grey": ("#7d8699", "#343c4d"),
 }  # fmt: skip
-_CX = (SAFE[0] + SAFE[2]) // 2  # the safe zone's middle: left of the picture's, TikTok's buttons
-_W = 780  # a text block; with the pop's overshoot still inside the zone
+# Everything is centred on the middle of the picture (Marv, 2026-12-30: on the safe zone's
+# middle, 40 px to the left, the logo and the headlines look pushed aside). The zone leaves
+# room for TikTok's buttons on the right, so what is centred may be `_ROOM` wide at most.
+_CX = WIDTH // 2
+_ROOM = 2 * (SAFE[2] - _CX)
+_W = 740  # a text block; with the pop's overshoot still inside the zone
 _MIDDLE = 850  # where a slide's stack is centred
 _GAP = 34
-_BARS = (SAFE[0] + 20, SAFE[1] + 8, SAFE[2] - 20, SAFE[1] + 16)  # one bar a slide, like a story
+# one bar a slide, like a story; as far left of the middle as right of it
+_BARS = (2 * _CX - (SAFE[2] - 20), SAFE[1] + 8, SAFE[2] - 20, SAFE[1] + 16)
 _FOOT_Y = SAFE[3] - 50
 _MARK_TOP = _BARS[3] + 12  # the user's big logo: under the story bars
 _SMALL_HIGH, _SMALL_WIDE = 60, 150  # the box the small one, in the footer, is fitted into
@@ -408,7 +413,7 @@ class YappedClip(Frames):
         if scene.picture is not None:  # as wide as the zone, or as the room under the logo
             mark = self._mark(scene)
             room = SAFE[1] if mark is None else mark[1][3] + _UNDER
-            wide = min(SAFE[2] - SAFE[0],
+            wide = min(_ROOM,
                        (SAFE[3] - room) * scene.picture.width // scene.picture.height)  # fmt: skip
             fitted = scene.picture.convert("RGBA").resize(
                 (wide, round(scene.picture.height * wide / scene.picture.width)),

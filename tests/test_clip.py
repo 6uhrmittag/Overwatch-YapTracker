@@ -427,7 +427,7 @@ def test_the_logo_is_sized_by_its_box_not_its_height(size):
         assert wide <= 440 and high <= 230 and (wide == 440 or high == 230)
         assert wide >= 340 and (size == (30, 20) or wide >= 400)
         assert abs(wide / high - size[0] / size[1]) < 0.05  # only resized
-        assert top == SAFE[1] + 8 and abs((left + right) / 2 - (SAFE[0] + SAFE[2]) / 2) <= 1
+        assert top == SAFE[1] + 8 and abs((left + right) / 2 - WIDTH / 2) <= 1
         for frame in range(clip.frames):
             for box in clip.boxes(frame):
                 assert SAFE[0] <= box[0] and SAFE[1] <= box[1]

@@ -27,6 +27,7 @@ from yaptracker.clip import (
     _UNIT_W,
     FPS,
     SAFE,
+    ZONE,
     Frames,
     _blobs,
     below_logo,
@@ -43,7 +44,7 @@ FRAMES = round(SECONDS * FPS)
 MOST = 3  # chat lines in a hook
 YAPPED_NIGHT = Style(background=NIGHT, text=TEXT, accent=ACCENT)  # YAPPED's hook: its colours
 _SIZE = 92  # the text, Barlow Condensed
-_INNER = (SAFE[0] + 30, SAFE[2] - 30)  # left and right edge of the text
+_INNER = (ZONE[0] + 30, ZONE[2] - 30)  # left and right edge of the text
 _TOP = SAFE[1] + 70
 _GAP = 24  # between two lines, as in a clip
 _MARGIN = 32  # the least room over and under the lines: a pop's peak fits in it, a punch's too
@@ -114,7 +115,7 @@ class Hooked(Frames):
             self._tight = False
             if number is not None:
                 wide = max(self._numbered(frame).width for frame in range(_COUNT))
-                left, high = (SAFE[0] + SAFE[2] - wide) // 2, self._numbered(_COUNT).height
+                left, high = (ZONE[0] + ZONE[2] - wide) // 2, self._numbered(_COUNT).height
                 self._counted = (left, bottom + 8, left + wide, bottom + 8 + high)
                 under = self._counted[3]
             self.lines, self._units = self._stacked(wanted, under)
