@@ -4,6 +4,11 @@ What changed in YapTracker, newest first, in plain words. Every merge is a pre-r
 
 ## v1.4: on the way to v1.4.0
 
+### 2026-12-30 · The slug acts (#1116)
+- Put short AI clips of the slug into data\video-art\slug, and she acts out her diary in "Slug diary, read aloud": up to three clips a video, each for the sentence it fits.
+- "She acts" under More switches it off. Without clips her video stays as it is.
+- A video with a clip says "AI video" at the bottom and in its caption, and the app reminds you of TikTok's AI label.
+
 ### 2026-12-30 · TikTok tab: Names makes the previews again (#1127)
 - TikTok tab: a click on Names makes the previews you see again, with that choice and the same lines. Before, it only counted for the next video.
 - The buttons of Sound and Names have room around their words.
