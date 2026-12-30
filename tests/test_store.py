@@ -36,6 +36,7 @@ def test_messages_are_stored_per_match_and_found_by_full_text_search(store):
     assert [m.text for m in store.search("noodlebonk")] == ["WAHOOOO"]  # speakers are searchable
     assert store.search('"; DROP TABLE chat_messages; --') == []  # just words, never syntax
     assert store.stats().messages == 2 and store.stats().matches == 1
+    assert store.stats().yaps == 1  # the callout is a line, not a yap (#967)
 
 
 def test_values_outside_the_data_model_are_refused(store):

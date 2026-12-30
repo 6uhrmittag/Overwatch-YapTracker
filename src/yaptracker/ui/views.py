@@ -996,7 +996,7 @@ def settings() -> None:  # noqa: C901 - a page builder: its handlers need the pa
                             stats, db = runtime.store.stats(), paths.db_file()
                         size = db.stat().st_size / 1_000_000 if db.exists() else 0.0
                         ui.label(
-                            f"{count(stats.messages, 'yap', 'yaps')}, "
+                            f"{count(stats.yaps, 'yap', 'yaps')}, "
                             f"{count(stats.matches, 'match', 'matches')}, "
                             f"{count(stats.players, 'yapper', 'yappers')}, {size:.1f} MB"
                         ).classes("yt-meta").mark("data-stats")

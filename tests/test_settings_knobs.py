@@ -133,3 +133,26 @@ async def test_back_up_now_button(user: User, monkeypatch, tmp_path):
         await user.should_see("Open data folder")
     finally:
         store.close()
+
+
+async def test_your_data_counts_yaps_as_sessions_does(user: User, monkeypatch, tmp_path):
+    """A callout and a game row are lines, not yaps (#967, the one rule: Message.is_yap)."""
+    config.save_setup_state("done")
+    store = Store.open(tmp_path / "yaptracker.db", tmp_path / "backups")
+    try:
+        match = store.start_match(store.start_session(1000.0), 1001.0, "heroselect")
+        store.add_message(ts=1002.0, channel="match", speaker_raw="Noodle", text="hello all",
+                          match_id=match)  # fmt: skip
+        store.add_message(ts=1003.0, channel="team", speaker_raw="Biscuit", text="gg",
+                          match_id=match)  # fmt: skip
+        store.add_message(ts=1004.0, channel="team", speaker_raw="Biscuit", hero="Ana",
+                          text="Group up!", match_id=match)  # fmt: skip
+        store.add_message(ts=1005.0, channel="system", speaker_raw=None, match_id=match,
+                          text="You have joined a group!")  # fmt: skip
+        monkeypatch.setattr(runtime, "store", store)
+        await user.open("/")
+        user.find(marker="nav-settings").click()
+        await user.should_see("2 yaps, 1 match, ")
+        assert store.stats().messages == 4  # every line is still there, and exported
+    finally:
+        store.close()

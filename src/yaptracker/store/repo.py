@@ -101,10 +101,11 @@ class Hit:
 
 @dataclass(frozen=True)
 class Stats:
-    messages: int
+    messages: int  # every stored line that is shown: callouts and the game's rows too
     sessions: int
     matches: int
     players: int
+    yaps: int  # the typed ones among them (Message.is_yap): what Sessions counts (#967)
 
 
 # How many yaps among the lines `c` (#765), as Message.is_yap; 0 for a match without lines.
@@ -1342,7 +1343,8 @@ class Store:
     def stats(self) -> Stats:
         (row,) = self._read(
             "SELECT (SELECT COUNT(*) FROM live_messages), (SELECT COUNT(*) FROM sessions), "
-            f"(SELECT COUNT(*) FROM matches m WHERE {_played('m')}), (SELECT COUNT(*) FROM players)"
+            f"(SELECT COUNT(*) FROM matches m WHERE {_played('m')}), "
+            f"(SELECT COUNT(*) FROM players), (SELECT {_YAPS} FROM live_messages c)"
         )
         return Stats(*row)
 
