@@ -56,9 +56,12 @@ def waits(night) -> list[tuple]:
 
 
 def length(seconds: int) -> str:
-    """ "80" -> "1 minute": whole minutes that really passed, never rounded up."""
-    count, word = (seconds // 60, "minute") if seconds >= 60 else (seconds, "second")
-    return f"{count} {word}{'s' * (count != 1)}"
+    """ "80" -> "over 1 minute": whole minutes that really passed, never rounded up, and
+    "over" when the timer will show more (1:20 under a hook saying "1 minute" looked wrong)."""
+    if seconds < 60:
+        return f"{seconds} second{'s' * (seconds != 1)}"
+    count = seconds // 60
+    return f"{'over ' * (seconds % 60 > 0)}{count} minute{'s' * (count != 1)}"
 
 
 def clock(seconds: float) -> str:

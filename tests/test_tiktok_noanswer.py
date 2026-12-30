@@ -36,7 +36,7 @@ def test_the_longest_wait_of_mine_comes_first_then_the_others_then_my_duos(rig):
     ])  # fmt: skip
     plans = [noanswer.plan(night, pick) for pick in range(4)]
     assert [say.shown for say in plans[0].says] == ["who owns the duck", "me"]
-    assert plans[0].hook == "I typed this in Overwatch. The answer took 4 minutes."
+    assert plans[0].hook == "I typed this in Overwatch. The answer took over 4 minutes."
     assert [say.shown for say in plans[1].says] == ["is this a duck", "yes"]
     assert plans[2].hook == "My duo typed this in Overwatch. The answer took 10 minutes."
     assert plans[3].hook == plans[0].hook, "round again"
@@ -70,7 +70,8 @@ def test_when_i_type_twice_the_wait_counts_from_the_second_line(rig):
 
 def test_times_are_never_more_than_really_passed():
     said = [noanswer.length(s) for s in (45, 59, 60, 119, 120, 299)]
-    assert said == ["45 seconds", "59 seconds", "1 minute", "1 minute", "2 minutes", "4 minutes"]
+    assert said == ["45 seconds", "59 seconds", "1 minute", "over 1 minute", "2 minutes",
+                    "over 4 minutes"]  # fmt: skip
     assert noanswer.clock(253.9) == "4:13"
 
 
