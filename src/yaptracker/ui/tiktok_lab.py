@@ -7,7 +7,7 @@ from collections.abc import Callable
 
 from nicegui import app, run, ui
 
-from yaptracker import days
+from yaptracker import config, days, video_art
 from yaptracker.silly import _ai
 from yaptracker.tiktok_lab import Idea, _make, _state, _voice, ideas
 from yaptracker.tiktok_lab._night import evenings, today
@@ -38,6 +38,10 @@ NO_VOICE = (
 )
 NO_KEY = "No OpenRouter key yet, so it uses its house version."
 AI_LABEL = "TikTok asks for its AI label when a voice sounds real. Switch it on when posting."
+LOGO = (
+    "Your own logo from the video-art folder: on a short opening card and small in the footer. "
+    "The same switch as in YAPPED."
+)
 EMPTY = "Nothing here yet. Preview makes a draft from the evening you picked."
 MORE_DAYS = 7  # evenings to pick besides tonight
 _served = [False]
@@ -138,6 +142,7 @@ def page() -> None:
             ui.label("Sound").classes("yt-meta")
             with ui.element("div").classes("yt-seg").mark("tiktok-sound") as sound_row:
                 pass
+        logo_row = ui.element("div").classes("yt-switches")
         cards = ui.element("div").classes("yt-tiktok-cards")
         shelf = ui.element("div")
         state["dialogs"] = ui.element("div")  # never cleared: an open dialog survives a redraw
@@ -163,11 +168,27 @@ def page() -> None:
         _state.save_sound(choice)
         draw()
 
+    def pick_logo(on: bool) -> None:
+        config.save_clip_choices({**config.clip_choices(), "logo": on})
+
+    def draw_logo() -> None:
+        """The Logo switch, only with a logo in the video-art folder (the one YAPPED has)."""
+        there = bool(video_art.logo() or video_art.logo_dark())
+        if state.get("logo") == there:
+            return
+        state["logo"] = there
+        logo_row.clear()
+        if there:
+            with logo_row:
+                switch("Logo", config.clip_choices().get("logo") is not False, pick_logo,
+                       hint=LOGO).mark("tiktok-logo")  # fmt: skip
+
     def draw() -> None:
         state["seen"] = (worker.done, _state.version())
         names = {tonight: "Tonight", **{day: days.title(day, "%a, %b %d") for day in older}}
         seg(day_row, names, state["day"], pick_day, "tiktok-day")
         seg(sound_row, _state.SOUNDS, _state.sound(), pick_sound, "tiktok-sound")
+        draw_logo()
         made = _make.drafts()
         active = _state.active()
         drawn: dict = state["drawn"]

@@ -130,6 +130,7 @@ def main() -> None:
     parser.add_argument("--voice", type=Path, help="the unpacked voice model's folder")
     parser.add_argument("--pick", type=int, default=0)
     parser.add_argument("--sound", default="all", choices=["all", "voice", "none"])
+    parser.add_argument("--logo", type=Path, help="a picture to stand in as the user's logo")
     args = parser.parse_args()
     if (args.video or args.voice) and game_runs():
         sys.exit("Overwatch runs: no video and no voice now. Four stills are fine.")
@@ -147,6 +148,10 @@ def main() -> None:
     from yaptracker.tiktok_lab._night import Night
 
     day = args.day or made_up(time.time())
+    if args.logo:
+        from yaptracker import video_art
+
+        (video_art.ensure() / "logo.png").write_bytes(args.logo.read_bytes())
     idea = next((i for i in tiktok_lab.ideas() if i.id == args.idea), None)
     if idea is None:
         sys.exit(f"no such idea: {args.idea} (there are: {[i.id for i in tiktok_lab.ideas()]})")
@@ -162,7 +167,9 @@ def main() -> None:
         if plan is None:
             sys.exit(idea.nothing)
         film = plan.film(_make.takes(plan, args.sound, speak))
-        frames = _make.Footed(film.frames, voiced=True)
+        logos = _make.own_logos()
+        inner = _make.Opened(film.frames, plan.hook, logos) if any(logos) else film.frames
+        frames = _make.Footed(inner, voiced=True, logos=logos)
         args.stills.mkdir(parents=True, exist_ok=True)
         spots = (0, frames.frames // 3, frames.frames * 2 // 3, frames.frames - 1)
         for n, frame in enumerate(spots, 1):
