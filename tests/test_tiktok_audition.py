@@ -113,3 +113,15 @@ def test_everything_stays_in_the_safe_zone_and_over_the_footer(rig, text):
 def test_the_hint_and_the_empty_evening_say_it_plainly():
     assert not audition.IDEA.ai and audition.IDEA.hint.endswith("Nothing is sent.")
     assert audition.IDEA.nothing.count(".") == 1 and "short line" in audition.IDEA.nothing
+
+
+def test_a_player_called_like_a_character_does_not_stop_the_audition(rig):
+    from yaptracker.silly import slug
+
+    called = [(character.name, "hello") for character in characters.CHARACTERS]
+    night = talk(rig, [(ME, "soup"), *called])  # somebody is called like each of them tonight
+    plan = audition.plan(night, 0)
+    assert plan is not None and len(plan.house) == 4 and set(plan.house) <= set(plan.shown)
+    assert not night.names_nobody_here(plan.house[0])  # read as chat it would be a name
+    rest = [text for text in _make._texts(plan) if text not in plan.house]
+    assert all(night.names_nobody_here(text) and slug.calm(text) for text in rest)
