@@ -12,8 +12,12 @@ from yaptracker.clip import HEIGHT, SAFE, WIDTH
 from yaptracker.snaps import PRESETS, SnapLine, Style, _font
 
 FPS = 30
-MIDDLE = (SAFE[0] + SAFE[2]) // 2  # of the safe zone, where everything is centred
-ROOM = SAFE[2] - SAFE[0]
+# Everything is centred on the middle of the picture (Marv, 2026-12-30, #1117: on the safe
+# zone's middle, 40 px to the left, a headline looks pushed aside). The safe zone leaves room
+# for TikTok's buttons on the right, so what is centred may be this wide at most.
+MIDDLE = WIDTH // 2
+EDGE = 2 * (SAFE[2] - MIDDLE)  # for what stands still (a sheet of paper, a desk)
+ROOM = EDGE - 40  # for what pops, shakes or sways: 20 px on each side for that
 NIGHT, PASTEL = PRESETS["night"][1], PRESETS["pastel"][1]
 BADGES = {"me": "ME", "my duo": "DUO", "somebody": "?"}
 ROLES = {"me": "me", "my duo": "crew"}
@@ -31,7 +35,7 @@ def body(size: int, weight: int = 800) -> ImageFont.FreeTypeFont:
 
 
 @lru_cache(maxsize=256)
-def title(text: str, size: int, colour: str, room: int = ROOM - 40) -> Image.Image:
+def title(text: str, size: int, colour: str, room: int = ROOM) -> Image.Image:
     """Display text (capitals), wrapped and centred, on a see-through ground."""
     rows = [""]
     for word in text.upper().split():
@@ -77,7 +81,7 @@ def put(ground: Image.Image, picture: Image.Image, x: float, y: float, size: flo
 
 
 @lru_cache(maxsize=64)
-def bubble(who: str, text: str, style: Style, width: int = ROOM - 40, label: str = "",
+def bubble(who: str, text: str, style: Style, width: int = ROOM, label: str = "",
            big: bool = False) -> Image.Image:  # fmt: skip
     """A chat line as the clips draw it. `who`: "me", "my duo" or "somebody": never a name.
     `label`: other words over the bubble (the slug's "the big one")."""
