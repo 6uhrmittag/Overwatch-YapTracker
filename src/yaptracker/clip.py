@@ -93,13 +93,15 @@ def below_logo(box: tuple[int, int, int, int]) -> int:
     return box[3] + _LOGO_GAP
 
 
-def plan(count: int, bpm: int = 120, seconds: int | None = None,
-         fast: bool = True) -> tuple[tuple[int, ...], int]:  # fmt: skip
+def plan(count: int, bpm: int = 120, seconds: int | None = None, fast: bool = True,
+         waits: Sequence[int] | None = None) -> tuple[tuple[int, ...], int]:  # fmt: skip
     """When each line pops in (frame numbers) and how many frames the clip has.
 
     As long as the lines need: 7 to 20 s where that works, never under 3 s. 15 or 30 s: the lines
     spread over it (2 s a line at most), and the end holds for the rest. `fast`: over 20 s the
-    lines come twice as fast; a part of several (#790) doesn't, there are more parts instead."""
+    lines come twice as fast; a part of several (#790) doesn't, there are more parts instead.
+    `waits` (#1133): frames each line needs before the next one may come (a voice reads it);
+    the lines after it come that much later, and the clip is as much longer."""
     beat = FPS * 60 / bpm
     most = max(1, int(_LINE_MAX // beat))  # beats a line may get
     if seconds is None:
@@ -111,6 +113,14 @@ def plan(count: int, bpm: int = 120, seconds: int | None = None,
         each = max(1, min(most, int((seconds * FPS - _HOLD - beat) // (count * beat))))
     pops = tuple(round((1 + i * each) * beat) for i in range(count))
     total = max(round((1 + count * each) * beat), pops[-1] + _PUNCH) + _HOLD
+    if waits:
+        late, moved = 0, []
+        for i, pop in enumerate(pops):
+            if i and waits[i - 1] > pop + late - moved[-1]:
+                late = moved[-1] + waits[i - 1] - pop
+            moved.append(pop + late)
+        pops = tuple(moved)
+        total = max(total + late, pops[-1] + waits[count - 1] + _HOLD // 2)
     return pops, max(total, 3 * FPS, (seconds or 0) * FPS)
 
 
@@ -261,13 +271,18 @@ class Clip(Frames):
         logo_dark: Image.Image | None = None,
         receipt: Image.Image | None = None,
         cards: Mapping[int, str] | None = None,
+        waits: Sequence[int] | None = None,
+        voiced: bool = False,
     ) -> None:
         """`logo`, `logo_dark`, `art`: the user's own pictures (#833): the logo on the last
         picture (`picked_logo` says which), a hero's picture as its line's avatar (one entry
         per line; a line without one gets a number or initials, never a face). `receipt`: the
         punchline's real picture, names covered (`hook_lines.receipt`), flashed just before
         its bubble pops. `cards`: the match cards of a day (#817), {index of the line it
-        stands before: its text}; each pops in on a beat of its own, as a line does."""
+        stands before: its text}; each pops in on a beat of its own, as a line does.
+        `waits` (#1133): frames each line needs before the next thing pops in, one entry per
+        line that is shown (`self.lines`; a voice reads it: `clip_voice`). `voiced`: a voice
+        sounds in this video, so its footer says "AI voice", whatever else it says."""
         if not lines:
             raise ValueError("a clip needs at least one line")
         # More than fit: the last line stays, it is the punchline.
@@ -287,7 +302,16 @@ class Clip(Frames):
         self.more = part is not None and part[0] < part[1]  # it ends on "Part 3 ->"
         # the punchline among all that pops in; only a part card comes after it
         self._last = len(self.lines) + len(self._cards) - 1
-        self.pops, self.frames = plan(self._last + 1 + self.more, bpm, seconds, fast=not part)
+        self.voiced = voiced
+        needs: list[int] = []  # per thing that pops in: a card before its line, the part card
+        for at in range(len(keep)):
+            needs += [0] * (at in self._cards) + [waits[at] if waits and at < len(waits) else 0]
+        needs += [0] * self.more
+        self.pops, self.frames = plan(self._last + 1 + self.more, bpm, seconds, fast=not part,
+                                      waits=needs if any(needs) else None)  # fmt: skip
+        # the frame each line pops in at (a card pops in before its line)
+        self.said = tuple(self.pops[at + sum(c <= at for c in self._cards)]
+                          for at in range(len(self.lines)))  # fmt: skip
         if self.more and len(self.lines) > 0:
             # the card comes once the punchline has landed, and gets its own moment
             pops = list(self.pops)
@@ -448,7 +472,7 @@ class Clip(Frames):
                           min(area[3], area[1] + y + picture.height)))  # fmt: skip
         if self._receipt_phase(frame) is not None:
             found.append(self._receipt_card[1])
-        if self.style.wordmark or self.part:
+        if self.style.wordmark or self.part or self.voiced:
             found.append(self._foot[1])
         if self._logo is not None and frame >= self.frames - _HOLD:
             found.append(self._logo[1])
@@ -461,6 +485,8 @@ class Clip(Frames):
         letters: the ground's colours go on behind it."""
         style = self.style
         said = f"Part {self.part[0]}/{self.part[1]}" if self.part else ""
+        if self.voiced:  # always, when a voice sounds: the voice model's licence asks for it
+            said += " \u00b7 AI voice" if said else "AI voice"
         if style.wordmark:
             said += " \u00b7 made with " if said else "made with "
         small, mark = _runs(said, 13, 700, style.font), "YAPTRACKER" if style.wordmark else ""
@@ -511,7 +537,7 @@ class Clip(Frames):
         if self._logo is not None and frame >= self.frames - _HOLD:
             small, box = self._logo
             picture.paste(small, box[:2], small)
-        if self.style.wordmark or self.part:
+        if self.style.wordmark or self.part or self.voiced:
             foot, box = self._foot
             picture.paste(foot, box[:2], foot)
         return picture

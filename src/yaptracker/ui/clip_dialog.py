@@ -57,6 +57,16 @@ _BEATS = {100: "Chill", 120: "Normal", 140: "Fast"}
 _CREW_WHY = "Only with Hide names: right now every name is shown."
 _RECEIPT_HINT = "Flash the real chat line before the last bubble. Names stay covered."
 _NO_RECEIPT = "No real line this time: its picture can't be shown safely."
+_VOICE_HINT = (
+    "This PC's AI voices read the lines, one voice a person. The video then runs as long "
+    "as they need. Nothing is sent."
+)
+_NO_VOICE = "Download the voice first: Settings, Read chat aloud."
+_GAME = "Not while Overwatch runs: the voice needs the CPU. The video is made without it."
+_VOICE_FAILED = "The voice didn't work, so no video was made. Try again, or switch Voice off."
+_VOICE_STOPPED = "Overwatch started, so the voice stopped. Try again after the game."
+VOICING = "the voices are warming up\u2026"
+_LONGER = "Longer with the voice."
 BUSY = "yapping at 30 fps\u2026"
 log = logging.getLogger(__name__)
 
@@ -72,7 +82,17 @@ def _choices() -> dict:
         "hook": saved.get("hook") is not False,
         "logo": saved.get("logo") is not False,
         "receipt": saved.get("receipt") is True,
+        "voice": saved.get("voice") is True,
     }
+
+
+def no_voice() -> str:
+    """Why a clip can't have a voice right now, in words; "" when it can. Only this PC's
+    voice (#1133): the one Read chat aloud downloads, never an online one."""
+    from yaptracker.tiktok_lab._worker import game_runs
+    from yaptracker.voice import model
+
+    return _NO_VOICE if not model.installed() else _GAME if game_runs() else ""
 
 
 def clip_dialog(messages: list, started_at: float | None = 0.0,  # noqa: C901 - a page builder: its handlers need the page's elements (#311)
@@ -83,6 +103,7 @@ def clip_dialog(messages: list, started_at: float | None = 0.0,  # noqa: C901 - 
     (`snap_lines`)."""
     state = {"hide": True, "crew": True, "pick": 0, "busy": False, "done": 0, "frames": 1,
              "drawn": 0, "failed": False, "hookpick": 0, "covered": {}, "unsure": False,
+             "voicing": False,  # the voice is being made: no frame is drawn yet
              "seen": None,  # the receipts in the preview on screen, and what they were made for
              **_choices()}  # fmt: skip
     state["mood"] = tiktok.guess_mood(snap_lines(messages, False, False, started_at))
@@ -107,6 +128,9 @@ def clip_dialog(messages: list, started_at: float | None = 0.0,  # noqa: C901 - 
                         hint="TikTok is public. Other players become Player 1, 2, 3...",
                     )
                     hide_row.mark("clip-hide")
+                    voice_row = switch(
+                        "Voice", state["voice"], lambda on: choose("voice", on), hint=_VOICE_HINT
+                    ).mark("clip-voice")
                 button("More", lambda: more.classes(toggle="yt-hidden"), "quiet").mark("clip-more")
                 more = ui.element("div").classes("yt-clip-more yt-hidden").mark("clip-more-box")
         with ui.element("div").classes("yt-row yt-snap-actions"):
@@ -153,10 +177,12 @@ def clip_dialog(messages: list, started_at: float | None = 0.0,  # noqa: C901 - 
         return {i - part.start: matches[i] for i in part
                 if matches and (i == part.start or matches[i] != matches[i - 1])}  # fmt: skip
 
-    def clips(chosen: dict, look, pics: tuple, receipts: Callable) -> list[Clip]:
+    def clips(chosen: dict, look, pics: tuple, receipts: Callable,
+              waits: Sequence[Sequence[int]] | None = None) -> list[Clip]:  # fmt: skip
         """One video, or its parts when there are more lines than one clip shows: then the
         chosen length is what a part aims for (15 s: shorter parts, more of them). `receipts`:
-        `read_receipts` for the preview, `seen_receipts` for the video."""
+        `read_receipts` for the preview, `seen_receipts` for the video. `waits`: with a
+        voice, what `Clip` takes, for each part."""
         lines = snap_lines(messages, chosen["hide"], chosen["crew"], started_at,
                            known)  # one a message  # fmt: skip
         bpm, seconds = chosen["bpm"], chosen["seconds"]
@@ -172,7 +198,8 @@ def clip_dialog(messages: list, started_at: float | None = 0.0,  # noqa: C901 - 
             Clip(lines[part.start : part.stop], look, bpm, None if many else seconds,
                  part=(n, len(parts)) if many else None, logo=logo,
                  art=art[part.start : part.stop] if art else None, logo_dark=dark,
-                 receipt=proofs[n - 1], cards=cards(part))
+                 receipt=proofs[n - 1], cards=cards(part),
+                 waits=waits[n - 1] if waits else None, voiced=chosen["speaks"])
             for n, part in enumerate(parts, 1)
         ]  # fmt: skip
 
@@ -210,6 +237,36 @@ def clip_dialog(messages: list, started_at: float | None = 0.0,  # noqa: C901 - 
             for stop in stops
         ]  # fmt: skip
 
+    def clip_voice():
+        from yaptracker import clip_voice  # numpy and the voice: only when a clip speaks
+
+        return clip_voice
+
+    def spoken(made: list[Clip]) -> list[list]:
+        """Every part's lines as the PC's voice says them (None: a line with nothing to say),
+        made in one go in a process of its own. The same person keeps their voice through
+        all parts."""
+        from yaptracker.tiktok_lab import _voice
+        from yaptracker.tiktok_lab._worker import game_runs
+
+        jobs = clip_voice().jobs([line for part in made for line in part.lines])
+        todo = [job for job in jobs if job is not None]
+        try:
+            with _voice.stopping(game_runs):
+                heard = _voice.make(todo, timeout=_voice.TIMEOUT_S
+                                    + clip_voice().PER_LINE_S * len(todo))  # fmt: skip
+        except _voice.Stopped as error:
+            raise VideoUnavailable(_VOICE_STOPPED) from error
+        if heard is None or not any(sound is not None and len(sound) for sound in heard):
+            raise VideoUnavailable(_VOICE_FAILED)
+        sounds = iter(heard)
+        all_of = [next(sounds) if job is not None else None for job in jobs]
+        parts, at = [], 0
+        for part in made:
+            parts.append(all_of[at : at + len(part.lines)])
+            at += len(part.lines)
+        return parts
+
     def hooked(made: list[Clip], chosen: dict, pics: tuple) -> list[Frames]:
         """The hook in front of the video, or of part 1, with the choices as they were when
         it was asked for: its lines are the clip's first ones, named and drawn alike."""
@@ -231,6 +288,9 @@ def clip_dialog(messages: list, started_at: float | None = 0.0,  # noqa: C901 - 
         return [first, *made[1:]]
 
     def controls() -> None:
+        why = no_voice()
+        set_switch(voice_row, state["voice"])
+        allow_switch(voice_row, not why, why)
         segment(lengths, _LENGTHS, state["seconds"], lambda v: choose("seconds", v), "length")
         segment(moods, tiktok.moods(), state["mood"], lambda v: choose("mood", v), "mood")
         caption.set_text(f"Caption: {tiktok.caption(state['mood'], state['pick'])}")
@@ -296,7 +356,7 @@ def clip_dialog(messages: list, started_at: float | None = 0.0,  # noqa: C901 - 
             controls()
             return
         state[key], state["failed"] = value, False
-        saved = ("seconds", "bpm", "preset", "wordmark", "hook", "logo", "receipt")
+        saved = ("seconds", "bpm", "preset", "wordmark", "hook", "logo", "receipt", "voice")
         config.save_clip_choices({k: state[k] for k in saved})
         controls()
         # the caption changes no picture; the mood does when the hook says it
@@ -315,6 +375,7 @@ def clip_dialog(messages: list, started_at: float | None = 0.0,  # noqa: C901 - 
     async def draw() -> None:
         state["drawn"] += 1
         mine, chosen, look = state["drawn"], dict(state), style()
+        chosen["speaks"] = state["voice"] and not no_voice()  # its footer says "AI voice"
 
         seen: list = []
 
@@ -344,29 +405,47 @@ def clip_dialog(messages: list, started_at: float | None = 0.0,  # noqa: C901 - 
         preview.set_source("data:image/webp;base64," + base64.b64encode(data).decode())
         if not state["busy"] and not state["failed"]:  # never over the progress or an error
             parts = f"{len(seconds)} parts, up to {max(seconds):.0f} seconds each. This is part 1."
-            said.set_text(f"{seconds[0]:.0f} seconds." if len(seconds) == 1 else parts)
+            one = f"{seconds[0]:.0f} seconds." if len(seconds) == 1 else parts
+            # the preview is silent and on the beat: the voice is only made for the video
+            said.set_text(f"{one} {_LONGER}" if chosen["speaks"] else one)
 
     def tell() -> None:
         if state["busy"] and not said.is_deleted:
-            said.set_text(f"{BUSY} {100 * state['done'] // state['frames']} %")
+            said.set_text(VOICING if state["voicing"]
+                          else f"{BUSY} {100 * state['done'] // state['frames']} %")  # fmt: skip
 
     async def start() -> None:
         if state["busy"]:
             return
         chosen, look = dict(state), style()
-        state.update(busy=True, failed=False, done=0, frames=1)
+        chosen["speaks"] = state["voice"] and not no_voice()
+        controls()  # the Voice switch as it counts now: Overwatch may have started since
+        state.update(busy=True, failed=False, done=0, frames=1, voicing=chosen["speaks"])
         make.props("disabled")
         tell()
 
         def work():
             with priority.lowest_for_now():  # the game goes first
                 pics = pictures(chosen["logo"])
-                wanted = hooked(clips(chosen, look, pics, seen_receipts), chosen, pics)
-                state["frames"] = sum(part.frames for part in wanted)
-                heard = {"progress": lambda done: state.update(done=done)}
+                made = clips(chosen, look, pics, seen_receipts)
+                tracks: list[bytes] = []
+                if chosen["speaks"]:
+                    voices = spoken(made)
+                    made = clips(chosen, look, pics, seen_receipts,
+                                 [clip_voice().waits(voice) for voice in voices])  # fmt: skip
+                wanted = hooked(made, chosen, pics)
+                if chosen["speaks"]:  # a hook plays before part 1: its lines come that much later
+                    both = zip(wanted, made, voices, strict=True)
+                    tracks = [clip_voice().track(whole.frames, part.said, voice,
+                                                 whole.frames - part.frames)
+                              for whole, part, voice in both]  # fmt: skip
+                state.update(voicing=False, frames=sum(part.frames for part in wanted))
+                heard: dict = {"progress": lambda done: state.update(done=done)}
                 if len(wanted) > 1:  # `export` is a single video's door; parts have their own
                     return clip_kit.export_parts(wanted, state["mood"], heroes, state["pick"],
-                                                 **heard)  # fmt: skip
+                                                 **heard, sounds=tracks or None)  # fmt: skip
+                if tracks:  # only then: a door of its own needn't know about sound
+                    heard["sound"] = tracks[0]
                 return (export or clip_kit.export)(wanted[0], state["mood"], heroes,
                                                    state["pick"], **heard)  # fmt: skip
 
@@ -375,7 +454,7 @@ def clip_dialog(messages: list, started_at: float | None = 0.0,  # noqa: C901 - 
         except Exception as error:  # whatever went wrong: say it, and the button works again
             if not isinstance(error, VideoUnavailable):
                 log.exception("yap clip failed")
-            state.update(busy=False, failed=True)
+            state.update(busy=False, failed=True, voicing=False)
             if not said.is_deleted:
                 make.props(remove="disabled")
                 set_button_label(make, "Try again")

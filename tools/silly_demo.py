@@ -181,7 +181,11 @@ def main() -> None:
     parser.add_argument("--tiktok", default="", help="TikTok Lab idea ids, or all (#1064)")
     parser.add_argument("--scene", choices=["match", "queue"], default="match")
     parser.add_argument("--result", choices=["victory", "defeat"], default="victory")
-    parser.add_argument("--view", default="live", help="live, settings, or a lab tab: lab-slug")
+    parser.add_argument(
+        "--view",
+        default="live",
+        help="live, settings, a lab tab (lab-slug), clip or clip-voice (the dialog)",
+    )
     parser.add_argument("--port", type=int, default=8080)
     parser.add_argument("--shot", type=Path)
     parser.add_argument("--width", default="1500", help="one or more, comma separated")
@@ -246,7 +250,15 @@ def main() -> None:
     def page() -> None:
         shell.root()
         view = ui.context.client.request.query_params.get("show", "live")
-        if view != "live":
+        if view in ("clip", "clip-voice"):  # the yap clip dialog over the newest match's lines
+            from yaptracker.ui import clip_dialog
+
+            if view == "clip-voice":  # as on a PC with the voice downloaded, Voice on
+                clip_dialog.no_voice = lambda: ""
+                config.save_clip_choices({**config.clip_choices(), "voice": True})
+            lines = runtime.store.messages_after(None, 400)[-6:]
+            clip_dialog.clip_dialog(lines, None)
+        elif view != "live":
             ui.context.client.yt_show(view)
         if args.measure:
             client = ui.context.client
