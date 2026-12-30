@@ -4,6 +4,11 @@ What changed in YapTracker, newest first, in plain words. Every merge is a pre-r
 
 ## v1.4: on the way to v1.4.0
 
+### 2026-12-30 · Yap clips: a voice reads the lines (#1133)
+- Yap clip: a new **Voice** switch. This PC's AI voices read each line as it pops in, one voice a person, and the video gets sound.
+- A clip with a voice says "AI voice" in its footer, and the done screen reminds you of TikTok's AI label.
+- It needs the voice of Read chat aloud (Settings) and waits while Overwatch runs. Nothing is sent.
+
 ### 2026-12-30 · A test that failed now and then on Windows (#1091)
 - Behind the scenes: a test of the PC load reading no longer fails by chance on a busy build machine.
 
