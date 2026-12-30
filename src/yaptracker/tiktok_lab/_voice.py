@@ -4,9 +4,11 @@ process and never notices. Only the PC's voices: no online voice goes into a vid
 nobody has checked those providers' terms for publishing.
 """
 
+import contextlib
 import logging
 import multiprocessing
 import os
+import threading
 from collections.abc import Callable, Sequence
 from pathlib import Path
 
@@ -58,8 +60,20 @@ class Stopped(Exception):
 
 
 POLL_S = 0.5
-# Set by `_make.make` for the time of one job: asked while the voice works; True kills it.
-stop_when: Callable[[], bool] | None = None
+# Set by `_make.make` for the time of one job, for its own thread (two videos can be made at
+# once, #1111): asked while the voice works; True kills it.
+_job = threading.local()
+_starting = threading.Lock()
+
+
+@contextlib.contextmanager
+def stopping(stop: Callable[[], bool] | None):
+    """While this runs, a voice made on this thread ends as soon as `stop` says so."""
+    _job.stop = stop
+    try:
+        yield
+    finally:
+        _job.stop = None
 
 
 def _in_a_process(folder: Path, jobs: Sequence[Job], timeout: float) -> list:
@@ -69,17 +83,19 @@ def _in_a_process(folder: Path, jobs: Sequence[Job], timeout: float) -> list:
     ours, theirs = context.Pipe(duplex=False)
     process = context.Process(target=_work, name="video voice", daemon=True,
                               args=(theirs, str(folder), list(jobs)))  # fmt: skip
-    os.environ[CHILD_ENV] = "1"
-    try:
-        process.start()
-    finally:
-        os.environ.pop(CHILD_ENV, None)
-        theirs.close()
+    with _starting:  # two videos at once: one's pop must not land before the other's start
+        os.environ[CHILD_ENV] = "1"
+        try:
+            process.start()
+        finally:
+            os.environ.pop(CHILD_ENV, None)
+            theirs.close()
     try:
         waited = 0.0
         while not ours.poll(POLL_S):
             waited += POLL_S
-            if stop_when is not None and stop_when():
+            stop = getattr(_job, "stop", None)
+            if stop is not None and stop():
                 process.kill()
                 raise Stopped("Overwatch started: the voice stops")
             if waited >= timeout:
