@@ -127,6 +127,11 @@ def test_the_video_words_appear_as_she_says_them_and_her_mouth_follows(rig):
     assert slug.slug_picture(0, blink=True).tobytes() != slug.slug_picture(0).tobytes()
 
 
+def test_her_eyes_are_whole():
+    her = slug.slug_picture().getchannel("A")
+    assert her.crop((0, 0, her.width, 1)).getextrema() == (0, 0), "cut off at the top (#1116)"
+
+
 def test_without_a_voice_she_still_turns_her_pages(rig):
     night = tiktok_rig.evening(rig)
     tiktok_rig.slug_pages(night)
