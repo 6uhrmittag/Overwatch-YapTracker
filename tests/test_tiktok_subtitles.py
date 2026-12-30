@@ -93,5 +93,17 @@ def test_everything_stays_in_the_safe_zone_and_over_the_footer(rig):
         assert SAFE[1] <= box[1] and box[3] <= SAFE[3] - 60, (frame, box)
 
 
+def test_a_third_line_that_cant_be_shown_does_not_cost_the_two_before_it(rig):
+    night = evening(rig, [(ME, "soup", 10), (STRANGER, "spoon", 20), (DUO, "x" * 41, 30)])
+    assert shown(subtitles.plan(night, 0)) == ["soup", "spoon"]
+
+
+def test_somebody_called_like_one_of_its_own_words_does_not_stop_the_film(rig):
+    night = evening(rig, [(ME, "soup", 10), ("Wind", "spoon", 20), ("Cinema", "fork", 400)])
+    plan = subtitles.plan(night, 0)
+    assert not night.names_nobody_here(subtitles.WIND) and subtitles.WIND in plan.house
+    assert all(text in plan.house or night.names_nobody_here(text) for text in _make._texts(plan))
+
+
 def test_the_hint_says_nothing_is_sent():
     assert not subtitles.IDEA.ai and "Nothing is sent" in subtitles.IDEA.hint

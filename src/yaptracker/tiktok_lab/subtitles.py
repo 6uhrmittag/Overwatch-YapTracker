@@ -48,17 +48,25 @@ def scenes(night) -> list[list]:
                 if line.ts - run[-1].ts > CLOSE:
                     break
                 run.append(line)
-            if (len(run) >= 2 and all(usable(line.text) for line in run)
-                    and len({line.speaker for line in run}) > 1):  # fmt: skip
-                found.append(run)
-                start += len(run)
-            else:
-                start += 1
+            # Three lines, else the first two of them: a third that can't be shown or said
+            # must not cost the pair before it.
+            good = next((run[:n] for n in range(len(run), 1, -1) if _film_of(run[:n])), None)
+            if good:
+                found.append(good)
+            start += len(good) if good else 1
     return sorted(found, key=_rank)
+
+
+def _film_of(run) -> bool:
+    return all(usable(line.text) for line in run) and len({line.speaker for line in run}) > 1
 
 
 def _rank(run) -> tuple:
     return (not any(line.own for line in run), sum(len(line.text) for line in run), run[0].ts)
+
+
+# Our own words. A subtitle ("me: ...") is one too, as a whole: its line is checked in `says`.
+OWN = (HOOK, *CAPTIONS, WIND, END, MORE)
 
 
 def subtitle(line) -> str:
@@ -74,7 +82,7 @@ def plan(night, pick: int) -> Plan | None:
     return Plan(HOOK, CAPTIONS[(int(run[0].ts) + pick) % len(CAPTIONS)], says,
                 lambda takes: film(run, takes),
                 shown=(WIND, END, MORE, *(subtitle(line) for line in run)),
-                score=1.1, mood="wholesome")  # fmt: skip
+                score=1.1, mood="wholesome", house=(*OWN, *(subtitle(line) for line in run)))  # fmt: skip
 
 
 def _plain_land() -> Image.Image:
