@@ -114,7 +114,8 @@ def plan(count: int, bpm: int = 120, seconds: int | None = None, fast: bool = Tr
     pops = tuple(round((1 + i * each) * beat) for i in range(count))
     total = max(round((1 + count * each) * beat), pops[-1] + _PUNCH) + _HOLD
     if waits:
-        late, moved = 0, []
+        late = 0
+        moved: list[int] = []
         for i, pop in enumerate(pops):
             if i and waits[i - 1] > pop + late - moved[-1]:
                 late = moved[-1] + waits[i - 1] - pop
