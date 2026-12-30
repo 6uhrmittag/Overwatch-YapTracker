@@ -4,6 +4,9 @@ What changed in YapTracker, newest first, in plain words. Every merge is a pre-r
 
 ## v1.4: on the way to v1.4.0
 
+### 2026-12-30 · TikTok Lab: the last 30 drafts are kept (#1125)
+- TikTok Lab: the last 30 drafts stay in your data folder now. It was 10.
+
 ### 2026-12-30 · YAPPED video and clips: logo and headlines stand in the middle (#1122)
 - YAPPED video: your logo, the headlines and the share picture stand in the middle of the picture now. They were a bit to the left.
 - Clips: the logo, the opening headline and the footer too.
