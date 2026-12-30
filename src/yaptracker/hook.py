@@ -24,9 +24,10 @@ from PIL import Image, ImageDraw
 
 from yaptracker import bubbles
 from yaptracker.clip import (
-    _UNIT_W,
     FPS,
     SAFE,
+    WIDTH,
+    ZONE,
     Frames,
     _blobs,
     below_logo,
@@ -43,7 +44,7 @@ FRAMES = round(SECONDS * FPS)
 MOST = 3  # chat lines in a hook
 YAPPED_NIGHT = Style(background=NIGHT, text=TEXT, accent=ACCENT)  # YAPPED's hook: its colours
 _SIZE = 92  # the text, Barlow Condensed
-_INNER = (SAFE[0] + 30, SAFE[2] - 30)  # left and right edge of the text
+_INNER = (ZONE[0] + 30, ZONE[2] - 30)  # left and right edge of the text
 _TOP = SAFE[1] + 70
 _GAP = 24  # between two lines, as in a clip
 _MARGIN = 32  # the least room over and under the lines: a pop's peak fits in it, a punch's too
@@ -114,7 +115,7 @@ class Hooked(Frames):
             self._tight = False
             if number is not None:
                 wide = max(self._numbered(frame).width for frame in range(_COUNT))
-                left, high = (SAFE[0] + SAFE[2] - wide) // 2, self._numbered(_COUNT).height
+                left, high = (ZONE[0] + ZONE[2] - wide) // 2, self._numbered(_COUNT).height
                 self._counted = (left, bottom + 8, left + wide, bottom + 8 + high)
                 under = self._counted[3]
             self.lines, self._units = self._stacked(wanted, under)
@@ -206,8 +207,9 @@ class Hooked(Frames):
         self, lines: list[HookLine], top: int
     ) -> tuple[list[HookLine], list[tuple[bubbles.Bubble, int, int]]]:
         """The lines that are shown, and each one's bubble with where it stands: one under the
-        other from the same left edge as a clip's, together in the middle of the room between
-        the text and the safe zone's bottom. Fewer lines, never smaller text."""
+        other from one left edge, together around the picture's middle (Marv, 2026-12-30) and
+        in the middle of the room between the text and the safe zone's bottom. Fewer lines,
+        never smaller text."""
         room = SAFE[3] - top
         made = None
         while lines and (made := self._fitted(lines, room - 2 * _MARGIN)) is None:
@@ -215,7 +217,12 @@ class Hooked(Frames):
         if not lines or made is None:
             return [], []
         tall = sum(unit.picture.height for unit in made) + _GAP * (len(made) - 1)
-        left, y = SAFE[0] + (SAFE[2] - SAFE[0] - _UNIT_W) // 2, top + (room - tall) // 2
+        # Together around the picture's middle, like the text above them; a wide one as far
+        # right as its pop (it grows around its own middle) leaves it inside the safe zone.
+        wide = max(unit.picture.width for unit in made)
+        grown = math.ceil(wide * (bubbles.PEAK - 1) / 2) + 1
+        left = max(SAFE[0] + grown, min((WIDTH - wide) // 2, SAFE[2] - wide - grown))
+        y = top + (room - tall) // 2
         placed = []
         for unit in made:
             placed.append((unit, left, y))

@@ -264,7 +264,7 @@ def test_the_users_logo_stands_at_the_top_from_the_first_frame(size):
     assert bottom - top == 230 or right - left == 440  # fitted into the box, small ones too
     if size[0] > size[1] * 1.5:
         assert right - left >= 400
-    assert top == SAFE[1] + 8 and abs((left + right) / 2 - (SAFE[0] + SAFE[2]) / 2) <= 1
+    assert top == SAFE[1] + 8 and abs((left + right) / 2 - WIDTH / 2) <= 1
     assert found in [tuple(b) for b in hooked.boxes(0)] or any(
         b[0] <= left and b[1] <= top and b[2] >= right and b[3] >= bottom for b in hooked.boxes(0)
     )
@@ -327,7 +327,7 @@ def test_the_years_number_counts_up_under_the_text_and_then_stands():
     assert full < hooked._pops[0] and len(set(counted[:full])) == full  # every frame another
     title, box = hooked.boxes(0)[0], hooked._counted
     assert box in hooked.boxes(0) and box[1] >= title[3] and inside(box)
-    assert abs((box[0] + box[2]) / 2 - (SAFE[0] + SAFE[2]) / 2) <= 1
+    assert abs((box[0] + box[2]) / 2 - WIDTH / 2) <= 1
     accent = tuple(int(YAPPED_NIGHT.accent[i : i + 2], 16) for i in (1, 3, 5))
     for frame in (0, FRAMES - 1):  # drawn inside its box, in the accent colour
         ink = np.all(np.asarray(hooked.image(frame)) == accent, axis=-1)
@@ -396,3 +396,19 @@ def test_a_long_line_gets_the_usual_size_before_it_loses_its_end():
 def test_a_hook_without_a_line_is_the_text_and_the_number():
     hooked = yapped_hook([])
     assert hooked.lines == [] and len(hooked.boxes(FRAMES - 1)) == 2
+
+
+@pytest.mark.parametrize(
+    "said", ["gg", "i am the payload now", "nobody answered so i said hello " * 4]
+)
+def test_the_lines_stand_around_the_middle_of_the_picture_and_inside_the_safe_zone(said):
+    """Marv, 2026-12-30 (#1122): under a centred headline a line on the left looks pushed
+    aside. A short one is centred; a wide one goes as far right as its pop allows."""
+    lines = [HookLine(SnapLine("match", "Me", said), badge="ME")]
+    hooked = Hooked(Clip(CHAT[:2]), "my 2026 in Overwatch chat", lines, big=True)
+    ((unit, left, _top),) = hooked._units
+    middle = left + unit.picture.width / 2
+    assert abs(middle - WIDTH / 2) <= 1 or unit.picture.width > 700
+    assert SAFE[0] <= left and abs(middle - WIDTH / 2) <= 40
+    for frame in range(FRAMES):
+        assert all(SAFE[0] <= box[0] and box[2] <= SAFE[2] for box in hooked.boxes(frame))
