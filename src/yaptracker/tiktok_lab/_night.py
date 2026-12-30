@@ -62,6 +62,9 @@ class Line:
 
 
 NAMES = {"hidden": "Hidden", "names": "Player names", "heroes": "Hero names"}
+# An Overwatch name has 12 letters at most and the longest hero 13; more is a misread, and a
+# subtitle row has no room for it.
+LONGEST = 16
 
 
 def saved_names() -> str:
@@ -82,8 +85,8 @@ def _like_any(raw: str, names: list[str]) -> bool:
 
 def _fits(label: str) -> bool:
     """A label a video can carry: letters the fonts draw (no empty boxes over a line), at
-    most 24 of them, and no word the lab leaves out of every line."""
-    return len(label) <= 24 and all(ord(c) < 0x180 for c in label) and slug.calm(label)
+    most LONGEST of them, and no word the lab leaves out of every line."""
+    return len(label) <= LONGEST and all(ord(c) < 0x180 for c in label) and slug.calm(label)
 
 
 def _one_word(name: str) -> bool:
