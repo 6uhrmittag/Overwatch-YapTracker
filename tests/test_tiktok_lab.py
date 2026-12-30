@@ -3,6 +3,7 @@ out for every idea at once, a voice always gets its "AI voice", and nothing is m
 Overwatch runs. The ideas here live only in the tests; all chat is made up."""
 
 import json
+import threading
 import time
 from pathlib import Path
 
@@ -13,7 +14,7 @@ from PIL import Image
 
 import tiktok_rig
 from silly_rig import DUO, ME
-from yaptracker import clip, config, tiktok_lab, video_sound
+from yaptracker import clip, config, days, tiktok_lab, video_sound
 from yaptracker.clip import SAFE, Frames
 from yaptracker.silly import _ai
 from yaptracker.tiktok_lab import (
@@ -446,10 +447,11 @@ def test_an_idea_that_crashes_is_switched_off_and_says_so(rig, monkeypatch, tmp_
     _state.switch("demo", True)
     worker = worker_for(tmp_path, lambda: False)
     monkeypatch.setattr(worker, "sync", lambda: None)
-    worker.ask("boom", tiktok_rig.evening(rig).day, 0, "all")
+    day = tiktok_rig.evening(rig).day
+    worker.ask("boom", day, 0, "all")
     worker.step()
     assert _state.on() == {"demo"} and _state.crashed_ids() == {"boom"}
-    assert worker.notes["boom"] == _state.CRASHED
+    assert worker.notes[("boom", day)] == _state.CRASHED
     _state.switch("boom", True)
     assert _state.crashed_ids() == set(), "switching it on again takes the note away"
 
@@ -461,9 +463,43 @@ def test_nothing_tonight_says_the_ideas_own_words(rig, monkeypatch, tmp_path):
     _state.switch("quiet", True)
     worker = worker_for(tmp_path, lambda: False)
     monkeypatch.setattr(worker, "sync", lambda: None)
-    worker.ask("quiet", tiktok_rig.evening(rig).day, 0, "all")
+    day = tiktok_rig.evening(rig).day
+    worker.ask("quiet", day, 0, "all")
     worker.step()
-    assert worker.notes["quiet"] == "she has written nothing tonight"
+    assert worker.notes[("quiet", day)] == "she has written nothing tonight"
+
+
+def test_each_day_has_its_own_state_and_two_videos_are_made_at_once(rig, monkeypatch):
+    """#1111: a card of another day is free while one day's video is made; the third waits."""
+    install(monkeypatch, DEMO)
+    _state.switch(DEMO.id, True)
+    go, begun, made = threading.Event(), [], []
+
+    def slow(idea, night, pick, sound, stop=None):
+        begun.append(night.day)
+        assert go.wait(20)
+        made.append(night.day)
+        return None
+
+    worker = _worker.Worker(runs=lambda: False, make=slow, tick_s=0.01)
+    assert worker.ask(DEMO.id, "2001-01-01", 0, "all") == _worker.MAKING
+    assert worker.ask(DEMO.id, "2001-01-02", 0, "all") == _worker.MAKING
+    assert worker.ask(DEMO.id, "2001-01-03", 0, "all") == _worker.WAITING
+    assert worker.busy(DEMO.id, "2001-01-01") and not worker.busy(DEMO.id, "2001-01-09")
+    assert (DEMO.id, "2001-01-09") not in worker.notes, "another day's card says nothing"
+    deadline = time.monotonic() + 20
+    while len(begun) < 2 and time.monotonic() < deadline:
+        time.sleep(0.01)
+    assert sorted(begun) == ["2001-01-01", "2001-01-02"], "two at once, the third waits"
+    assert worker.notes[(DEMO.id, "2001-01-03")] == _worker.WAITING
+    go.set()
+    while len(made) < 3 and time.monotonic() < deadline:
+        time.sleep(0.01)
+    assert sorted(made) == ["2001-01-01", "2001-01-02", "2001-01-03"]
+    while worker.busy(DEMO.id) and time.monotonic() < deadline:
+        time.sleep(0.01)
+    assert not worker.busy(DEMO.id) and worker.done == 3
+    worker.stop()
 
 
 def test_the_evenings_draft_comes_five_minutes_after_overwatch_closed(rig, monkeypatch, tmp_path):
@@ -562,6 +598,27 @@ async def test_the_card_has_a_switch_per_idea_and_the_tab_follows_it(rig, monkey
         user.find(marker="tiktok-all-off").click()
         await _until(lambda: not _found(user, "nav-tiktok"))
         assert _state.on() == set() and not _state.evening()
+
+
+async def test_a_card_says_making_it_only_for_its_own_day(rig, monkeypatch, tmp_path):
+    install(monkeypatch, DEMO)
+    _state.switch("demo", True)
+    rig.start("Ilios", ago=2 * 86400)  # an older evening to switch to
+    rig.say(ME, "hello", ago=2 * 86400 - 10)
+    rig.end(ago=2 * 86400 - 600)
+    older = days.day_of(rig.tracker.match_started_at)
+    night = tiktok_rig.evening(rig)
+    monkeypatch.setattr(_make, "drafts_dir", lambda: tmp_path / "drafts")
+    monkeypatch.setattr(tiktok_ui, "_served", [False])
+    monkeypatch.setitem(tiktok_ui.worker.notes, ("demo", night.day), _worker.MAKING)
+    async with rig.live() as user:
+        user.find(marker="nav-tiktok").click()
+        await user.should_see("Making it…")
+        user.find(marker=f"tiktok-day-{older}").click()
+        await user.should_see(tiktok_ui.EMPTY)
+        await user.should_not_see("Making it…")
+        user.find(marker=f"tiktok-day-{night.day}").click()
+        await user.should_see("Making it…")
 
 
 async def test_the_tab_previews_makes_and_reminds_of_the_ai_label(rig, monkeypatch, tmp_path):
@@ -704,7 +761,7 @@ def test_overwatch_starting_stops_a_video_and_it_waits_for_the_game_to_close(
     worker = _worker.Worker(runs=lambda: running["on"], make=stopped)
     worker._queue.append(_worker.Job(DEMO.id, night.day, 0, "all"))
     worker.step()
-    assert worker.notes[DEMO.id] == _worker.AFTER_GAME and worker.busy(DEMO.id), (
+    assert worker.notes[(DEMO.id, night.day)] == _worker.AFTER_GAME and worker.busy(DEMO.id), (
         "it is queued again"
     )
 

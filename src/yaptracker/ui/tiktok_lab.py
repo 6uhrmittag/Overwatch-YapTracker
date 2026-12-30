@@ -195,7 +195,7 @@ def page() -> None:
 
     def tick() -> None:
         for idea, label in state["notes"].items():
-            said = worker.notes.get(idea)
+            said = worker.notes.get((idea, state["day"]))
             if said is not None and label.text != said and not label.is_deleted:
                 label.set_text(said)
         if state["seen"] != (worker.done, _state.version()):
@@ -219,7 +219,7 @@ def _card(idea: Idea, draft: _make.Draft | None, state: dict) -> None:
         with ui.element("div").classes("yt-card-body"):
             if draft is not None:
                 _player(draft)
-            said = worker.notes.get(idea.id, "") or ("" if draft else EMPTY)
+            said = worker.notes.get((idea.id, state["day"]), "") or ("" if draft else EMPTY)
             note = ui.label(said).classes("yt-hint").mark(f"tiktok-note-{idea.id}")
             state["notes"][idea.id] = note
             with ui.element("div").classes("yt-tiktok-actions"):

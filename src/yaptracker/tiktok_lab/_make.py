@@ -130,11 +130,13 @@ def _folder(root: Path, idea: str, now: float) -> Path:
     base = f"{time.strftime('%Y-%m-%d_%H%M%S', time.localtime(now))}_{idea}"
     folder, n = root / base, 1
     root.mkdir(parents=True, exist_ok=True)
-    while folder.exists():
-        n += 1
-        folder = root / f"{base}-{n}"
-    folder.mkdir()
-    return folder
+    while True:  # two videos made at once may want the same name: mkdir decides who has it
+        try:
+            folder.mkdir()
+            return folder
+        except FileExistsError:
+            n += 1
+            folder = root / f"{base}-{n}"
 
 
 def _texts(plan: Plan) -> list[str]:

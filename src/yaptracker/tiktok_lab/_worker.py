@@ -1,5 +1,6 @@
-"""The lab's one worker (#1064): it makes what was asked for, one video at a time, and never
-while Overwatch runs. A click during a game waits in the queue ("ready after the game").
+"""The lab's one worker (#1064): it makes what was asked for, at most `PARALLEL` videos at a
+time (#1111; the others wait their turn and say so), and never while Overwatch runs. A click
+during a game waits in the queue ("ready after the game").
 With "Draft after the evening" on it also makes one draft once Overwatch has been closed for
 five minutes, with the idea that has the best material, not the same idea twice in a row.
 
@@ -23,6 +24,8 @@ CLOSED_S = 300.0  # Overwatch closed this long: the evening is over
 TICK_S = 5.0
 AFTER_GAME = "Ready after the game."
 MAKING = "Making it\u2026"
+WAITING = "Waiting its turn\u2026"
+PARALLEL = 2  # videos made at once: a voice process and an encoder each, on a PC that is also used
 FAILED = "That didn't work. The reason is in the log."
 
 
@@ -47,29 +50,34 @@ class Worker:
         self._runs, self._clock, self._make, self._tick_s = runs, clock, make, tick_s
         self._lock = threading.Lock()
         self._queue: list[Job] = []
-        self._now: Job | None = None
+        self._now: list[Job] = []  # being made right now, by the thread and its helpers
         self._thread: threading.Thread | None = None
         self._wake = threading.Event()
         self._played, self._closed_at = False, None  # Overwatch was open; since when it isn't
         self._day: str | None = None  # the day Overwatch was last seen running on
-        self.notes: dict[str, str] = {}  # idea -> what to say about its last job
+        # (idea, day) -> what to say about its last job: a card speaks for its own day only
+        self.notes: dict[tuple[str, str], str] = {}
         self.unseen = 0  # drafts made since the tab was last open
         self.done = 0  # up with every finished job: an open tab draws again
 
     def ask(self, idea: str, day: str, pick: int, sound: str) -> str:
         """Queue one video; what to tell the user right now."""
-        job = Job(idea, day, pick, sound)
+        job, key = Job(idea, day, pick, sound), (idea, day)
         with self._lock:
-            if job != self._now and job not in self._queue:
-                self._queue = [j for j in self._queue if j.idea != idea] + [job]
-            self.notes[idea] = AFTER_GAME if self._runs() else MAKING
-            note = self.notes[idea]
+            if job not in self._now and job not in self._queue:
+                self._queue = [j for j in self._queue if (j.idea, j.day) != key] + [job]
+            first = any((j.idea, j.day) == key for j in self._now) or (
+                len(self._now) + self._queue.index(job) < PARALLEL if job in self._queue else True
+            )
+            self.notes[key] = AFTER_GAME if self._runs() else MAKING if first else WAITING
+            note = self.notes[key]
         self.sync()
         return note
 
-    def busy(self, idea: str) -> bool:
+    def busy(self, idea: str, day: str | None = None) -> bool:
         with self._lock:
-            return any(job.idea == idea for job in (*self._queue, self._now) if job)
+            return any(job.idea == idea and day in (None, job.day)
+                       for job in (*self._queue, *self._now))  # fmt: skip
 
     def seen(self) -> None:
         self.unseen = 0
@@ -121,17 +129,16 @@ class Worker:
             self._played, self._closed_at = True, None
             self._day = today(self._clock())  # the evening that is being played
             return
-        with self._lock:
-            self._now = self._queue.pop(0) if self._queue else None
-            job = self._now
+        job = self._take()
         if job is not None:
-            try:
-                self._one(job)
-            finally:
-                with self._lock:
-                    self._now = None
-                self.done += 1
+            while (more := self._take()) is not None:  # others at the same time, up to PARALLEL
+                threading.Thread(target=self._work, args=(more,), name="tiktok lab helper",
+                                 daemon=True).start()  # fmt: skip
+            self._work(job)
             return
+        with self._lock:
+            if self._now:  # a helper still works: the evening's draft waits for a free PC
+                return
         if not (self._played and _state.evening()):
             return
         if self._closed_at is None:
@@ -140,7 +147,29 @@ class Worker:
             self._played, self._closed_at = False, None
             self.evening_draft()
 
+    def _take(self) -> Job | None:
+        """The next job, when one waits and fewer than PARALLEL are being made."""
+        with self._lock:
+            if not self._queue or len(self._now) >= PARALLEL:
+                return None
+            job = self._queue.pop(0)
+            self._now.append(job)
+            self.notes[(job.idea, job.day)] = MAKING
+            return job
+
+    def _work(self, job: Job) -> None:
+        try:
+            self._one(job)
+        except Exception:
+            log.exception("tiktok lab: a job stumbled")
+        finally:
+            with self._lock:
+                self._now.remove(job)
+            self.done += 1
+            self._wake.set()  # a place is free: the next one's turn
+
     def _one(self, job: Job, quiet: bool = False) -> _make.Draft | None:
+        key = (job.idea, job.day)
         idea = _state.by_id(job.idea)
         if idea is None or idea.id not in _state.on():
             return None
@@ -148,22 +177,22 @@ class Worker:
             draft = self._make(idea, Night(job.day), job.pick, job.sound, stop=self._runs)
         except _make.Stopped:  # Overwatch started: again when it is closed
             with self._lock:
-                if not any(queued.idea == job.idea for queued in self._queue):
+                if not any((queued.idea, queued.day) == key for queued in self._queue):
                     self._queue.insert(0, job)
-            self.notes[idea.id] = AFTER_GAME
+            self.notes[key] = AFTER_GAME
             return None
         except _make.VideoUnavailable as error:  # the encoder, not the idea
             log.warning("tiktok lab: %s: %s", idea.id, error)
-            self.notes[idea.id] = str(error)
+            self.notes[key] = str(error)
             return None
         except Exception:
             _state.crashed(idea)
-            self.notes[idea.id] = _state.CRASHED
+            self.notes[key] = _state.CRASHED
             return None
         if draft is None:
-            self.notes[idea.id] = idea.nothing
+            self.notes[key] = idea.nothing
         else:
-            self.notes.pop(idea.id, None)
+            self.notes.pop(key, None)
             if quiet:
                 self.unseen += 1
         return draft
