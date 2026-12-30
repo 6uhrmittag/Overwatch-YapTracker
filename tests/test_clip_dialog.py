@@ -789,7 +789,7 @@ async def test_with_the_voice_switch_every_line_is_read_and_the_video_says_ai_vo
     await wait_for(lambda: config.clip_choices().get("voice") is True, "the choice is kept")
     user.find(marker="clip-make").click()
     await user.should_see("Your clip is ready", retries=300)
-    await user.should_see(clip_dialog.AI_LABEL)
+    await user.should_see(marker="clip-ai-label")
     ((jobs, timeout),) = asked
     # only what stands in the bubbles, never a name; two people, two voices
     assert len(jobs) == 2 and jobs[1][0] == "lol what"
