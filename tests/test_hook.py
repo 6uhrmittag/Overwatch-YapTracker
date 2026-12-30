@@ -396,3 +396,19 @@ def test_a_long_line_gets_the_usual_size_before_it_loses_its_end():
 def test_a_hook_without_a_line_is_the_text_and_the_number():
     hooked = yapped_hook([])
     assert hooked.lines == [] and len(hooked.boxes(FRAMES - 1)) == 2
+
+
+@pytest.mark.parametrize(
+    "said", ["gg", "i am the payload now", "nobody answered so i said hello " * 4]
+)
+def test_the_lines_stand_around_the_middle_of_the_picture_and_inside_the_safe_zone(said):
+    """Marv, 2026-12-30 (#1122): under a centred headline a line on the left looks pushed
+    aside. A short one is centred; a wide one goes as far right as its pop allows."""
+    lines = [HookLine(SnapLine("match", "Me", said), badge="ME")]
+    hooked = Hooked(Clip(CHAT[:2]), "my 2026 in Overwatch chat", lines, big=True)
+    ((unit, left, _top),) = hooked._units
+    middle = left + unit.picture.width / 2
+    assert abs(middle - WIDTH / 2) <= 1 or unit.picture.width > 700
+    assert SAFE[0] <= left and abs(middle - WIDTH / 2) <= 40
+    for frame in range(FRAMES):
+        assert all(SAFE[0] <= box[0] and box[2] <= SAFE[2] for box in hooked.boxes(frame))
