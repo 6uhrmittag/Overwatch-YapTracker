@@ -196,9 +196,18 @@ class Lab:
         deleted, none with a player's name in it (checked again before one goes out, as for
         own_lines), and none that `fits` turns down. Only a feature in _ai.WHOLE_CHAT may send
         the others."""
+        return [line for _, line in self.chat_lines_by_id(match_id, own, others, fits)]
+
+    def chat_lines_by_id(
+        self, match_id: int, own: int = 3, others: int = 3,
+        fits: Callable[[str], bool] | None = None,
+    ) -> list[tuple[int, OwnLine | OtherLine]]:  # fmt: skip
+        """`chat_lines`, each with the id of its stored line beside it (#1139): for a feature
+        that keeps which line it used. The id stays on the PC: it is no part of the line, so
+        it can't go out with it."""
         rows = self.read(
-            "SELECT speaker_raw, text, role FROM live_messages WHERE match_id = ? AND hero IS "
-            "NULL AND channel != 'system' AND flagged IS NULL ORDER BY ts, id LIMIT 500",
+            "SELECT speaker_raw, text, role, id FROM live_messages WHERE match_id = ? AND hero "
+            "IS NULL AND channel != 'system' AND flagged IS NULL ORDER BY ts, id LIMIT 500",
             (match_id,))  # fmt: skip
         if not rows:
             return []
@@ -210,7 +219,9 @@ class Lab:
         keys = {yapped.name_key(n) for n in (*mine, *(name for (name,) in names if name))} - {""}
         labels: dict[str, str] = {}
         found: list[tuple[int, OwnLine | OtherLine]] = []
-        for n, (raw, text, role) in enumerate(rows):
+        ids: dict[int, int] = {}  # a row -> its line's id
+        for n, (raw, text, role, line_id) in enumerate(rows):
+            ids[n] = line_id
             speaker, plain = identity.clean(raw or "").casefold(), outgoing(text or "").strip()
             now = me.role(raw)  # as Live decides who is "you": a misread name still counts
             if now is not None:
@@ -224,7 +235,7 @@ class Lab:
                 found.append((n, line))
         picked = [*_spread([f for f in found if isinstance(f[1], OwnLine)], own),
                   *_spread([f for f in found if isinstance(f[1], OtherLine)], others)]  # fmt: skip
-        return [line for _, line in sorted(picked, key=lambda f: f[0])]
+        return [(ids[n], line) for n, line in sorted(picked, key=lambda f: f[0])]
 
     def safe(self, action: Callable) -> Callable:
         """Wrap every click handler in this, async ones too: a crash there switches the feature
