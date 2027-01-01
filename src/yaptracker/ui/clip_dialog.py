@@ -50,6 +50,7 @@ from yaptracker.ui.components import (
     set_switch,
     switch,
 )
+from yaptracker.ui.picker import ALL_GONE, as_stored
 
 _LENGTHS = {None: "Auto", 15: "15 s", 30: "30 s"}  # no 60 s: a part holds 20 lines, ~22 s (#820)
 AUTO_PART = 30  # seconds a part aims for when the length is Auto
@@ -137,7 +138,19 @@ def clip_dialog(messages: list, started_at: float | None = 0.0,  # noqa: C901 - 
                 note: str = "", known: Sequence = ()) -> None:  # fmt: skip
     """`matches`: for lines of several matches, the name of each line's match. `note`: a hint
     under the heading. `known`: messages not in the video whose names are hidden all the same
-    (`snap_lines`)."""
+    (`snap_lines`).
+
+    The lines are read from the store again here (#1139), as every way to a video comes by:
+    a picker or an open snap holds them as they were when the page was drawn. A line deleted
+    since is left out, with its match's name."""
+    now = as_stored(messages)
+    if matches:
+        matches = [name for name, m in zip(matches, now, strict=True) if m is not None]
+    left = [m for m in now if m is not None]
+    if messages and not left:
+        ui.notify(ALL_GONE)
+        return
+    messages = left
     state = {"hide": True, "crew": True, "pick": 0, "busy": False, "done": 0, "frames": 1,
              "drawn": 0, "failed": False, "hookpick": 0, "covered": {}, "unsure": False,
              "voicing": False,  # the voice is being made: no frame is drawn yet

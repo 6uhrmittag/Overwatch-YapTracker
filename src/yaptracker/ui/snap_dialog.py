@@ -15,6 +15,7 @@ from nicegui import ui
 from yaptracker import chat_colours, config, logs, paths
 from yaptracker.snaps import PRESETS, preset_of, remembered, render, save, snap_lines, with_preset
 from yaptracker.ui.components import allow_switch, button, switch
+from yaptracker.ui.picker import still_there
 
 _FONTS = {"nunito": "Nunito Sans", "barlow": "Barlow Condensed"}
 _COLOURS = {"background": "Background", "card": "Card", "text": "Text", "accent": "Accent",
@@ -60,6 +61,11 @@ def tell_saved(label: ui.label, path: Path) -> None:
 
 
 def snap_dialog(messages: list, footer: str, started_at: float | None = 0.0) -> None:  # noqa: C901 - a page builder: its handlers need the page's elements (#311)
+    """The lines are read from the store again here (#1139): every way to a snap comes by."""
+    left = still_there(messages)
+    if left is None:
+        return
+    messages = left
     state = {"hide": False, "crew": False, "image": None,
              "style": remembered(config.snap_style(), chat_colours.current())}  # fmt: skip
     with ui.dialog() as dialog, ui.element("section").classes("yt-card yt-snap"):

@@ -5,15 +5,16 @@ and the one clicked before, up to the 20 a snap can hold. For a video (#790) up 
 click all the chat the transcript shows (#857): what doesn't fit one video becomes parts.
 """
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 
 from nicegui import ui
 
-from yaptracker import config
+from yaptracker import config, runtime
 from yaptracker.snaps import MAX_LINES
 from yaptracker.ui.components import button, set_button_label
 
 VIDEO_LINES = 4 * MAX_LINES  # a video's pick: enough for a whole loud match, in parts
+ALL_GONE = "These lines were deleted meanwhile, so there is nothing to show."
 
 
 def visible_lines(messages: list) -> list:
@@ -21,6 +22,28 @@ def visible_lines(messages: list) -> list:
     on (#289)."""
     callouts = config.show_callouts()
     return [m for m in messages if callouts or not m.hero]
+
+
+def as_stored(messages: Sequence) -> list:
+    """Each line as the store has it right now, in the order given; None for one deleted since
+    (#1139). A picker, a selection and an open dialog hold lines as they were when the page
+    was drawn, and a hand fix, the AI's correction, "Read again" or a name fix changes them
+    after that. A line without an id, or with no store at all, stays as it is."""
+    store = runtime.store
+    if store is None:
+        return list(messages)
+    now = store.live(m.id for m in messages if isinstance(getattr(m, "id", None), int))
+    return [now.get(m.id) if isinstance(getattr(m, "id", None), int) else m for m in messages]
+
+
+def still_there(messages: Sequence) -> list | None:
+    """The lines of a snap or a video, read again (`as_stored`) without the deleted ones.
+    None, and said in words, when none is left: then nothing is opened."""
+    left = [m for m in as_stored(messages) if m is not None]
+    if messages and not left:
+        ui.notify(ALL_GONE)
+        return None
+    return left
 
 
 class LinePicker:

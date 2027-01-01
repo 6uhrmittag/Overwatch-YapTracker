@@ -391,3 +391,18 @@ def test_no_pixel_of_a_name_is_in_the_receipt(db, monkeypatch, hide):
                              frozenset({"noodlebonk", "pixelgoat"}), OWN)  # fmt: skip
     out = hook_lines.receipt([store.message(line)], hide, True, NOW, src, {})
     assert out is not None and hot(out) == 0
+
+
+def test_a_line_fixed_by_hand_gets_no_receipt(db, monkeypatch):
+    """#1139: the picture still shows the old letters, so where a name stands in it isn't
+    sure any more: no picture, never one with a name the fixed text no longer has."""
+    store, path = db
+    line = store.add_message(ts=NOW, channel="match", text="gg pixelgoat you carried",
+                             speaker_raw="NoodleBonk")  # fmt: skip
+    picture, found = drawn(PICTURED)
+    monkeypatch.setattr(hook_lines.images, "read", lambda path: picture)
+    src = hook_lines.Sources(path, reader(found, "gg you carried"), lambda i, ts: path,
+                             frozenset({"noodlebonk", "pixelgoat"}), OWN)  # fmt: skip
+    assert hook_lines.receipt([store.message(line)], True, True, NOW, src, {}) is not None
+    store.edit_message(line, "gg you carried", NOW + 5)  # the name fixed out of the text
+    assert hook_lines.receipt([store.message(line)], True, True, NOW, src, {}) is None

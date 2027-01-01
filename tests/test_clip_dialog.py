@@ -960,3 +960,57 @@ async def test_the_pcs_voice_failing_after_online_answers_makes_no_half_silent_v
     user.find(marker="clip-make").click()
     await user.should_see(clip_dialog._VOICE_FAILED, retries=300)
     assert not made
+
+
+@pytest.mark.parametrize("online", [False, True])
+async def test_the_voice_gets_the_words_of_a_line_fixed_after_it_was_picked(
+    user: User, store, monkeypatch, online
+):
+    """#1139: the voice reads what is stored when the video is made, this PC's and an online
+    one, and `cast` gets the stored lines as they are now."""
+    import tiktok_rig
+    from yaptracker import clip_voice
+    from yaptracker.tiktok_lab import _voice
+
+    if online:
+        config.save_read_aloud_online(True)
+        config.save_openrouter_key("k")
+        spend = Spend()
+        monkeypatch.setattr(clip_dialog, "_spend", lambda: spend)
+    monkeypatch.setattr(clip_dialog, "no_voice", lambda: "")
+    monkeypatch.setattr(clip_dialog, "pc_voice", lambda: "")
+    words: list = []
+    given: list = []
+    real_cast = clip_voice.cast
+
+    def cast(lines, messages=None, *args, **kwargs):
+        given.append(([line.text for line in lines], [m.text for m in messages or ()]))
+        return real_cast(lines, messages, *args, **kwargs)
+
+    def ask_online(said, *args, **kwargs):
+        words.extend(line.words for line in said if line is not None)
+        return tiktok_rig.speak([line.job for line in said if line is not None])
+
+    def make(jobs, timeout=0.0):
+        words.extend(job[0] for job in jobs)
+        return tiktok_rig.speak(jobs)
+
+    monkeypatch.setattr(clip_voice, "cast", cast)
+    monkeypatch.setattr(clip_voice, "ask_online", ask_online)
+    monkeypatch.setattr(_voice, "make", make)
+    monkeypatch.setattr(clip_dialog.clip_kit, "export", lambda clip, mood, heroes=(), pick=0,
+                        **kwargs: REAL_EXPORT(clip, mood, heroes, pick,
+                                              opener=tiktok_rig.Encoder, **kwargs))  # fmt: skip
+    ids = await open_match(user, store, loved=True)
+    user.find(marker="video-start").click()
+    for line in ids:
+        user.find(marker=f"line-{line}").click()
+    store.edit_message(ids[1], "lol nice one", time.time())  # fixed after it was picked
+    user.find(marker="snap-make").click()
+    await user.should_see(marker="clip-preview")
+    user.find(marker="clip-voice").click()
+    await wait_for(lambda: config.clip_choices().get("voice") is True, "the choice is kept")
+    user.find(marker="clip-make").click()
+    await user.should_see("Your clip is ready", retries=300)
+    assert given == [(["gg ez", "lol nice one"], ["gg ez", "lol nice one"])]
+    assert len(words) == 2 and words[1] == "lol nice one"  # spelled out for the voice
