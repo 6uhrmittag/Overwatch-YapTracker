@@ -163,3 +163,27 @@ def test_a_quote_may_differ_in_capitals_and_a_last_dot(rig):
     text = f'dear diary. the big one typed "{tiktok_rig.OWN[0][0].upper()}.". i hid.'
     page = {"match": night.matches[0].id, "day": night.day, "at": 5.0, "text": text, "page": 1}
     assert slug.usable(page, night) is not None
+
+
+def test_a_page_that_quotes_a_fixed_line_reads_it_as_it_is_now(rig):
+    """#1139: a hand fix used to orphan the quote, and the page was left out of her videos."""
+    from yaptracker.silly import _files
+
+    night = tiktok_rig.evening(rig, matches=1)
+    match, was = night.matches[0].id, tiktok_rig.OWN[0][0]
+    ((line,),) = [rig.store._read("SELECT id FROM chat_messages WHERE text = ?", (was,))]
+    page = {"match": match, "day": night.day, "at": 1e9, "asked": False,
+            "text": f'dear diary. the big one typed "{was}". i checked. i ate a leaf.'}  # fmt: skip
+    for kept in ({"quoted": [[line[0], was]]}, {}):  # a new page, and one from before the ids
+        _files.save("slug", {"pages": [{**page, **kept}]})
+        rig.store.unedit_message(line[0], was, None)
+        assert was in texts(slug.plan(Night(night.day), 0))
+        rig.store.edit_message(line[0], "is the fridge shy", 9.0)
+        said = texts(slug.plan(Night(night.day), 0))
+        assert said[:3] == ["dear diary.", "the big one typed:", "is the fridge shy"]
+        assert was not in said
+    rig.store.edit_message(line[0], tiktok_rig.WITH_NAME, 9.0)  # fixed into a line with a name
+    assert slug.plan(Night(night.day), 0) is None
+    rig.store.edit_message(line[0], "a fine line", 9.0)
+    rig.store.set_flag(line[0], "manual")
+    assert slug.plan(Night(night.day), 0) is None

@@ -314,8 +314,9 @@ class Night:
         evening in it, or a word about the result, is left out; the lines she quotes are the
         idea's to check against `lines` (a flagged or deleted one since she wrote)."""
         book = slug.diary(_files.load("slug").get("pages"))
-        mine = [{**page, "page": number} for number, page in enumerate(book, 1)
-                if page.get("day") == self.day]  # fmt: skip
+        # a line fixed since she wrote is fixed in her quote (#1139), before anything is checked
+        mine = [{**page, "text": slug.quoted_now(page, self.read), "page": number}
+                for number, page in enumerate(book, 1) if page.get("day") == self.day]  # fmt: skip
         here = {match.id for match in self.matches}  # her match: one whose names we know
         return [page for page in mine if page.get("match") in here and self._page_ok(page)]
 

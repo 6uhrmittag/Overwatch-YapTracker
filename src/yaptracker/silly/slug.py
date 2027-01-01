@@ -17,6 +17,7 @@ from dataclasses import replace
 from nicegui import ui
 
 from yaptracker import days
+from yaptracker.auto_translate import outgoing
 from yaptracker.silly import Feature, Page
 from yaptracker.silly._ai import OtherLine, OwnLine
 from yaptracker.ui import backlog
@@ -172,14 +173,17 @@ def write(lab) -> dict:
     status, match = lab.status, lab.match_id
     begun, end = status.started_at, status.ended_at
     minutes = max(0, round((end - begun) / 60)) if begun and end else 0
-    lines = named(match, lab.chat_lines(match, own=6, others=6, fits=calm))
+    found = lab.chat_lines_by_id(match, own=6, others=6, fits=calm)
+    lines = named(match, [line for _, line in found])
     facts = {"map": status.map_name, "mode": status.mode, "minutes": minutes or None}
     asked = bool(lines) and lab.ai.ask(job(match), TASK, facts, lines, demo_answer=DEMO)
     text = house(match, status.map_name, minutes,
                  [line.text for line in lines if isinstance(line, OwnLine)],
                  [line.text for line in lines if isinstance(line, OtherLine)])  # fmt: skip
     page = {"match": match, "day": days.day_of(lab.now), "at": lab.now, "text": text,
-            "asked": asked}  # fmt: skip
+            "asked": asked,  # and which stored line each line she may quote is (`quoted_now`)
+            "quoted": [[line_id, line.text] for (line_id, _), line
+                       in zip(found, lines, strict=True)]}  # fmt: skip
     if asked:  # until the answer is in: who typed what, to put the page right (`credit`)
         page["said"] = [[line.who, line.text] for line in lines]
     return page
@@ -240,6 +244,60 @@ def credit(page: str, said: list) -> str:
     return re.sub(twice, r"\1 typed \2 and then ", fair)
 
 
+_QUOTED_LINE = re.compile(r"([\"\u201c])([^\"\u201c\u201d]+)([\"\u201d])")
+
+
+def _loose(text: object) -> str:
+    """A line as a quote of it is compared: she may write it with other capitals or a dot."""
+    return " ".join(str(text or "").casefold().split()).strip(" .!?,\u2026")
+
+
+def quoted_now(page: dict, read) -> str:
+    """The page's text with every line she quotes as it is stored now (#1139): a line fixed
+    by hand, by the AI's correction or by "Read again" after she wrote. The saved page stays
+    as she wrote it, so an Undo shows the old line again; the AI is never asked again.
+    `read`: a read-only query (`Lab.read`, `Night.read`).
+
+    A page knows its lines by id ("quoted"). One from before that finds its line by the first
+    reading (original_text) among the lines of its match. Left as it is whenever it isn't
+    sure: no line or more than one fits, the line is deleted or flagged now (such a quote
+    stays out of videos, as ever), or the new text has a quote mark in it."""
+    text = str(page.get("text") or "")
+    if not _QUOTED_LINE.search(text):
+        return text
+    kept = page.get("quoted")
+    known = ([q for q in kept if isinstance(q, list) and len(q) == 2]
+             if isinstance(kept, list) else None)  # fmt: skip
+    old: list[list] = []  # an old page: its match's lines, read once
+
+    def by_id(said: str) -> list[str]:
+        ids = [line_id for line_id, was in known or [] if _loose(was) == said]
+        if len(ids) != 1 or not isinstance(ids[0], int):
+            return []
+        sql = "SELECT text FROM live_messages WHERE id = ? AND flagged IS NULL"
+        return [now for (now,) in read(sql, (ids[0],))]
+
+    def by_first_reading(said: str) -> list[str]:
+        if not old:
+            old.append(read(
+                "SELECT text, original_text FROM live_messages WHERE match_id = ? AND hero IS "
+                "NULL AND channel != 'system' AND flagged IS NULL LIMIT 2000",
+                (page.get("match"),)))  # fmt: skip
+        if any(_loose(outgoing(now or "")) == said for now, _ in old[0]):
+            return []  # a line still says it
+        return [now for now, was in old[0] if was and _loose(outgoing(was)) == said]
+
+    def now(found: re.Match) -> str:
+        said = _loose(found[2])
+        fits = (by_id(said) if known is not None else by_first_reading(said)) if said else []
+        new = outgoing(fits[0] or "").strip() if len(fits) == 1 else ""
+        if not new or _loose(new) == said or re.search(r"[\"\u201c\u201d]", new):
+            return found[0]
+        return f"{found[1]}{new}{found[3]}"
+
+    return _QUOTED_LINE.sub(now, text)
+
+
 def ending(text: str) -> tuple[str, str]:
     """The page and its last sentence, which gets the big finish when it is short enough for
     big letters."""
@@ -277,6 +335,14 @@ def build(lab):
     at = [len(pages) - 1]  # the page that is open
     soon = [False]  # the match is over, its page not written yet
     shown = [()]
+    fresh: dict = {}  # the open page with its quotes as stored now, looked up every 10 s
+
+    def text_of(p: dict) -> str:
+        key = (p["match"], p["text"])
+        if fresh.get("key") != key or abs(lab.now - fresh["at"]) > 10:
+            fresh.update(key=key, at=lab.now, text=quoted_now(p, lab.read))
+        return str(fresh["text"])
+
     with ui.element("div").classes("yt-silly-slug-top"):
         ui.html(SLUG, sanitize=False).classes("yt-silly-slug-pet")
         says = ui.label().classes("yt-silly-slug-says")
@@ -292,7 +358,7 @@ def build(lab):
         draw()
 
     def copy() -> None:
-        ui.clipboard.write(shorten(pages[at[0]]["text"]))
+        ui.clipboard.write(shorten(text_of(pages[at[0]])))
         ui.notify("Page copied.")
 
     def tick():
@@ -316,14 +382,15 @@ def build(lab):
     def draw() -> None:
         now = pages[at[0]] if pages and not lab.in_match and not soon[0] else None
         writing = bool(now and now.get("asked") and lab.now - now["at"] < PATIENCE_S)
-        view = (now and now["text"], writing, soon[0], at[0], len(pages))
+        text = text_of(now) if now and not writing else ""
+        view = (text, bool(now), writing, soon[0], at[0], len(pages))
         if view == shown[0]:
             return
         shown[0] = view
         quiet = READING if soon[0] else WAITING if now is None else WRITING if writing else ""
         lab.sleep(bool(quiet), quiet)
         says.set_text(quiet or f"page {at[0] + 1} of {len(pages)} tonight")
-        first, last = ending(shorten(now["text"]) if now and not writing else "")
+        first, last = ending(shorten(text))
         page.set_text(first)
         end.set_text(last)
         nav.set_visibility(bool(now) and not writing)
@@ -384,7 +451,8 @@ def read(lab) -> None:
                     ui.label(days.title(day, "%A, %b %d %Y")).classes(
                         "yt-h2 yt-silly-slug-day"
                     ).mark(f"slug-day-{day}")
-                _leaf(p, maps.get(p["match"]), lab.safe(lambda *_, text=p["text"]: copy(text)))
+                text = quoted_now(p, lab.read)  # a fixed line is fixed in her quote (#1139)
+                _leaf(text, p, maps.get(p["match"]), lab.safe(lambda *_, text=text: copy(text)))
             left = len(book) - shown[0]
             if left > 0:
                 button(f"Show {min(STEP, left)} more", lab.safe(lambda *_: more()),
@@ -393,9 +461,9 @@ def read(lab) -> None:
     draw()
 
 
-def _leaf(page: dict, map_name: str | None, copy) -> None:
-    """One page of the diary."""
-    first, last = ending(shorten(page["text"]))
+def _leaf(text: str, page: dict, map_name: str | None, copy) -> None:
+    """One page of the diary. `text`: what it says, its quotes as stored now."""
+    first, last = ending(shorten(text))
     at = time.strftime("%H:%M", time.localtime(page["at"]))
     with (
         ui.element("section")

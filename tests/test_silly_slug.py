@@ -361,3 +361,94 @@ async def test_a_long_diary_comes_in_steps(rig):
         user.find(marker="slug-more").click()
         await user.should_see("leaf number 4.")
         await user.should_not_see("Show 5 more")
+
+
+# A quoted line follows the line as it is stored now (#1139).
+
+
+async def test_a_new_page_keeps_the_ids_of_the_lines_it_may_quote_and_sends_none(rig, sent):
+    rig.start()
+    rig.say("tortillaTank", "filler", ago=90)  # ids that are no page numbers or minutes
+    mine = rig.say(ME, "omw with snaks", ago=60)
+    theirs = rig.say("gremlin.exe", "a strangers words", ago=40)
+    rig.end()
+    async with rig.live("slug") as user:
+        await sees(user, "dear diary. i met a bus.")  # the answer is in: the ids stay
+    (page,) = rig.lab("slug").state["pages"]
+    assert [q for q in page["quoted"] if q[0] in (mine, theirs)] == [
+        [mine, "omw with snaks"], [theirs, "a strangers words"]]  # fmt: skip
+    (body,) = sent
+    lines = json.loads(body)["messages"][1]["content"].split("Lines:\n")[1].splitlines()
+    assert lines[1] == "the big one: omw with snaks" and len(lines) == 3
+    assert all(":" in line and not any(c.isdigit() for c in line) for line in lines)
+    assert "quoted" not in body
+
+
+def quoting(match: int, line: str, ids: list | None = None) -> dict:
+    page = _page(match, "2026-12-30", 5.0, f'dear diary. the big one typed "{line}". i hid.')
+    return page if ids is None else {**page, "quoted": ids}
+
+
+def test_a_quote_shows_the_line_as_it_is_stored_now(rig):
+    match = rig.start()
+    line = rig.say(ME, "omw with snaks")
+    other = rig.say(DUO, "zero snacks here")
+    read = rig.lab("slug").read
+    ids = [[line, "omw with snaks"], [other, "zero snacks here"]]
+    page = quoting(match, "Omw with snaks.", ids)
+    assert slug.quoted_now(page, read) == page["text"]
+    rig.store.edit_message(line, "omw with snacks", 9.0)
+    assert slug.quoted_now(page, read) == 'dear diary. the big one typed "omw with snacks". i hid.'
+    assert page["text"].count("snaks") == 1, "the page itself is kept as she wrote it"
+    rig.store.set_flag(line, "manual")  # a flagged or a deleted line: the quote stays as it was,
+    assert slug.quoted_now(page, read) == page["text"]  # and so stays out of a video
+    rig.store.set_flag(line, None)
+    rig.store.delete_message(line, 10.0)
+    assert slug.quoted_now(page, read) == page["text"]
+
+
+def test_a_quote_is_left_alone_when_it_isnt_sure_which_line_it_is(rig):
+    match = rig.start()
+    one, two = rig.say(ME, "beep"), rig.say(DUO, "beep")
+    rig.store.edit_message(one, "boop", 9.0)
+    read = rig.lab("slug").read
+    twice = quoting(match, "beep", [[one, "beep"], [two, "beep"]])
+    assert slug.quoted_now(twice, read) == twice["text"]
+    rig.store.edit_message(two, 'she said "hi"', 9.0)  # a quote mark would cut the quote
+    alone = quoting(match, "beep", [[two, "beep"]])
+    assert slug.quoted_now(alone, read) == alone["text"]
+    assert slug.quoted_now(quoting(match, "never typed", [[two, "beep"]]), read).count("never")
+
+
+def test_an_old_page_without_ids_finds_its_line_by_the_first_reading(rig):
+    match = rig.start()
+    line = rig.say(ME, "omw with snaks")
+    read = rig.lab("slug").read
+    page = quoting(match, "omw with snaks")
+    assert slug.quoted_now(page, read) == page["text"]  # the line still says it
+    rig.store.edit_message(line, "omw with snacks", 9.0)
+    assert '"omw with snacks"' in slug.quoted_now(page, read)
+    elsewhere = quoting(match + 1, "omw with snaks")  # only lines of her own match
+    assert slug.quoted_now(elsewhere, read) == elsewhere["text"]
+    rig.store.edit_message(rig.say(DUO, "omw with snaks"), "something else", 9.0)
+    assert slug.quoted_now(page, read) == page["text"], "two lines fit: not sure, left alone"
+
+
+async def test_the_diary_shows_a_fixed_line_in_its_quote(rig):
+    match = rig.start(ago=905)
+    line = rig.say(ME, "omw with snaks")
+    rig.end(ago=305)
+    lab = rig.lab("slug")
+    page = quoting(match, "omw with snaks", [[line, "omw with snaks"]])
+    lab.save({"pages": [{**page, "day": slug.days.day_of(lab.now), "at": lab.now - 300}]})
+    rig.store.edit_message(line, "omw with snacks", 9.0)
+    copied = []
+    async with rig.live("slug") as user:
+        await user.should_see('dear diary. the big one typed "omw with snacks".', retries=60)
+        user.find(marker="nav-lab-slug").click()
+        await user.should_see("1 page from 1 evening")
+        assert '"omw with snacks"' in words(user) and "snaks" not in words(user)
+        slug.ui.clipboard.write = copied.append
+        user.find(marker=f"slug-copy-{match}").click()
+        await user.should_see("Page copied.")
+    assert copied and '"omw with snacks"' in copied[0]
