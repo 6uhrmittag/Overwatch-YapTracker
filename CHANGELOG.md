@@ -4,6 +4,10 @@ What changed in YapTracker, newest first, in plain words. Every merge is a pre-r
 
 ## v1.4: on the way to v1.4.0
 
+### 2027-01-01 · Snaps and videos use a line as you fixed it (#1139)
+- A yap snap, a yap clip and the clip's voice now use each line as it is stored the moment you make them: fix a misread line, then snap it, and the fix is in. The same goes for lines the AI corrected or "Read again" improved while the page was open.
+- A line you deleted after picking it is left out. If none is left, the app says so instead of opening an empty snap.
+
 ### 2026-12-30 · Yap clips: the voices of Read chat aloud, online ones too (#1135)
 - Yap clip, Voice: the voices are now the ones you set in Settings, Read chat aloud. Everybody sounds as they do there, and a voice picked on a profile wins.
 - With Voices set to Online, the online voices read the clip. Only each line's text goes to OpenRouter, as the clip shows it. Then it works without the download and while Overwatch runs.
