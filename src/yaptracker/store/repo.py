@@ -1146,6 +1146,16 @@ class Store:
         """The line is there and not deleted (#422): nothing new is kept for a deleted one."""
         return bool(self._read("SELECT 1 FROM live_messages WHERE id = ?", (message_id,)))
 
+    def live(self, ids: Iterable[int]) -> dict[int, Message]:
+        """These lines as they are stored now, by id; a deleted one isn't in it (#1139)."""
+        asked, found = list(dict.fromkeys(ids)), {}
+        for at in range(0, len(asked), 500):  # under SQLite's limit of values in one query
+            some = asked[at : at + 500]
+            rows = self._read(f"SELECT {_MESSAGE_COLUMNS} FROM live_messages WHERE id IN "
+                              f"({','.join('?' * len(some))})", tuple(some))  # fmt: skip
+            found |= {row[0]: Message(*row) for row in rows}
+        return found
+
     def messages(self, match_id: int) -> list[Message]:
         rows = self._read(
             f"SELECT {_MESSAGE_COLUMNS} FROM live_messages WHERE match_id = ? ORDER BY ts, id",
