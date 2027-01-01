@@ -182,8 +182,7 @@ def write(lab) -> dict:
                  [line.text for line in lines if isinstance(line, OtherLine)])  # fmt: skip
     page = {"match": match, "day": days.day_of(lab.now), "at": lab.now, "text": text,
             "asked": asked,  # and which stored line each line she may quote is (`quoted_now`)
-            "quoted": [[line_id, line.text] for (line_id, _), line
-                       in zip(found, lines, strict=True)]}  # fmt: skip
+            "quoted": [[line_id, line.text] for line_id, line in found]}  # fmt: skip
     if asked:  # until the answer is in: who typed what, to put the page right (`credit`)
         page["said"] = [[line.who, line.text] for line in lines]
     return page
