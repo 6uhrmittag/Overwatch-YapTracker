@@ -1148,7 +1148,8 @@ class Store:
 
     def live(self, ids: Iterable[int]) -> dict[int, Message]:
         """These lines as they are stored now, by id; a deleted one isn't in it (#1139)."""
-        asked, found = list(dict.fromkeys(ids)), {}
+        asked = list(dict.fromkeys(ids))
+        found: dict[int, Message] = {}
         for at in range(0, len(asked), 500):  # under SQLite's limit of values in one query
             some = asked[at : at + 500]
             rows = self._read(f"SELECT {_MESSAGE_COLUMNS} FROM live_messages WHERE id IN "
