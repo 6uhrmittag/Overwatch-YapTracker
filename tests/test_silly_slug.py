@@ -434,7 +434,22 @@ def test_an_old_page_without_ids_finds_its_line_by_the_first_reading(rig):
     assert slug.quoted_now(page, read) == page["text"], "two lines fit: not sure, left alone"
 
 
-async def test_the_diary_shows_a_fixed_line_in_its_quote(rig):
+def test_a_quote_never_becomes_another_lines_or_one_about_the_result(rig):
+    match = rig.start()
+    gone = rig.say(ME, "beep")
+    rig.store.delete_message(gone, 9.0)  # the line she quoted is deleted,
+    rig.store.edit_message(rig.say(DUO, "beep"), "boop", 9.0)  # another one read the same
+    read = rig.lab("slug").read
+    page = quoting(match, "beep")
+    assert slug.quoted_now(page, read) == page["text"]
+    line = rig.say(ME, "we iost the snacks")
+    rig.store.edit_message(line, "we lost the snacks", 9.0)
+    was = "we iost the snacks"
+    for about in (quoting(match, was), quoting(match, was, [[line, was]])):
+        assert slug.quoted_now(about, read) == about["text"]
+
+
+async def test_the_diary_shows_a_fixed_line_in_its_quote(rig, monkeypatch):
     match = rig.start(ago=905)
     line = rig.say(ME, "omw with snaks")
     rig.end(ago=305)
@@ -448,7 +463,7 @@ async def test_the_diary_shows_a_fixed_line_in_its_quote(rig):
         user.find(marker="nav-lab-slug").click()
         await user.should_see("1 page from 1 evening")
         assert '"omw with snacks"' in words(user) and "snaks" not in words(user)
-        slug.ui.clipboard.write = copied.append
+        monkeypatch.setattr(slug.ui.clipboard, "write", copied.append)
         user.find(marker=f"slug-copy-{match}").click()
         await user.should_see("Page copied.")
     assert copied and '"omw with snacks"' in copied[0]

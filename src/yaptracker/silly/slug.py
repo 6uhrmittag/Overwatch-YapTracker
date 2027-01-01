@@ -260,7 +260,8 @@ def quoted_now(page: dict, read) -> str:
     A page knows its lines by id ("quoted"). One from before that finds its line by the first
     reading (original_text) among the lines of its match. Left as it is whenever it isn't
     sure: no line or more than one fits, the line is deleted or flagged now (such a quote
-    stays out of videos, as ever), or the new text has a quote mark in it."""
+    stays out of videos, as ever), or the new text has a quote mark in it or is about the
+    result (`calm`)."""
     text = str(page.get("text") or "")
     if not _QUOTED_LINE.search(text):
         return text
@@ -277,20 +278,22 @@ def quoted_now(page: dict, read) -> str:
         return [now for (now,) in read(sql, (ids[0],))]
 
     def by_first_reading(said: str) -> list[str]:
-        if not old:
+        if not old:  # deleted and flagged lines too: one of them may be the line she quoted
             old.append(read(
-                "SELECT text, original_text FROM live_messages WHERE match_id = ? AND hero IS "
-                "NULL AND channel != 'system' AND flagged IS NULL LIMIT 2000",
-                (page.get("match"),)))  # fmt: skip
-        if any(_loose(outgoing(now or "")) == said for now, _ in old[0]):
-            return []  # a line still says it
-        return [now for now, was in old[0] if was and _loose(outgoing(was)) == said]
+                "SELECT text, original_text, deleted_at IS NULL AND flagged IS NULL FROM "
+                "chat_messages WHERE match_id = ? AND hero IS NULL AND channel != 'system' "
+                "LIMIT 2000", (page.get("match"),)))  # fmt: skip
+        fits = [(now, ok) for now, was, ok in old[0]
+                if said in (_loose(outgoing(now or "")), _loose(outgoing(was or "")))]  # fmt: skip
+        return [now for now, ok in fits if ok] if len(fits) == 1 else []
 
     def now(found: re.Match) -> str:
         said = _loose(found[2])
         fits = (by_id(said) if known is not None else by_first_reading(said)) if said else []
         new = outgoing(fits[0] or "").strip() if len(fits) == 1 else ""
         if not new or _loose(new) == said or re.search(r"[\"\u201c\u201d]", new):
+            return found[0]
+        if not calm(new):  # fixed into a line about the result: no diary material (#753)
             return found[0]
         return f"{found[1]}{new}{found[3]}"
 
