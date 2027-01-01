@@ -4,6 +4,10 @@ What changed in YapTracker, newest first, in plain words. Every merge is a pre-r
 
 ## v1.4: on the way to v1.4.0
 
+### 2027-01-01 · The slug's diary quotes a line as you fixed it (#1139)
+- Slug diary: a page that quotes a chat line now shows that line as it is stored today. Fix a misread line and her quote is fixed too, in the tile, in her diary and in Copy.
+- TikTok Lab: such a page can be in her videos again. Until now a fixed line made her page drop out.
+
 ### 2027-01-01 · Snaps and videos use a line as you fixed it (#1139)
 - A yap snap, a yap clip and the clip's voice now use each line as it is stored the moment you make them: fix a misread line, then snap it, and the fix is in. The same goes for lines the AI corrected or "Read again" improved while the page was open.
 - A line you deleted after picking it is left out. If none is left, the app says so instead of opening an empty snap.
